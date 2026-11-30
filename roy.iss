@@ -58,8 +58,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 ; PATH is on by default. The user can untick it, and can still run Roy
-; with the full path or from the Start menu sample.
-Name: "addtopath"; Description: "Add Roy to PATH, so roy works in a new terminal"; GroupDescription: "Setup options:"; Flags: checked
+; with the full path or from the Start menu sample. There is no
+; "checked" flag in Inno Setup: a task is checked by default, so no
+; flag is needed here. Run #5 failed on exactly that, ISCC said the
+; Flags parameter includes an unknown flag.
+Name: "addtopath"; Description: "Add Roy to PATH, so roy works in a new terminal"; GroupDescription: "Setup options:"
 
 [InstallDelete]
 ; An earlier bad bundle could have shipped the Linux TinyCC in bin.
