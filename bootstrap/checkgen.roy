@@ -1679,8 +1679,9 @@ def g_stmt(st: val, s: val, env: val, path: str) -> val:
                                         et = "int64_t"
                                         if ct == "[float]":
                                             et = "double"
+                                        # Stage 12 codegen: [str] array is char **, so the element type is char *
                                         if ct == "[str]":
-                                            et = "char **"
+                                            et = "char *"
                                         g_emit(st, et + " *_xs = " + code + ";")
                                         if ct == "[int]" or ct == "[bool]":
                                             g_emit(st, "int64_t _n = _xs ? _xs[-1] : 0;")

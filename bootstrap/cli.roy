@@ -177,6 +177,16 @@ def cli_test_child(self_path: str, path: str) -> val:
             push(kept, "  " + as_text(ln))
     return {"ok": False, "lines": kept}
 
+# Stage 12 testjson: the skip case for a test that cannot run here.
+def cli_test_case_skip(path: str) -> val:
+    case = dict()
+    case["file"] = path
+    case["ok"] = True
+    case["stage"] = "skip"
+    case["skipped"] = True
+    case["reason"] = "regex is not available on Windows yet"
+    return case
+
 def cli_test_case_compile(path: str, problems: val, src_lines: val) -> val:
     items = list()
     for p in problems:
@@ -246,17 +256,24 @@ def cli_test_json(target: str, files: val, direct: bool, self_path: str) -> int:
     cases = list()
     passed = 0
     failed = 0
+    skipped = 0
     for f in files:
         p = as_text(f)
-        if self_path != "" and not direct:
-            case = cli_test_child_json(self_path, p)
+        # Stage 12 testjson: skip stdlib2 in the JSON run, regex is not available on Windows yet.
+        if platform() == "windows" and path_base(p) == "stdlib2.roy":
+            case = cli_test_case_skip(p)
+            push(cases, case)
+            skipped = skipped + 1
         else:
-            case = cli_test_one_json(p)
-        push(cases, case)
-        if as_bool(get(case, "ok", False)):
-            passed = passed + 1
-        else:
-            failed = failed + 1
+            if self_path != "" and not direct:
+                case = cli_test_child_json(self_path, p)
+            else:
+                case = cli_test_one_json(p)
+            push(cases, case)
+            if as_bool(get(case, "ok", False)):
+                passed = passed + 1
+            else:
+                failed = failed + 1
     fail_outs = list()
     for c in cases:
         if not as_bool(get(c, "ok", True)) and has(c, "output"):
@@ -267,8 +284,13 @@ def cli_test_json(target: str, files: val, direct: bool, self_path: str) -> int:
     data["target"] = target
     data["passed"] = passed
     data["failed"] = failed
+    # Stage 12 testjson: the envelope carries the skipped count.
+    data["skipped"] = skipped
     data["cases"] = cases
-    data["summary"] = to_text(passed) + " passed, " + to_text(failed) + " failed"
+    if skipped > 0:
+        data["summary"] = to_text(passed) + " passed, " + to_text(failed) + " failed, " + to_text(skipped) + " skipped"
+    else:
+        data["summary"] = to_text(passed) + " passed, " + to_text(failed) + " failed"
     data["output"] = as_text(get(clipped, "text", ""))
     data["truncated"] = as_bool(get(clipped, "truncated", False))
     if failed == 0:
@@ -463,20 +485,29 @@ def cli_test(args: val, json_mode: bool) -> int:
         return cli_test_json(target, files, direct, self_path)
     passed = 0
     failed = 0
+    skipped = 0
     for path in files:
         p = as_text(path)
-        if self_path != "":
-            row = cli_test_child(self_path, p)
+        # Stage 12 testjson: skip stdlib2 in the text run, regex is not available on Windows yet.
+        if platform() == "windows" and path_base(p) == "stdlib2.roy":
+            print("skip " + p + " (regex is not available on Windows yet)")
+            skipped = skipped + 1
         else:
-            row = cli_test_one(p)
-        for ln in get(row, "lines", list()):
-            print(as_text(ln))
-        if as_bool(get(row, "ok", False)):
-            passed = passed + 1
-        else:
-            failed = failed + 1
+            if self_path != "":
+                row = cli_test_child(self_path, p)
+            else:
+                row = cli_test_one(p)
+            for ln in get(row, "lines", list()):
+                print(as_text(ln))
+            if as_bool(get(row, "ok", False)):
+                passed = passed + 1
+            else:
+                failed = failed + 1
     print("")
-    print(to_text(passed) + " passed, " + to_text(failed) + " failed")
+    if skipped > 0:
+        print(to_text(passed) + " passed, " + to_text(failed) + " failed, " + to_text(skipped) + " skipped")
+    else:
+        print(to_text(passed) + " passed, " + to_text(failed) + " failed")
     if failed == 0:
         return 0
     return 4

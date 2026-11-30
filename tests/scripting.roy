@@ -29,7 +29,18 @@ r = run_command("echo out; echo err >&2")
 check(r["out"] is "out\n", "run_command split out")
 check(r["err"] is "err\n", "run_command split err")
 r = run_command("echo 'a b'")
-check(r["out"] is "a b\n", "run_command quoted arg")
+# Stage 12 scripting: quoted arg expectation differs on Windows.
+# On Windows the sh spelling 'a b' is translated to the cmd spelling "a b",
+# and cmd's own echo prints the double quotes it was given, where sh echo
+# strips them, so this command prints "a b" with its quotes on Windows
+# and bare on Linux. A real program would receive one argument, a b, with
+# no quotes on either side, because the C runtime strips double quotes
+# when it builds argv. So the expectation differs by platform, and that
+# difference is cmd truth, not a translation failure.
+if platform() is "windows":
+    check(r["out"] is "\"a b\"\n", "run_command quoted arg")
+else:
+    check(r["out"] is "a b\n", "run_command quoted arg")
 r = run_command("roy_no_such_command_xyz")
 check(as_int(r["code"]) is 127, "run_command missing code")
 check(len(get(r, "err", "")) > 0, "run_command missing err")
