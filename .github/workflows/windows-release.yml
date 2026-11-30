@@ -77,6 +77,30 @@ jobs:
           & "$bin\gcc.exe" --version
           & "$bin\cc.exe" --version
 
+      # sqlite3.c is 9.2 MB and is not pushed, so it is fetched here.
+      # The version is 3.54.1, the one stage 10 used. The driver needs
+      # sqlite3.c and sqlite3.h at the repo root before the PyInstaller
+      # build, because the spec bundles them into the exe. This step
+      # must run before the test suite, not after it: the storage test
+      # needs the bundled sqlite, and run #2 failed on exactly that,
+      # because the suite ran first and the file was missing.
+      - name: Fetch the sqlite amalgamation
+        run: |
+          $zipUrl = "https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip"
+          $zipPath = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation-3540100.zip"
+          $stage = Join-Path $env:RUNNER_TEMP "sqlite-dl"
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+          $zip = Get-Item $zipPath
+          if ($zip.Length -ne 2990966) { throw "sqlite zip is $($zip.Length) bytes, expected 2990966. The sqlite site may have moved the file." }
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          Expand-Archive -Path $zipPath -DestinationPath $stage
+          $amalgam = Get-ChildItem -Path $stage -Recurse -Filter "sqlite3.c" | Select-Object -First 1
+          if ($null -eq $amalgam) { throw "sqlite3.c was not found in the unpacked amalgamation." }
+          Copy-Item $amalgam.FullName "sqlite3.c" -Force
+          Copy-Item (Join-Path $amalgam.DirectoryName "sqlite3.h") "sqlite3.h" -Force
+          $c = Get-Item "sqlite3.c"
+          if ($c.Length -ne 9582521) { throw "sqlite3.c is $($c.Length) bytes, expected 9582521 for sqlite 3.54.1." }
+
       # This step gates the whole run. It proves the stage 10 Windows
       # port on real Windows before any packaging starts. If it fails,
       # the run stops here and no installer is built. The first runs
@@ -125,27 +149,6 @@ jobs:
           @("bin\win64\tcc.exe", "bin\win64\libtcc.dll", "bin\win64\lib\kernel32.def", "bin\win64\lib\msvcrt.def", "bin\win64\lib\ws2_32.def", "bin\win64\lib\bcrypt.def") | ForEach-Object {
             if (-not (Test-Path $_)) { throw "Missing after the TinyCC copy: $_" }
           }
-
-      # sqlite3.c is 9.2 MB and is not pushed, so it is fetched here.
-      # The version is 3.54.1, the one stage 10 used. The driver needs
-      # sqlite3.c and sqlite3.h at the repo root before the PyInstaller
-      # build, because the spec bundles them into the exe.
-      - name: Fetch the sqlite amalgamation
-        run: |
-          $zipUrl = "https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip"
-          $zipPath = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation-3540100.zip"
-          $stage = Join-Path $env:RUNNER_TEMP "sqlite-dl"
-          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
-          $zip = Get-Item $zipPath
-          if ($zip.Length -ne 2990966) { throw "sqlite zip is $($zip.Length) bytes, expected 2990966. The sqlite site may have moved the file." }
-          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-          Expand-Archive -Path $zipPath -DestinationPath $stage
-          $amalgam = Get-ChildItem -Path $stage -Recurse -Filter "sqlite3.c" | Select-Object -First 1
-          if ($null -eq $amalgam) { throw "sqlite3.c was not found in the unpacked amalgamation." }
-          Copy-Item $amalgam.FullName "sqlite3.c" -Force
-          Copy-Item (Join-Path $amalgam.DirectoryName "sqlite3.h") "sqlite3.h" -Force
-          $c = Get-Item "sqlite3.c"
-          if ($c.Length -ne 9582521) { throw "sqlite3.c is $($c.Length) bytes, expected 9582521 for sqlite 3.54.1." }
 
       # Windows Defender has flagged fresh PyInstaller one file builds
       # before, so the workspace gets an exclusion first. This is a
