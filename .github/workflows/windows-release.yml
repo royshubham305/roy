@@ -255,12 +255,17 @@ jobs:
       # /SUPPRESSMSGBOXES hides error popups, /NORESTART stops a
       # reboot prompt. /TASKS="addtopath" keeps the PATH task on.
       # The runner runs as admin, so the admin install works.
+      # Start-Process -Wait is required here, not &. PowerShell's &
+      # does not wait for a windowed program, so it returns at once
+      # with $LASTEXITCODE empty, and the check below throws right
+      # away. Run #7 failed on exactly that in 3 seconds, with the
+      # message "Installer exited with code ." and an empty code.
       - name: Install Roy silently
         run: |
           $setup = Get-ChildItem -Path "installer" -Filter "*.exe" | Select-Object -First 1
           if ($null -eq $setup) { throw "No installer exe was downloaded." }
-          & $setup.FullName /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="addtopath"
-          if ($LASTEXITCODE -ne 0) { throw "Installer exited with code $LASTEXITCODE." }
+          $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/TASKS=addtopath" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Installer exited with code $($proc.ExitCode)." }
           if (-not (Test-Path "C:\Program Files\Roy\roy.exe")) { throw "roy.exe was not installed at C:\Program Files\Roy\roy.exe." }
 
       # A fresh shell reads the machine PATH from the registry at
@@ -285,13 +290,15 @@ jobs:
           if ($null -eq $open -or $open -notlike "*roy.exe*") { throw "RoyFile open command is '$open', expected it to run roy.exe." }
 
       # Silent uninstall, then prove the program, the PATH entry and
-      # the association keys are all gone.
+      # the association keys are all gone. Start-Process -Wait again:
+      # the uninstaller is a windowed program too, and & would return
+      # at once with $LASTEXITCODE empty, the same run #7 failure.
       - name: Uninstall silently and check nothing is left
         run: |
           $unins = "C:\Program Files\Roy\unins000.exe"
           if (-not (Test-Path $unins)) { throw "Uninstaller was not installed at $unins." }
-          & $unins /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-          if ($LASTEXITCODE -ne 0) { throw "Uninstaller exited with code $LASTEXITCODE." }
+          $proc = Start-Process -FilePath $unins -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Uninstaller exited with code $($proc.ExitCode)." }
           if (Test-Path "C:\Program Files\Roy\roy.exe") { throw "roy.exe is still there after uninstall." }
           $machinePath = [System.Environment]::GetEnvironmentVariable("Path","Machine")
           if ($machinePath -like "*Roy*") { throw "The Roy folder is still on the machine PATH after uninstall." }
