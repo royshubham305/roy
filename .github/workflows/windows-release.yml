@@ -3,6 +3,10 @@
 # project cannot build a Windows exe on Linux. Nothing here pushes
 # a tag or makes a GitHub release. The installer is uploaded as a
 # workflow artifact only. A person downloads it from the run page.
+# A second job then downloads that same artifact on a fresh Windows
+# machine, installs it silently, runs roy from it, checks the .roy
+# file association, and uninstalls it, so the installer is proven
+# end to end on real Windows in every run.
 #
 # The order matters. The test suite runs before any packaging, so a
 # broken Windows port stops the run before an installer is built.
@@ -192,9 +196,9 @@ jobs:
         run: choco install innosetup --version=6.7.1 -y
 
       # The installer adds the install folder to PATH. A PATH change
-      # only reaches a fresh terminal window, so anyone testing the
-      # installer must open a new terminal after install. That check
-      # belongs to a later installer test run, not this build.
+      # only reaches a fresh terminal window, so the test job below
+      # reloads the machine PATH the way a new terminal would, and
+      # proves roy is on it.
       - name: Compile the installer with ISCC.exe
         run: |
           if (-not (Test-Path "roy.iss")) { throw "roy.iss is missing at the repo root. It is written separately and must be pushed first." }
@@ -205,7 +209,8 @@ jobs:
 
       # The installer is an artifact, not a release asset. There is no
       # tag and no GitHub release in this run. A person downloads it
-      # from the run page and tests it by hand. The Output folder is
+      # from the run page. The test job below downloads this same
+      # artifact and tests it on a fresh machine. The Output folder is
       # the default Inno Setup output folder. If roy.iss sets another
       # OutputDir, change the path below to match.
       # The installer is unsigned in v1, so Windows SmartScreen will
@@ -219,3 +224,75 @@ jobs:
           path: Output/*.exe
           if-no-files-found: error
           retention-days: 30
+
+  # The install test runs on a second, fresh Windows machine, after
+  # the build job succeeds. It downloads the installer artifact, so
+  # it tests exactly the file a person would download from the run
+  # page. It installs silently, then runs roy from a fresh shell, so
+  # the PATH entry is proven the way a new terminal would see it.
+  # It checks the .roy file association keys in the registry, then
+  # uninstalls silently and checks the files and the PATH entry are
+  # gone. What it cannot test: the SmartScreen clicks, because the
+  # silent install has no screen, and double clicking a .roy file,
+  # because that needs a person at a screen. Those two stay for a
+  # real Windows PC.
+  test-installed-roy:
+    name: Install the built installer and run roy from it
+    needs: build-windows-installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Download the installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: roy-windows-installer-0.38
+          path: installer
+
+      # Inno Setup silent install. /VERYSILENT hides every page,
+      # /SUPPRESSMSGBOXES hides error popups, /NORESTART stops a
+      # reboot prompt. /TASKS="addtopath" keeps the PATH task on.
+      # The runner runs as admin, so the admin install works.
+      - name: Install Roy silently
+        run: |
+          $setup = Get-ChildItem -Path "installer" -Filter "*.exe" | Select-Object -First 1
+          if ($null -eq $setup) { throw "No installer exe was downloaded." }
+          & $setup.FullName /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="addtopath"
+          if ($LASTEXITCODE -ne 0) { throw "Installer exited with code $LASTEXITCODE." }
+          if (-not (Test-Path "C:\Program Files\Roy\roy.exe")) { throw "roy.exe was not installed at C:\Program Files\Roy\roy.exe." }
+
+      # A fresh shell reads the machine PATH from the registry at
+      # startup, so this step reloads it the same way a new terminal
+      # would, and proves the installer really put Roy on PATH.
+      - name: Run roy from a fresh shell
+        run: |
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          $cmd = Get-Command roy -ErrorAction SilentlyContinue
+          if ($null -eq $cmd) { throw "roy was not found on PATH after install." }
+          roy --version
+          roy run "C:\Program Files\Roy\examples\hello.roy"
+
+      # The association is registry keys, not a click, so the keys
+      # can be checked here. The double click itself still needs a
+      # person at a screen.
+      - name: Check the .roy file association keys
+        run: |
+          $prog = (Get-ItemProperty -Path "Registry::HKEY_CLASSES_ROOT\.roy" -Name "(default)" -ErrorAction SilentlyContinue)."(default)"
+          if ($prog -ne "RoyFile") { throw ".roy points at '$prog', expected RoyFile." }
+          $open = (Get-ItemProperty -Path "Registry::HKEY_CLASSES_ROOT\RoyFile\shell\open\command" -Name "(default)" -ErrorAction SilentlyContinue)."(default)"
+          if ($null -eq $open -or $open -notlike "*roy.exe*") { throw "RoyFile open command is '$open', expected it to run roy.exe." }
+
+      # Silent uninstall, then prove the program, the PATH entry and
+      # the association keys are all gone.
+      - name: Uninstall silently and check nothing is left
+        run: |
+          $unins = "C:\Program Files\Roy\unins000.exe"
+          if (-not (Test-Path $unins)) { throw "Uninstaller was not installed at $unins." }
+          & $unins /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          if ($LASTEXITCODE -ne 0) { throw "Uninstaller exited with code $LASTEXITCODE." }
+          if (Test-Path "C:\Program Files\Roy\roy.exe") { throw "roy.exe is still there after uninstall." }
+          $machinePath = [System.Environment]::GetEnvironmentVariable("Path","Machine")
+          if ($machinePath -like "*Roy*") { throw "The Roy folder is still on the machine PATH after uninstall." }
+          if (Test-Path "Registry::HKEY_CLASSES_ROOT\.roy") { throw "The .roy key is still there after uninstall." }
