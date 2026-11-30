@@ -114,8 +114,12 @@ Name: "{group}\Uninstall Roy"; Filename: "{uninstallexe}"
 Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{app};{olddata}"; Flags: preservestringtype; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 ; File association. Double clicking a .roy file runs it with roy.exe.
 ; The keys are the ones this installer creates, and uninstall removes
-; them. The user's own .roy files are never touched, only these keys.
-Root: HKCR; Subkey: ".roy"; ValueType: string; ValueName: ""; ValueData: "RoyFile"; Flags: uninsdeletevalue
+; them. Every one of these needs uninsdeletekey, the whole key, not
+; uninsdeletevalue, which only deletes the value and leaves an empty
+; key behind. Run #10 failed on exactly that: the .roy key was still
+; there after uninstall, empty, because its flag was uninsdeletevalue.
+; The user's own .roy files are never touched, only these keys.
+Root: HKCR; Subkey: ".roy"; ValueType: string; ValueName: ""; ValueData: "RoyFile"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "RoyFile"; ValueType: string; ValueName: ""; ValueData: "Roy program"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "RoyFile\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\roy.exe,0"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "RoyFile\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\roy.exe"" run ""%1"""; Flags: uninsdeletekey
