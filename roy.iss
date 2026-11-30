@@ -145,8 +145,8 @@ begin
 end;
 
 {* On uninstall, take the install folder back out of the machine PATH.
-   The [Registry] entry already saves the old PATH in {olddata} and
-   restores it, but run #8 showed the folder can still be there after
+   The Registry entry already saves the old PATH and restores it,
+   but run #8 showed the folder can still be there after
    a silent uninstall, so this removes it directly as well. It only
    touches the one folder, and only when it is there. The PATH is an
    expanding string on Windows, so it is written back that way. *}
