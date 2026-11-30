@@ -52,16 +52,24 @@ jobs:
       # unpinned choco install mingw. If this pin fails, drop the
       # version flag, record what installed instead, and prove the
       # suite with that version. The folder layout below is the one
-      # the old CI generator assumed. The step searches for gcc.exe
-      # when that layout has moved, because a new package version can
-      # move it.
+      # Chocolatey 16.1.0 actually uses: it deploys to
+      # C:\ProgramData\mingw64\mingw64\bin, not under the Chocolatey
+      # lib folder. Run #1 failed on exactly that: the old path was
+      # wrong, Chocolatey had installed gcc fine at the new path.
+      # The step checks the new path first, then the old one, then
+      # searches ProgramData, so a new package version moving it
+      # again still gets found.
       - name: Install MinGW and make gcc available as cc
         run: |
           choco install mingw --version=16.1.0 -y
-          $bin = "C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin"
-          if (-not (Test-Path "$bin\gcc.exe")) {
-            $found = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib\mingw" -Recurse -Filter "gcc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($null -eq $found) { throw "gcc.exe was not found under the Chocolatey mingw folder after install." }
+          $candidates = @(
+            "C:\ProgramData\mingw64\mingw64\bin",
+            "C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin"
+          )
+          $bin = $candidates | Where-Object { Test-Path "$_\gcc.exe" } | Select-Object -First 1
+          if ($null -eq $bin) {
+            $found = Get-ChildItem -Path "C:\ProgramData" -Recurse -Filter "gcc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $found) { throw "gcc.exe was not found after the mingw install." }
             $bin = $found.DirectoryName
           }
           if (-not (Test-Path "$bin\cc.exe")) { Copy-Item "$bin\gcc.exe" "$bin\cc.exe" }
