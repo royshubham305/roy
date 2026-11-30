@@ -143,3 +143,29 @@ begin
   end;
   Result := Pos(';' + UpperCase(Param) + ';', ';' + UpperCase(OrigPath) + ';') = 0;
 end;
+
+{* On uninstall, take the install folder back out of the machine PATH.
+   The [Registry] entry already saves the old PATH in {olddata} and
+   restores it, but run #8 showed the folder can still be there after
+   a silent uninstall, so this removes it directly as well. It only
+   touches the one folder, and only when it is there. The PATH is an
+   expanding string on Windows, so it is written back that way. *}
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Path, AppDir: string;
+begin
+  if CurUninstallStep = usUninstall then begin
+    AppDir := ExpandConstant('{app}');
+    if RegQueryStringValue(HKEY_LOCAL_MACHINE,
+      'SYSTEM\CurrentControlSet\Control\Session Manager\Environment',
+      'Path', Path) then begin
+      if Pos(';' + UpperCase(AppDir) + ';', ';' + UpperCase(Path) + ';') > 0 then begin
+        StringChangeEx(Path, AppDir + ';', '', False);
+        StringChangeEx(Path, ';' + AppDir, '', False);
+        RegWriteExpandStringValue(HKEY_LOCAL_MACHINE,
+          'SYSTEM\CurrentControlSet\Control\Session Manager\Environment',
+          'Path', Path);
+      end;
+    end;
+  end;
+end;
