@@ -2,8 +2,6 @@
 
 # Roy
 
-Roy was formerly called Nova.
-
 **Roy is the Gen Z first language. It is AI friendly and easy to learn.**
 
 Roy is a small language that reads like plain English and runs as fast as C. You write short lines. Roy checks them, turns them into C, and runs the result. One statement per line. Plain words. And when you make a mistake, Roy tells you what went wrong and how to fix it, right on the next line.
