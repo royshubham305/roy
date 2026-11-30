@@ -330,6 +330,9 @@ jobs:
       run:
         shell: pwsh
     steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
       - name: Download the installer artifact
         uses: actions/download-artifact@v4
         with:
