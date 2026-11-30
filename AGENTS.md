@@ -136,13 +136,8 @@ fills in, so `` `a {b} c` `` keeps its braces, exactly as in JavaScript.
                                   img_tag video_tag audio_tag: the web set,
                                   in lib/web.roy; static_file serves any
                                   file as binary
-    sha256 sha512 sha256_file hmac_sha256 password_hash
-                                  password_check: digests and password
-                                  hashing, in the C, JavaScript and Kotlin
-                                  targets; ed25519_new_seed
-                                  ed25519_publickey ed25519_sign
-                                  ed25519_verify ed25519_fingerprint:
-                                  Ed25519 signing, in the C, JavaScript
+    sha256 hmac_sha256 password_hash password_check: digests and
+                                  password hashing, in the C, JavaScript
                                   and Kotlin targets; security_headers
                                   secure: the four security headers for
                                   serve(), in lib/web.roy
@@ -192,7 +187,7 @@ fills in, so `` `a {b} c` `` keeps its braces, exactly as in JavaScript.
     s = socket_connect(h, p)    socket_send, socket_recv, socket_close
     roy install <git address>  clone a package and install it
     roy ci --matrix            the suite at every build level
-    roy gdb prog.roy 5          gdb, stop at Roy line 5; a name is b_<name>
+    roy gdb prog.roy 5          gdb, stop at Roy line 5; a name is b_<name> (C) or plain (--llvm)
     roy lldb prog.roy 5         lldb, stop at Roy line 5
     arena_begin()               open a scratch arena; arena_end() frees all
                                   of it at once; memory_used() drops back
@@ -489,8 +484,8 @@ instead, run it with attempt(f) and read the record it gives back.
     The count lives in the store, so no new builtin was needed,
     and old window keys stay in the store until the server
     restarts, because the store has no way to list its keys.
-    Packages are signed with Ed25519, in the Python toolchain and in
-    the self-hosted CLI alike: `roy keys` makes
+    Packages are signed with Ed25519 in pure Python, in roy.py,
+    so the toolchain needs no new dependency: `roy keys` makes
     an author key, a 32 byte seed in ~/.roy/keys/author.key,
     `roy publish` signs when a key exists and writes
     signature.json, the manifest plus the public key plus the

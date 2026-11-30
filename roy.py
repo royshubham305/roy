@@ -2581,27 +2581,27 @@ VAL_SHAPE = {
     "ui_show": "ui_show()",
 }
 
-TLS_CODE = '/* --- TLS (https) support, only when the program uses http (v0.23) ------ */\n#include <openssl/ssl.h>\n#include <openssl/err.h>\nstatic SSL_CTX *roy_tls_ctx = NULL;\nSSL *roy_tls_wrap(int fd, const char *host) {\n    SSL *ssl;\n    if (!roy_tls_ctx) {\n        roy_tls_ctx = SSL_CTX_new(TLS_client_method());\n        if (!roy_tls_ctx) roy_panic("could not start a secure connection");\n        SSL_CTX_set_default_verify_paths(roy_tls_ctx);\n        SSL_CTX_set_verify(roy_tls_ctx, SSL_VERIFY_PEER, NULL);\n    }\n    ssl = SSL_new(roy_tls_ctx);\n    if (!ssl) roy_panic("could not start a secure connection");\n    SSL_set_tlsext_host_name(ssl, host);\n    SSL_set_fd(ssl, fd);\n    if (SSL_connect(ssl) != 1) { SSL_free(ssl); roy_panic("the secure connection failed; check the address"); }\n    if (SSL_get_verify_result(ssl) != X509_V_OK) { SSL_free(ssl); roy_panic("that site did not present a trusted certificate"); }\n    return ssl;\n}\n'
-SQLITE_CODE = '/* --- sqlite (v0.23) --------------------------------------------------- */\n/* The sqlite3 header is not installed on this machine, so the few\n   functions Roy needs are declared here. The library itself is linked\n   by path (libsqlite3.so.0) when a program uses a database. */\ntypedef struct sqlite3 sqlite3;\ntypedef struct sqlite3_stmt sqlite3_stmt;\nextern int sqlite3_open(const char*, sqlite3**);\nextern int sqlite3_close(sqlite3*);\nextern int sqlite3_exec(sqlite3*, const char*, int (*)(void*,int,char**,char**), void*, char**);\nextern int sqlite3_prepare_v2(sqlite3*, const char*, int, sqlite3_stmt**, const char**);\nextern int sqlite3_step(sqlite3_stmt*);\nextern int sqlite3_finalize(sqlite3_stmt*);\nextern int sqlite3_column_count(sqlite3_stmt*);\nextern const char *sqlite3_column_name(sqlite3_stmt*, int);\nextern int sqlite3_column_type(sqlite3_stmt*, int);\nextern const unsigned char *sqlite3_column_text(sqlite3_stmt*, int);\nextern int sqlite3_column_int(sqlite3_stmt*, int);\nextern int sqlite3_column_bytes(sqlite3_stmt*, int);\nextern double sqlite3_column_double(sqlite3_stmt*, int);\nextern const char *sqlite3_errmsg(sqlite3*);\nextern void sqlite3_free(void*);\nextern int sqlite3_bind_int64(sqlite3_stmt*, int, long long);\nextern int sqlite3_bind_double(sqlite3_stmt*, int, double);\nextern int sqlite3_bind_text(sqlite3_stmt*, int, const char*, int, void (*)(void*));\nextern int sqlite3_bind_null(sqlite3_stmt*, int);\nstatic sqlite3 *roy_dbs[16];\nstatic int64_t roy_db_open(const char *path) {\n    int64_t i;\n    sqlite3 *db = NULL;\n    for (i = 0; i < 16; i++) if (!roy_dbs[i]) break;\n    if (i >= 16) roy_panic("too many databases open at once; close one first");\n    if (sqlite3_open(path, &db) != 0) {\n        const char *msg = db ? sqlite3_errmsg(db) : "out of memory";\n        char buf[512];\n        snprintf(buf, sizeof buf, "could not open that database: %s", msg);\n        if (db) sqlite3_close(db);\n        roy_panic(buf);\n    }\n    roy_dbs[i] = db;\n    return i + 1;\n}\nstatic int64_t roy_db_exec(int64_t id, const char *sql) {\n    sqlite3 *db;\n    char *err = NULL;\n    int rc;\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    db = roy_dbs[id - 1];\n    rc = sqlite3_exec(db, sql, NULL, NULL, &err);\n    if (rc != 0) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that statement failed: %s", err ? err : sqlite3_errmsg(db));\n        if (err) sqlite3_free(err);\n        roy_panic(buf);\n    }\n    return 1;\n}\nstatic NV *roy_db_query(int64_t id, const char *sql) {\n    sqlite3 *db;\n    sqlite3_stmt *st = NULL;\n    NV *rows, *row;\n    int rc, ncol, i;\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    db = roy_dbs[id - 1];\n    rc = sqlite3_prepare_v2(db, sql, -1, &st, NULL);\n    if (rc != 0) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that query failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    ncol = sqlite3_column_count(st);\n    rows = roy_nv_list();\n    while ((rc = sqlite3_step(st)) == 100) {\n        row = roy_nv_dict();\n        for (i = 0; i < ncol; i++) {\n            const char *name = sqlite3_column_name(st, i);\n            int type = sqlite3_column_type(st, i);\n            if (type == 1)\n                roy_nv_put(row, name, roy_nv_int(sqlite3_column_int(st, i)));\n            else if (type == 2)\n                roy_nv_put(row, name, roy_nv_num(sqlite3_column_double(st, i)));\n            else if (type == 5)\n                roy_nv_put(row, name, roy_nv_new(N_NOTHING));\n            else {\n                const unsigned char *t = sqlite3_column_text(st, i);\n                roy_nv_put(row, name, t ? roy_nv_txt_n((const char *)t, (size_t)sqlite3_column_bytes(st, i)) : roy_nv_txt(""));\n            }\n        }\n        roy_nv_push(rows, row);\n    }\n    sqlite3_finalize(st);\n    if (rc != 101) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that query failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    return rows;\n}\nstatic int64_t roy_db_close(int64_t id) {\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    sqlite3_close(roy_dbs[id - 1]);\n    roy_dbs[id - 1] = NULL;\n    return 1;\n}\nstatic NV *roy_db_param(int64_t id, const char *sql, NV *args) {\n    sqlite3 *db;\n    sqlite3_stmt *st = NULL;\n    NV *rows;\n    int rc, ncol, i, narg;\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    db = roy_dbs[id - 1];\n    rc = sqlite3_prepare_v2(db, sql, -1, &st, NULL);\n    if (rc != 0) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that statement failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    narg = args && args->kind == N_LIST ? (int) args->n : 0;\n    for (i = 0; i < narg; i++) {\n        NV *v = args->items[i];\n        if (!v || v->kind == N_NOTHING) sqlite3_bind_null(st, i + 1);\n        else if (v->kind == N_WHOLE || v->kind == N_TRUTH)\n            sqlite3_bind_int64(st, i + 1, v->i);\n        else if (v->kind == N_DECIMAL) sqlite3_bind_double(st, i + 1, v->f);\n        else if (v->kind == N_TEXT)\n            sqlite3_bind_text(st, i + 1, v->s ? v->s : "", (int)roy_str_len(v->s ? v->s : ""), (void (*)(void *)) -1);\n        else sqlite3_bind_null(st, i + 1);\n    }\n    ncol = sqlite3_column_count(st);\n    rows = roy_nv_list();\n    while ((rc = sqlite3_step(st)) == 100) {\n        NV *row = roy_nv_dict();\n        for (i = 0; i < ncol; i++) {\n            const char *name = sqlite3_column_name(st, i);\n            int type = sqlite3_column_type(st, i);\n            if (type == 1)\n                roy_nv_put(row, name, roy_nv_int(sqlite3_column_int(st, i)));\n            else if (type == 2)\n                roy_nv_put(row, name, roy_nv_num(sqlite3_column_double(st, i)));\n            else if (type == 5)\n                roy_nv_put(row, name, roy_nv_new(N_NOTHING));\n            else {\n                const unsigned char *t = sqlite3_column_text(st, i);\n                roy_nv_put(row, name, t ? roy_nv_txt_n((const char *)t, (size_t)sqlite3_column_bytes(st, i)) : roy_nv_txt(""));\n            }\n        }\n        roy_nv_push(rows, row);\n    }\n    sqlite3_finalize(st);\n    if (rc != 101) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that statement failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    if (ncol == 0) {\n        return roy_nv_int(1);\n    }\n    return rows;\n}\n'
-REGEX_CODE = '#include <regex.h>\nstatic regex_t roy_re_compile(const char *pattern) {\n    regex_t re;\n    int rc = regcomp(&re, pattern, REG_EXTENDED);\n    if (rc != 0) {\n        char buf[256];\n        regerror(rc, &re, buf, sizeof buf);\n        roy_panic(buf);\n    }\n    return re;\n}\nstatic int64_t roy_re_match(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    int rc = regexec(&re, s, 0, NULL, 0);\n    regfree(&re);\n    return rc == 0;\n}\nstatic char *roy_re_find(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    regmatch_t m[1];\n    int rc = regexec(&re, s, 1, m, 0);\n    char *r;\n    regfree(&re);\n    if (rc != 0) return roy_dup("");\n    r = roy_alloc((size_t) (m[0].rm_eo - m[0].rm_so) + 1);\n    memcpy(r, s + m[0].rm_so, (size_t) (m[0].rm_eo - m[0].rm_so));\n    r[m[0].rm_eo - m[0].rm_so] = 0;\n    return roy_str_new(r, (size_t) (m[0].rm_eo - m[0].rm_so));\n}\nstatic NV *roy_re_find_all(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NV *out = roy_nv_list();\n    const char *p = s;\n    regmatch_t m[1];\n    while (regexec(&re, p, 1, m, 0) == 0) {\n        char *one = roy_alloc((size_t) (m[0].rm_eo - m[0].rm_so) + 1);\n        memcpy(one, p + m[0].rm_so, (size_t) (m[0].rm_eo - m[0].rm_so));\n        one[m[0].rm_eo - m[0].rm_so] = 0;\n        roy_nv_push(out, roy_nv_txt_n(one, (size_t) (m[0].rm_eo - m[0].rm_so)));\n        if (m[0].rm_eo == m[0].rm_so) {\n            if (!p[m[0].rm_eo]) break;\n            p += m[0].rm_eo + 1;\n        } else {\n            p += m[0].rm_eo;\n        }\n    }\n    regfree(&re);\n    return out;\n}\nstatic char *roy_re_replace(const char *pattern, const char *repl, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NVStr o;\n    const char *p = s;\n    regmatch_t m[10];\n    o.b = NULL;\n    o.n = 0;\n    o.cap = 0;\n    while (regexec(&re, p, 10, m, 0) == 0) {\n        size_t i;\n        if (m[0].rm_so > 0) {\n            char *head = roy_alloc((size_t) m[0].rm_so + 1);\n            memcpy(head, p, (size_t) m[0].rm_so);\n            head[m[0].rm_so] = 0;\n            roy_sb_put(&o, head);\n        }\n        for (i = 0; i < roy_str_len(repl); i++) {\n            if (repl[i] == \'\\\\\' && repl[i + 1] >= \'1\' && repl[i + 1] <= \'9\') {\n                int g = repl[i + 1] - \'0\';\n                if (m[g].rm_so >= 0) {\n                    char *grp = roy_alloc((size_t) (m[g].rm_eo - m[g].rm_so) + 1);\n                    memcpy(grp, p + m[g].rm_so, (size_t) (m[g].rm_eo - m[g].rm_so));\n                    grp[m[g].rm_eo - m[g].rm_so] = 0;\n                    roy_sb_put(&o, grp);\n                }\n                i++;\n            } else {\n                char one[2];\n                one[0] = repl[i];\n                one[1] = 0;\n                roy_sb_put(&o, one);\n            }\n        }\n        if (m[0].rm_eo == m[0].rm_so) {\n            if (!p[m[0].rm_eo]) break;\n            {\n                char one[2];\n                one[0] = p[m[0].rm_eo];\n                one[1] = 0;\n                roy_sb_put(&o, one);\n            }\n            p += m[0].rm_eo + 1;\n        } else {\n            p += m[0].rm_eo;\n        }\n    }\n    roy_sb_put(&o, p);\n    regfree(&re);\n    return o.b ? roy_str_new(o.b, o.n) : roy_str_new("", 0);\n}\nstatic NV *roy_re_split(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NV *out = roy_nv_list();\n    const char *p = s;\n    regmatch_t m[1];\n    while (regexec(&re, p, 1, m, 0) == 0) {\n        char *piece = roy_alloc((size_t) m[0].rm_so + 1);\n        memcpy(piece, p, (size_t) m[0].rm_so);\n        piece[m[0].rm_so] = 0;\n        roy_nv_push(out, roy_nv_txt_n(piece, (size_t) m[0].rm_so));\n        if (m[0].rm_eo == m[0].rm_so) {\n            if (!p[m[0].rm_eo]) break;\n            p += m[0].rm_eo + 1;\n        } else {\n            p += m[0].rm_eo;\n        }\n    }\n    roy_nv_push(out, roy_nv_txt(p));\n    regfree(&re);\n    return out;\n}\nstatic NV *roy_re_groups(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NV *out = roy_nv_list();\n    regmatch_t m[10];\n    int i;\n    if (regexec(&re, s, 10, m, 0) != 0) {\n        regfree(&re);\n        return out;\n    }\n    for (i = 1; i < 10; i++) {\n        char *one;\n        if (m[i].rm_so < 0) break;\n        one = roy_alloc((size_t) (m[i].rm_eo - m[i].rm_so) + 1);\n        memcpy(one, s + m[i].rm_so, (size_t) (m[i].rm_eo - m[i].rm_so));\n        one[m[i].rm_eo - m[i].rm_so] = 0;\n        roy_nv_push(out, roy_nv_txt_n(one, (size_t) (m[i].rm_eo - m[i].rm_so)));\n    }\n    regfree(&re);\n    return out;\n}\n\n'
+TLS_CODE = '/* --- TLS (https) support, only when the program uses http (v0.23) ------ */\n#ifdef _WIN32\n/* https is not available on Windows in v1: there is no OpenSSL on a\n   plain Windows machine, and no OpenSSL is bundled. The program still\n   builds, plain http keeps working, and an https URL stops with the\n   same sentence the no-TLS stub uses, because roy_tls_wrap is only\n   called when the URL is actually https. A real TLS story (most likely\n   Schannel) is post v1 work. The SSL_read, SSL_write, SSL_shutdown and\n   SSL_free stubs below exist so roy_sock_fill and roy_http_do still\n   link: they are never called with a live connection on Windows,\n   because roy_tls_wrap panics first. */\ntypedef struct ssl_st SSL;\nstatic int SSL_read(SSL *ssl, void *buf, int num) { (void)ssl; (void)buf; (void)num; roy_panic("https is not available in this program"); return -1; }\nstatic int SSL_write(SSL *ssl, const void *buf, int num) { (void)ssl; (void)buf; (void)num; roy_panic("https is not available in this program"); return -1; }\nstatic int SSL_shutdown(SSL *ssl) { (void)ssl; roy_panic("https is not available in this program"); return 0; }\nstatic void SSL_free(SSL *ssl) { (void)ssl; roy_panic("https is not available in this program"); }\nSSL *roy_tls_wrap(SOCKET fd, const char *host) { (void)fd; (void)host; roy_panic("https is not available in this program"); return NULL; }\n#else\n#include <openssl/ssl.h>\n#include <openssl/err.h>\nstatic SSL_CTX *roy_tls_ctx = NULL;\nSSL *roy_tls_wrap(SOCKET fd, const char *host) {\n    SSL *ssl;\n    if (!roy_tls_ctx) {\n        roy_tls_ctx = SSL_CTX_new(TLS_client_method());\n        if (!roy_tls_ctx) roy_panic("could not start a secure connection");\n        SSL_CTX_set_default_verify_paths(roy_tls_ctx);\n        SSL_CTX_set_verify(roy_tls_ctx, SSL_VERIFY_PEER, NULL);\n    }\n    ssl = SSL_new(roy_tls_ctx);\n    if (!ssl) roy_panic("could not start a secure connection");\n    SSL_set_tlsext_host_name(ssl, host);\n    SSL_set_fd(ssl, fd);\n    if (SSL_connect(ssl) != 1) { SSL_free(ssl); roy_panic("the secure connection failed; check the address"); }\n    if (SSL_get_verify_result(ssl) != X509_V_OK) { SSL_free(ssl); roy_panic("that site did not present a trusted certificate"); }\n    return ssl;\n}\n#endif\n'
+SQLITE_CODE = '/* --- sqlite (v0.23) --------------------------------------------------- */\n#ifdef _WIN32\n/* On Windows the bundled amalgamation (roy/sqlite3.c, SQLite 3.54.1,\n   public domain) is compiled into every program that uses a database,\n   so the real header is used instead of the hand declarations below.\n   The header is found through the -I path the driver adds for the\n   roy folder; the amalgamation itself is passed as an extra input\n   file, so no sqlite DLL is needed anywhere. */\n#include "sqlite3.h"\n#else\n/* The sqlite3 header is not installed on this machine, so the few\n   functions Roy needs are declared here. The library itself is linked\n   by path (libsqlite3.so.0) when a program uses a database. */\ntypedef struct sqlite3 sqlite3;\ntypedef struct sqlite3_stmt sqlite3_stmt;\nextern int sqlite3_open(const char*, sqlite3**);\nextern int sqlite3_close(sqlite3*);\nextern int sqlite3_exec(sqlite3*, const char*, int (*)(void*,int,char**,char**), void*, char**);\nextern int sqlite3_prepare_v2(sqlite3*, const char*, int, sqlite3_stmt**, const char**);\nextern int sqlite3_step(sqlite3_stmt*);\nextern int sqlite3_finalize(sqlite3_stmt*);\nextern int sqlite3_column_count(sqlite3_stmt*);\nextern const char *sqlite3_column_name(sqlite3_stmt*, int);\nextern int sqlite3_column_type(sqlite3_stmt*, int);\nextern const unsigned char *sqlite3_column_text(sqlite3_stmt*, int);\nextern int sqlite3_column_int(sqlite3_stmt*, int);\nextern int sqlite3_column_bytes(sqlite3_stmt*, int);\nextern double sqlite3_column_double(sqlite3_stmt*, int);\nextern const char *sqlite3_errmsg(sqlite3*);\nextern void sqlite3_free(void*);\nextern int sqlite3_bind_int64(sqlite3_stmt*, int, long long);\nextern int sqlite3_bind_double(sqlite3_stmt*, int, double);\nextern int sqlite3_bind_text(sqlite3_stmt*, int, const char*, int, void (*)(void*));\nextern int sqlite3_bind_null(sqlite3_stmt*, int);\n#endif\nstatic sqlite3 *roy_dbs[16];\nstatic int64_t roy_db_open(const char *path) {\n    int64_t i;\n    sqlite3 *db = NULL;\n    for (i = 0; i < 16; i++) if (!roy_dbs[i]) break;\n    if (i >= 16) roy_panic("too many databases open at once; close one first");\n    if (sqlite3_open(path, &db) != 0) {\n        const char *msg = db ? sqlite3_errmsg(db) : "out of memory";\n        char buf[512];\n        snprintf(buf, sizeof buf, "could not open that database: %s", msg);\n        if (db) sqlite3_close(db);\n        roy_panic(buf);\n    }\n    roy_dbs[i] = db;\n    return i + 1;\n}\nstatic int64_t roy_db_exec(int64_t id, const char *sql) {\n    sqlite3 *db;\n    char *err = NULL;\n    int rc;\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    db = roy_dbs[id - 1];\n    rc = sqlite3_exec(db, sql, NULL, NULL, &err);\n    if (rc != 0) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that statement failed: %s", err ? err : sqlite3_errmsg(db));\n        if (err) sqlite3_free(err);\n        roy_panic(buf);\n    }\n    return 1;\n}\nstatic NV *roy_db_query(int64_t id, const char *sql) {\n    sqlite3 *db;\n    sqlite3_stmt *st = NULL;\n    NV *rows, *row;\n    int rc, ncol, i;\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    db = roy_dbs[id - 1];\n    rc = sqlite3_prepare_v2(db, sql, -1, &st, NULL);\n    if (rc != 0) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that query failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    ncol = sqlite3_column_count(st);\n    rows = roy_nv_list();\n    while ((rc = sqlite3_step(st)) == 100) {\n        row = roy_nv_dict();\n        for (i = 0; i < ncol; i++) {\n            const char *name = sqlite3_column_name(st, i);\n            int type = sqlite3_column_type(st, i);\n            if (type == 1)\n                roy_nv_put(row, name, roy_nv_int(sqlite3_column_int(st, i)));\n            else if (type == 2)\n                roy_nv_put(row, name, roy_nv_num(sqlite3_column_double(st, i)));\n            else if (type == 5)\n                roy_nv_put(row, name, roy_nv_new(N_NOTHING));\n            else {\n                const unsigned char *t = sqlite3_column_text(st, i);\n                roy_nv_put(row, name, t ? roy_nv_txt_n((const char *)t, (size_t)sqlite3_column_bytes(st, i)) : roy_nv_txt(""));\n            }\n        }\n        roy_nv_push(rows, row);\n    }\n    sqlite3_finalize(st);\n    if (rc != 101) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that query failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    return rows;\n}\nstatic int64_t roy_db_close(int64_t id) {\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    sqlite3_close(roy_dbs[id - 1]);\n    roy_dbs[id - 1] = NULL;\n    return 1;\n}\nstatic NV *roy_db_param(int64_t id, const char *sql, NV *args) {\n    sqlite3 *db;\n    sqlite3_stmt *st = NULL;\n    NV *rows;\n    int rc, ncol, i, narg;\n    if (id < 1 || id > 16 || !roy_dbs[id - 1])\n        roy_panic("that database is not open");\n    db = roy_dbs[id - 1];\n    rc = sqlite3_prepare_v2(db, sql, -1, &st, NULL);\n    if (rc != 0) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that statement failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    narg = args && args->kind == N_LIST ? (int) args->n : 0;\n    for (i = 0; i < narg; i++) {\n        NV *v = args->items[i];\n        if (!v || v->kind == N_NOTHING) sqlite3_bind_null(st, i + 1);\n        else if (v->kind == N_WHOLE || v->kind == N_TRUTH)\n            sqlite3_bind_int64(st, i + 1, v->i);\n        else if (v->kind == N_DECIMAL) sqlite3_bind_double(st, i + 1, v->f);\n        else if (v->kind == N_TEXT)\n            sqlite3_bind_text(st, i + 1, v->s ? v->s : "", (int)roy_str_len(v->s ? v->s : ""), (void (*)(void *)) -1);\n        else sqlite3_bind_null(st, i + 1);\n    }\n    ncol = sqlite3_column_count(st);\n    rows = roy_nv_list();\n    while ((rc = sqlite3_step(st)) == 100) {\n        NV *row = roy_nv_dict();\n        for (i = 0; i < ncol; i++) {\n            const char *name = sqlite3_column_name(st, i);\n            int type = sqlite3_column_type(st, i);\n            if (type == 1)\n                roy_nv_put(row, name, roy_nv_int(sqlite3_column_int(st, i)));\n            else if (type == 2)\n                roy_nv_put(row, name, roy_nv_num(sqlite3_column_double(st, i)));\n            else if (type == 5)\n                roy_nv_put(row, name, roy_nv_new(N_NOTHING));\n            else {\n                const unsigned char *t = sqlite3_column_text(st, i);\n                roy_nv_put(row, name, t ? roy_nv_txt_n((const char *)t, (size_t)sqlite3_column_bytes(st, i)) : roy_nv_txt(""));\n            }\n        }\n        roy_nv_push(rows, row);\n    }\n    sqlite3_finalize(st);\n    if (rc != 101) {\n        char buf[512];\n        snprintf(buf, sizeof buf, "that statement failed: %s", sqlite3_errmsg(db));\n        roy_panic(buf);\n    }\n    if (ncol == 0) {\n        return roy_nv_int(1);\n    }\n    return rows;\n}\n'
+REGEX_CODE = '#ifdef _WIN32\n/* Stage 10 B1: regex is honestly disabled on Windows for v1;\n   neither Windows compiler ships <regex.h>. The build-time\n   RoyError in build() is the error users see; this #error is\n   the backstop for a direct C compile. */\n#error "regex is not available on Windows yet; use plain text checks like starts_with or contains instead, or run it on Linux or macOS"\n#endif\n#include <regex.h>\nstatic regex_t roy_re_compile(const char *pattern) {\n    regex_t re;\n    int rc = regcomp(&re, pattern, REG_EXTENDED);\n    if (rc != 0) {\n        char buf[256];\n        regerror(rc, &re, buf, sizeof buf);\n        roy_panic(buf);\n    }\n    return re;\n}\nstatic int64_t roy_re_match(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    int rc = regexec(&re, s, 0, NULL, 0);\n    regfree(&re);\n    return rc == 0;\n}\nstatic char *roy_re_find(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    regmatch_t m[1];\n    int rc = regexec(&re, s, 1, m, 0);\n    char *r;\n    regfree(&re);\n    if (rc != 0) return roy_dup("");\n    r = roy_alloc((size_t) (m[0].rm_eo - m[0].rm_so) + 1);\n    memcpy(r, s + m[0].rm_so, (size_t) (m[0].rm_eo - m[0].rm_so));\n    r[m[0].rm_eo - m[0].rm_so] = 0;\n    return roy_str_new(r, (size_t) (m[0].rm_eo - m[0].rm_so));\n}\nstatic NV *roy_re_find_all(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NV *out = roy_nv_list();\n    const char *p = s;\n    regmatch_t m[1];\n    while (regexec(&re, p, 1, m, 0) == 0) {\n        char *one = roy_alloc((size_t) (m[0].rm_eo - m[0].rm_so) + 1);\n        memcpy(one, p + m[0].rm_so, (size_t) (m[0].rm_eo - m[0].rm_so));\n        one[m[0].rm_eo - m[0].rm_so] = 0;\n        roy_nv_push(out, roy_nv_txt_n(one, (size_t) (m[0].rm_eo - m[0].rm_so)));\n        if (m[0].rm_eo == m[0].rm_so) {\n            if (!p[m[0].rm_eo]) break;\n            p += m[0].rm_eo + 1;\n        } else {\n            p += m[0].rm_eo;\n        }\n    }\n    regfree(&re);\n    return out;\n}\nstatic char *roy_re_replace(const char *pattern, const char *repl, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NVStr o;\n    const char *p = s;\n    regmatch_t m[10];\n    o.b = NULL;\n    o.n = 0;\n    o.cap = 0;\n    while (regexec(&re, p, 10, m, 0) == 0) {\n        size_t i;\n        if (m[0].rm_so > 0) {\n            char *head = roy_alloc((size_t) m[0].rm_so + 1);\n            memcpy(head, p, (size_t) m[0].rm_so);\n            head[m[0].rm_so] = 0;\n            roy_sb_put(&o, head);\n        }\n        for (i = 0; i < roy_str_len(repl); i++) {\n            if (repl[i] == \'\\\\\' && repl[i + 1] >= \'1\' && repl[i + 1] <= \'9\') {\n                int g = repl[i + 1] - \'0\';\n                if (m[g].rm_so >= 0) {\n                    char *grp = roy_alloc((size_t) (m[g].rm_eo - m[g].rm_so) + 1);\n                    memcpy(grp, p + m[g].rm_so, (size_t) (m[g].rm_eo - m[g].rm_so));\n                    grp[m[g].rm_eo - m[g].rm_so] = 0;\n                    roy_sb_put(&o, grp);\n                }\n                i++;\n            } else {\n                char one[2];\n                one[0] = repl[i];\n                one[1] = 0;\n                roy_sb_put(&o, one);\n            }\n        }\n        if (m[0].rm_eo == m[0].rm_so) {\n            if (!p[m[0].rm_eo]) break;\n            {\n                char one[2];\n                one[0] = p[m[0].rm_eo];\n                one[1] = 0;\n                roy_sb_put(&o, one);\n            }\n            p += m[0].rm_eo + 1;\n        } else {\n            p += m[0].rm_eo;\n        }\n    }\n    roy_sb_put(&o, p);\n    regfree(&re);\n    return o.b ? roy_str_new(o.b, o.n) : roy_str_new("", 0);\n}\nstatic NV *roy_re_split(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NV *out = roy_nv_list();\n    const char *p = s;\n    regmatch_t m[1];\n    while (regexec(&re, p, 1, m, 0) == 0) {\n        char *piece = roy_alloc((size_t) m[0].rm_so + 1);\n        memcpy(piece, p, (size_t) m[0].rm_so);\n        piece[m[0].rm_so] = 0;\n        roy_nv_push(out, roy_nv_txt_n(piece, (size_t) m[0].rm_so));\n        if (m[0].rm_eo == m[0].rm_so) {\n            if (!p[m[0].rm_eo]) break;\n            p += m[0].rm_eo + 1;\n        } else {\n            p += m[0].rm_eo;\n        }\n    }\n    roy_nv_push(out, roy_nv_txt(p));\n    regfree(&re);\n    return out;\n}\nstatic NV *roy_re_groups(const char *pattern, const char *s) {\n    regex_t re = roy_re_compile(pattern);\n    NV *out = roy_nv_list();\n    regmatch_t m[10];\n    int i;\n    if (regexec(&re, s, 10, m, 0) != 0) {\n        regfree(&re);\n        return out;\n    }\n    for (i = 1; i < 10; i++) {\n        char *one;\n        if (m[i].rm_so < 0) break;\n        one = roy_alloc((size_t) (m[i].rm_eo - m[i].rm_so) + 1);\n        memcpy(one, s + m[i].rm_so, (size_t) (m[i].rm_eo - m[i].rm_so));\n        one[m[i].rm_eo - m[i].rm_so] = 0;\n        roy_nv_push(out, roy_nv_txt_n(one, (size_t) (m[i].rm_eo - m[i].rm_so)));\n    }\n    regfree(&re);\n    return out;\n}\n\n'
 
 UI_CODE = '/* --- native UI preview (v0.32) --------------------------------------- */\n/* On a computer there is no screen, so the ui_ builtins describe the\n   screen as text. On Android the same calls build real Android views\n   through RoyUI, so the preview and the app always agree on the\n   shape of the screen. A field value cannot be read here: there is\n   no input to read, so ui_value() gives back an empty string. */\nstatic int64_t roy_ui_screen(char *title) { fputs("[UI] screen: ", stdout); roy_print_roy(title); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_text(char *s) { fputs("[UI] text: ", stdout); roy_print_roy(s); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_heading(char *s) { fputs("[UI] heading: ", stdout); roy_print_roy(s); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_button(char *label, void (*handler)(void)) { (void)handler; fputs("[UI] button: ", stdout); roy_print_roy(label); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_input(char *name, char *hint) { fputs("[UI] input: ", stdout); roy_print_roy(name); fputs(" (", stdout); roy_print_roy(hint); fputs(")\\n", stdout); return 1; }\nstatic int64_t roy_ui_choice(char *name, NV *items) { fputs("[UI] choice: ", stdout); roy_print_roy(name); fputc(\' \', stdout); roy_print_roy(roy_nv_text(items)); fputc(\'\\n\', stdout); return 1; }\nstatic char *roy_ui_value(char *name) { (void)name; return roy_dup(""); }\nstatic int64_t roy_ui_card(char *title, char *body, char *price) { fputs("[UI] card: ", stdout); roy_print_roy(title); fputs(" | ", stdout); roy_print_roy(body); fputs(" | ", stdout); roy_print_roy(price); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_image(char *name) { fputs("[UI] image: ", stdout); roy_print_roy(name); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_toast(char *msg) { fputs("[UI] toast: ", stdout); roy_print_roy(msg); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_open(char *url) { fputs("[UI] open: ", stdout); roy_print_roy(url); fputc(\'\\n\', stdout); return 1; }\nstatic int64_t roy_ui_show(void) { printf("[UI] show\\n"); return 1; }\n'
 
-TLS_STUB = '/* --- TLS stubs: no https in this program, so these panic if called --- */\ntypedef struct ssl_st SSL;\nstatic int SSL_read(SSL *ssl, void *buf, int num) { (void)ssl; (void)buf; (void)num; roy_panic("https is not available in this program"); return -1; }\nstatic int SSL_write(SSL *ssl, const void *buf, int num) { (void)ssl; (void)buf; (void)num; roy_panic("https is not available in this program"); return -1; }\nstatic int SSL_shutdown(SSL *ssl) { (void)ssl; roy_panic("https is not available in this program"); return 0; }\nstatic void SSL_free(SSL *ssl) { (void)ssl; roy_panic("https is not available in this program"); }\nSSL *roy_tls_wrap(int fd, const char *host) { (void)fd; (void)host; roy_panic("https is not available in this program"); return NULL; }\n'
+TLS_STUB = '/* --- TLS stubs: no https in this program, so these panic if called --- */\ntypedef struct ssl_st SSL;\nstatic int SSL_read(SSL *ssl, void *buf, int num) { (void)ssl; (void)buf; (void)num; roy_panic("https is not available in this program"); return -1; }\nstatic int SSL_write(SSL *ssl, const void *buf, int num) { (void)ssl; (void)buf; (void)num; roy_panic("https is not available in this program"); return -1; }\nstatic int SSL_shutdown(SSL *ssl) { (void)ssl; roy_panic("https is not available in this program"); return 0; }\nstatic void SSL_free(SSL *ssl) { (void)ssl; roy_panic("https is not available in this program"); }\nSSL *roy_tls_wrap(SOCKET fd, const char *host) { (void)fd; (void)host; roy_panic("https is not available in this program"); return NULL; }\n'
 
-CRYPTO_CODE = '/* --- password hashing and digests (v0.33) -------------------------------- */\n/* SHA-256 (FIPS 180-4), HMAC-SHA256 and PBKDF2-HMAC-SHA256, written here so\n   Roy needs no extra library. password_hash() stores one line:\n   pbkdf2-sha256$100000$<32 hex salt>$<64 hex key>. The salt comes from\n   /dev/urandom when it can be read, and from the Roy random generator\n   otherwise. password_check() re-derives the key and compares it in\n   constant time, so a wrong password takes the same time as a right one. */\n\nstatic const uint32_t roy_sha256_k[64] = {\n    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,\n    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,\n    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,\n    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,\n    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,\n    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,\n    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,\n    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,\n    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,\n    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,\n    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2\n};\n\nstatic uint32_t roy_rotr32(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }\n\nstatic void roy_sha256_block(uint32_t h[8], const unsigned char *p) {\n    uint32_t w[64];\n    uint32_t a, b, c, d, e, f, g, hh;\n    int i;\n    for (i = 0; i < 16; i++)\n        w[i] = ((uint32_t) p[i * 4] << 24) | ((uint32_t) p[i * 4 + 1] << 16) |\n               ((uint32_t) p[i * 4 + 2] << 8) | (uint32_t) p[i * 4 + 3];\n    for (i = 16; i < 64; i++) {\n        uint32_t s0 = roy_rotr32(w[i - 15], 7) ^ roy_rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);\n        uint32_t s1 = roy_rotr32(w[i - 2], 17) ^ roy_rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);\n        w[i] = w[i - 16] + s0 + w[i - 7] + s1;\n    }\n    a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7];\n    for (i = 0; i < 64; i++) {\n        uint32_t s1 = roy_rotr32(e, 6) ^ roy_rotr32(e, 11) ^ roy_rotr32(e, 25);\n        uint32_t ch = (e & f) ^ (~e & g);\n        uint32_t t1 = hh + s1 + ch + roy_sha256_k[i] + w[i];\n        uint32_t s0 = roy_rotr32(a, 2) ^ roy_rotr32(a, 13) ^ roy_rotr32(a, 22);\n        uint32_t mj = (a & b) ^ (a & c) ^ (b & c);\n        uint32_t t2 = s0 + mj;\n        hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;\n    }\n    h[0] += a; h[1] += b; h[2] += c; h[3] += d;\n    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;\n}\n\nstatic void roy_sha256(const unsigned char *data, size_t len, unsigned char out[32]) {\n    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,\n                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};\n    unsigned char block[64];\n    size_t i, done = 0, rem, j;\n    uint64_t bits = (uint64_t) len * 8;\n    while (len - done >= 64) {\n        roy_sha256_block(h, data + done);\n        done += 64;\n    }\n    rem = len - done;\n    for (j = 0; j < rem; j++) block[j] = data[done + j];\n    block[rem] = 0x80;\n    if (rem + 1 + 8 > 64) {\n        for (j = rem + 1; j < 64; j++) block[j] = 0;\n        roy_sha256_block(h, block);\n        for (j = 0; j < 56; j++) block[j] = 0;\n    } else {\n        for (j = rem + 1; j < 56; j++) block[j] = 0;\n    }\n    for (j = 0; j < 8; j++) block[56 + j] = (unsigned char) (bits >> (56 - 8 * j));\n    roy_sha256_block(h, block);\n    for (i = 0; i < 8; i++) {\n        out[i * 4] = (unsigned char) (h[i] >> 24);\n        out[i * 4 + 1] = (unsigned char) (h[i] >> 16);\n        out[i * 4 + 2] = (unsigned char) (h[i] >> 8);\n        out[i * 4 + 3] = (unsigned char) h[i];\n    }\n}\n\nstatic void roy_hex_encode(const unsigned char *in, size_t n, char *out) {\n    static const char *digits = "0123456789abcdef";\n    size_t i;\n    for (i = 0; i < n; i++) {\n        out[i * 2] = digits[in[i] >> 4];\n        out[i * 2 + 1] = digits[in[i] & 15];\n    }\n    out[n * 2] = 0;\n}\n\nstatic int roy_hex_decode(const char *in, size_t nchars, unsigned char *out) {\n    size_t i;\n    if (nchars % 2) return 0;\n    for (i = 0; i < nchars / 2; i++) {\n        int hi = roy_hex_val(in[i * 2]);\n        int lo = roy_hex_val(in[i * 2 + 1]);\n        if (hi < 0 || lo < 0) return 0;\n        out[i] = (unsigned char) ((hi << 4) | lo);\n    }\n    return 1;\n}\n\nstatic char *roy_sha256_hex(const char *s) {\n    unsigned char digest[32];\n    char *out = (char *) roy_alloc(65);\n    const char *t = s ? s : "";\n    roy_sha256((const unsigned char *) t, roy_str_len(t), digest);\n    roy_hex_encode(digest, 32, out);\n    return roy_str_from_c(out);\n}\n\nstatic void roy_hmac_sha256(const unsigned char *key, size_t klen,\n                             const unsigned char *msg, size_t mlen,\n                             unsigned char out[32]) {\n    unsigned char k[64];\n    unsigned char *buf;\n    unsigned char inner_digest[32];\n    size_t alloc, i;\n    if (klen > 64) {\n        roy_sha256(key, klen, k);\n        memset(k + 32, 0, 32);\n    } else {\n        memset(k, 0, 64);\n        if (klen) memcpy(k, key, klen);\n    }\n    alloc = 64 + (mlen > 32 ? mlen : 32);\n    buf = (unsigned char *) roy_alloc(alloc);\n    for (i = 0; i < 64; i++) buf[i] = (unsigned char) (k[i] ^ 0x36);\n    if (mlen) memcpy(buf + 64, msg, mlen);\n    roy_sha256(buf, 64 + mlen, inner_digest);\n    for (i = 0; i < 64; i++) buf[i] = (unsigned char) (k[i] ^ 0x5c);\n    memcpy(buf + 64, inner_digest, 32);\n    roy_sha256(buf, 64 + 32, out);\n}\n\nstatic char *roy_hmac_sha256_hex(const char *key, const char *msg) {\n    unsigned char digest[32];\n    char *out = (char *) roy_alloc(65);\n    const char *k = key ? key : "";\n    const char *m = msg ? msg : "";\n    roy_hmac_sha256((const unsigned char *) k, roy_str_len(k),\n                     (const unsigned char *) m, roy_str_len(m), digest);\n    roy_hex_encode(digest, 32, out);\n    return roy_str_from_c(out);\n}\n\nstatic void roy_pbkdf2_sha256(const char *pw,\n                               const unsigned char *salt, size_t salt_len,\n                               int iters, unsigned char out[32]) {\n    unsigned char u[32];\n    unsigned char t[32];\n    unsigned char block[4] = {0, 0, 0, 1};\n    unsigned char *msg;\n    int j;\n    size_t i;\n    msg = (unsigned char *) roy_alloc(salt_len + 4);\n    memcpy(msg, salt, salt_len);\n    memcpy(msg + salt_len, block, 4);\n    roy_hmac_sha256((const unsigned char *) pw, roy_str_len(pw), msg, salt_len + 4, u);\n    memcpy(t, u, 32);\n    for (j = 1; j < iters; j++) {\n        roy_hmac_sha256((const unsigned char *) pw, roy_str_len(pw), u, 32, u);\n        for (i = 0; i < 32; i++) t[i] ^= u[i];\n    }\n    memcpy(out, t, 32);\n}\n\n#define ROY_PBKDF2_ITERS 100000\n\nstatic char *roy_password_hash(const char *pw) {\n    unsigned char salt[16];\n    unsigned char dk[32];\n    char salt_hex[33];\n    char dk_hex[65];\n    char *out;\n    FILE *f = fopen("/dev/urandom", "rb");\n    size_t i;\n    const char *p = pw ? pw : "";\n    if (f) {\n        size_t got = fread(salt, 1, 16, f);\n        fclose(f);\n        for (i = got; i < 16; i++) salt[i] = (unsigned char) (roy_next_rand() & 0xff);\n    } else {\n        for (i = 0; i < 16; i++) salt[i] = (unsigned char) (roy_next_rand() & 0xff);\n    }\n    roy_pbkdf2_sha256(p, salt, 16, ROY_PBKDF2_ITERS, dk);\n    roy_hex_encode(salt, 16, salt_hex);\n    roy_hex_encode(dk, 32, dk_hex);\n    out = (char *) roy_alloc(128);\n    snprintf(out, 128, "pbkdf2-sha256$%d$%s$%s", ROY_PBKDF2_ITERS, salt_hex, dk_hex);\n    return roy_str_from_c(out);\n}\n\nstatic int64_t roy_password_check(const char *pw, const char *stored) {\n    const char *prefix = "pbkdf2-sha256$";\n    const char *p, *dollar2;\n    char *end = NULL;\n    long iters;\n    unsigned char salt[16];\n    unsigned char want[32];\n    unsigned char got[32];\n    int diff = 0;\n    size_t i;\n    if (!stored) return 0;\n    if (strncmp(stored, prefix, strlen(prefix)) != 0) return 0;\n    p = stored + strlen(prefix);\n    iters = strtol(p, &end, 10);\n    if (end == p || *end != \'$\' || iters < 1 || iters > 10000000) return 0;\n    p = end + 1;\n    dollar2 = strchr(p, \'$\');\n    if (!dollar2) return 0;\n    if ((size_t) (dollar2 - p) != 32) return 0;\n    if (strlen(dollar2 + 1) != 64) return 0;\n    if (!roy_hex_decode(p, 32, salt)) return 0;\n    if (!roy_hex_decode(dollar2 + 1, 64, want)) return 0;\n    roy_pbkdf2_sha256(pw ? pw : "", salt, 16, (int) iters, got);\n    for (i = 0; i < 32; i++) diff |= (got[i] ^ want[i]);\n    return diff == 0;\n}\n\n/* --- SHA-512 and streaming SHA-256 (v0.38, stage 6) ---------------------- */\n/* SHA-512 (FIPS 180-4) for the sha512() builtin and for Ed25519, whose two\n   hashes both run through the streaming form so no copy of the message is\n   needed. The streaming SHA-256 reuses roy_sha256_block from above and\n   exists for sha256_file(), which hashes raw file bytes: read_file gives\n   text, so a binary file in a package would hash differently through it.\n   Both digests match Python hashlib byte for byte, including the empty\n   and 112/128 byte padding edges. */\n\n/* ---------------- SHA-512 (FIPS 180-4) ---------------- */\nstatic const uint64_t ROY_SHA512_K[80] = {\n0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,\n0x3956c25bf348b538ULL, 0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL,\n0xd807aa98a3030242ULL, 0x12835b0145706fbeULL, 0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL,\n0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL, 0xc19bf174cf692694ULL,\n0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,\n0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL,\n0x983e5152ee66dfabULL, 0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL,\n0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL, 0x06ca6351e003826fULL, 0x142929670a0e6e70ULL,\n0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL, 0x53380d139d95b3dfULL,\n0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,\n0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL,\n0xd192e819d6ef5218ULL, 0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL,\n0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL, 0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL,\n0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL, 0x682e6ff3d6b2b8a3ULL,\n0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,\n0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL,\n0xca273eceea26619cULL, 0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL,\n0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL, 0x113f9804bef90daeULL, 0x1b710b35131c471bULL,\n0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL, 0x431d67c49c100d4cULL,\n0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL\n};\nstatic const uint64_t ROY_SHA512_H[8] = {\n0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,\n0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL, 0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL\n};\nstatic uint64_t roy_rotr64(uint64_t x, int n) { return (x >> n) | (x << (64 - n)); }\n\ntypedef struct { uint64_t h[8]; uint64_t total; unsigned char buf[128]; size_t n; } roy_sha512_ctx;\n\nstatic void roy_sha512_block(uint64_t h[8], const unsigned char *p) {\n    uint64_t w[80];\n    uint64_t a, b, c, d, e, f, g, hh, t1, t2;\n    int i;\n    for (i = 0; i < 16; i++)\n        w[i] = ((uint64_t)p[i*8] << 56) | ((uint64_t)p[i*8+1] << 48) |\n               ((uint64_t)p[i*8+2] << 40) | ((uint64_t)p[i*8+3] << 32) |\n               ((uint64_t)p[i*8+4] << 24) | ((uint64_t)p[i*8+5] << 16) |\n               ((uint64_t)p[i*8+6] << 8) | (uint64_t)p[i*8+7];\n    for (i = 16; i < 80; i++) {\n        uint64_t s0 = roy_rotr64(w[i-15], 1) ^ roy_rotr64(w[i-15], 8) ^ (w[i-15] >> 7);\n        uint64_t s1 = roy_rotr64(w[i-2], 19) ^ roy_rotr64(w[i-2], 61) ^ (w[i-2] >> 6);\n        w[i] = w[i-16] + s0 + w[i-7] + s1;\n    }\n    a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7];\n    for (i = 0; i < 80; i++) {\n        uint64_t S1 = roy_rotr64(e, 14) ^ roy_rotr64(e, 18) ^ roy_rotr64(e, 41);\n        uint64_t ch = (e & f) ^ (~e & g);\n        t1 = hh + S1 + ch + ROY_SHA512_K[i] + w[i];\n        uint64_t S0 = roy_rotr64(a, 28) ^ roy_rotr64(a, 34) ^ roy_rotr64(a, 39);\n        uint64_t mj = (a & b) ^ (a & c) ^ (b & c);\n        t2 = S0 + mj;\n        hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;\n    }\n    h[0] += a; h[1] += b; h[2] += c; h[3] += d;\n    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;\n}\n\nstatic void roy_sha512_init(roy_sha512_ctx *c) {\n    memcpy(c->h, ROY_SHA512_H, sizeof(ROY_SHA512_H)); c->total = 0; c->n = 0;\n}\nstatic void roy_sha512_update(roy_sha512_ctx *c, const unsigned char *data, size_t len) {\n    c->total += len;\n    while (len > 0) {\n        size_t take = 128 - c->n;\n        if (take > len) take = len;\n        memcpy(c->buf + c->n, data, take);\n        c->n += take; data += take; len -= take;\n        if (c->n == 128) { roy_sha512_block(c->h, c->buf); c->n = 0; }\n    }\n}\nstatic void roy_sha512_final(roy_sha512_ctx *c, unsigned char out[64]) {\n    uint64_t bits_lo = c->total << 3, bits_hi = c->total >> 61;\n        size_t i;\n    c->buf[c->n++] = 0x80;\n    if (c->n > 112) {\n        while (c->n < 128) c->buf[c->n++] = 0;\n        roy_sha512_block(c->h, c->buf); c->n = 0;\n    }\n    while (c->n < 112) c->buf[c->n++] = 0;\n    for (i = 0; i < 8; i++) c->buf[112 + i] = (unsigned char)(bits_hi >> (56 - 8 * i));\n    for (i = 0; i < 8; i++) c->buf[120 + i] = (unsigned char)(bits_lo >> (56 - 8 * i));\n    roy_sha512_block(c->h, c->buf);\n    for (i = 0; i < 8; i++) {\n        out[i*8] = (unsigned char)(c->h[i] >> 56); out[i*8+1] = (unsigned char)(c->h[i] >> 48);\n        out[i*8+2] = (unsigned char)(c->h[i] >> 40); out[i*8+3] = (unsigned char)(c->h[i] >> 32);\n        out[i*8+4] = (unsigned char)(c->h[i] >> 24); out[i*8+5] = (unsigned char)(c->h[i] >> 16);\n        out[i*8+6] = (unsigned char)(c->h[i] >> 8); out[i*8+7] = (unsigned char)c->h[i];\n    }\n}\nstatic void roy_sha512(const unsigned char *data, size_t len, unsigned char out[64]) {\n    roy_sha512_ctx c; roy_sha512_init(&c); roy_sha512_update(&c, data, len); roy_sha512_final(&c, out);\n}\n\ntypedef struct { uint32_t h[8]; uint64_t total; unsigned char buf[64]; size_t n; } roy_sha256s_ctx;\nstatic void roy_sha256s_init(roy_sha256s_ctx *c) {\n    static const uint32_t H0[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,\n        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};\n    memcpy(c->h, H0, sizeof(H0)); c->total = 0; c->n = 0;\n}\nstatic void roy_sha256s_update(roy_sha256s_ctx *c, const unsigned char *data, size_t len) {\n    c->total += len;\n    while (len > 0) {\n        size_t take = 64 - c->n;\n        if (take > len) take = len;\n        memcpy(c->buf + c->n, data, take);\n        c->n += take; data += take; len -= take;\n        if (c->n == 64) { roy_sha256_block(c->h, c->buf); c->n = 0; }\n    }\n}\nstatic void roy_sha256s_final(roy_sha256s_ctx *c, unsigned char out[32]) {\n    uint64_t bits = c->total * 8;\n    size_t i;\n    c->buf[c->n++] = 0x80;\n    if (c->n > 56) {\n        while (c->n < 64) c->buf[c->n++] = 0;\n        roy_sha256_block(c->h, c->buf); c->n = 0;\n    }\n    while (c->n < 56) c->buf[c->n++] = 0;\n    for (i = 0; i < 8; i++) c->buf[56 + i] = (unsigned char)(bits >> (56 - 8 * i));\n    roy_sha256_block(c->h, c->buf);\n    for (i = 0; i < 8; i++) {\n        out[i*4] = (unsigned char)(c->h[i] >> 24); out[i*4+1] = (unsigned char)(c->h[i] >> 16);\n        out[i*4+2] = (unsigned char)(c->h[i] >> 8); out[i*4+3] = (unsigned char)c->h[i];\n    }\n}\n\n/* ---- Roy builtins: sha512 and sha256_file ---- */\n\nstatic char *roy_sha512_hex(const char *s) {\n    unsigned char digest[64];\n    char *out = (char *) roy_alloc(129);\n    const char *t = s ? s : "";\n    roy_sha512((const unsigned char *) t, roy_str_len(t), digest);\n    roy_hex_encode(digest, 64, out);\n    return roy_str_from_c(out);\n}\n\nstatic char *roy_sha256_file_hex(const char *path) {\n    FILE *f;\n    roy_sha256s_ctx c;\n    unsigned char buf[8192], digest[32];\n    char *out;\n    size_t n;\n    char *empty = roy_str_new("", 0);\n    if (!path) return empty;\n    f = fopen(path, "rb");\n    if (!f) return empty;\n    roy_sha256s_init(&c);\n    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) roy_sha256s_update(&c, buf, n);\n    if (ferror(f)) { fclose(f); return empty; }\n    fclose(f);\n    roy_sha256s_final(&c, digest);\n    out = (char *) roy_alloc(65);\n    roy_hex_encode(digest, 32, out);\n    return roy_str_from_c(out);\n}\n'
+CRYPTO_CODE = '/* --- password hashing and digests (v0.33) -------------------------------- */\n/* SHA-256 (FIPS 180-4), HMAC-SHA256 and PBKDF2-HMAC-SHA256, written here so\n   Roy needs no extra library. password_hash() stores one line:\n   pbkdf2-sha256$100000$<32 hex salt>$<64 hex key>. The salt comes from\n   the operating system random source (roy_os_random in the prelude:\n   BCryptGenRandom on Windows, /dev/urandom elsewhere) when it can be\n   read, and from the Roy random generator otherwise. password_check() re-derives the key and compares it in\n   constant time, so a wrong password takes the same time as a right one. */\n\nstatic const uint32_t roy_sha256_k[64] = {\n    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,\n    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,\n    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,\n    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,\n    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,\n    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,\n    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,\n    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,\n    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,\n    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,\n    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2\n};\n\nstatic uint32_t roy_rotr32(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }\n\nstatic void roy_sha256_block(uint32_t h[8], const unsigned char *p) {\n    uint32_t w[64];\n    uint32_t a, b, c, d, e, f, g, hh;\n    int i;\n    for (i = 0; i < 16; i++)\n        w[i] = ((uint32_t) p[i * 4] << 24) | ((uint32_t) p[i * 4 + 1] << 16) |\n               ((uint32_t) p[i * 4 + 2] << 8) | (uint32_t) p[i * 4 + 3];\n    for (i = 16; i < 64; i++) {\n        uint32_t s0 = roy_rotr32(w[i - 15], 7) ^ roy_rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);\n        uint32_t s1 = roy_rotr32(w[i - 2], 17) ^ roy_rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);\n        w[i] = w[i - 16] + s0 + w[i - 7] + s1;\n    }\n    a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7];\n    for (i = 0; i < 64; i++) {\n        uint32_t s1 = roy_rotr32(e, 6) ^ roy_rotr32(e, 11) ^ roy_rotr32(e, 25);\n        uint32_t ch = (e & f) ^ (~e & g);\n        uint32_t t1 = hh + s1 + ch + roy_sha256_k[i] + w[i];\n        uint32_t s0 = roy_rotr32(a, 2) ^ roy_rotr32(a, 13) ^ roy_rotr32(a, 22);\n        uint32_t mj = (a & b) ^ (a & c) ^ (b & c);\n        uint32_t t2 = s0 + mj;\n        hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;\n    }\n    h[0] += a; h[1] += b; h[2] += c; h[3] += d;\n    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;\n}\n\nstatic void roy_sha256(const unsigned char *data, size_t len, unsigned char out[32]) {\n    uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,\n                     0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};\n    unsigned char block[64];\n    size_t i, done = 0, rem, j;\n    uint64_t bits = (uint64_t) len * 8;\n    while (len - done >= 64) {\n        roy_sha256_block(h, data + done);\n        done += 64;\n    }\n    rem = len - done;\n    for (j = 0; j < rem; j++) block[j] = data[done + j];\n    block[rem] = 0x80;\n    if (rem + 1 + 8 > 64) {\n        for (j = rem + 1; j < 64; j++) block[j] = 0;\n        roy_sha256_block(h, block);\n        for (j = 0; j < 56; j++) block[j] = 0;\n    } else {\n        for (j = rem + 1; j < 56; j++) block[j] = 0;\n    }\n    for (j = 0; j < 8; j++) block[56 + j] = (unsigned char) (bits >> (56 - 8 * j));\n    roy_sha256_block(h, block);\n    for (i = 0; i < 8; i++) {\n        out[i * 4] = (unsigned char) (h[i] >> 24);\n        out[i * 4 + 1] = (unsigned char) (h[i] >> 16);\n        out[i * 4 + 2] = (unsigned char) (h[i] >> 8);\n        out[i * 4 + 3] = (unsigned char) h[i];\n    }\n}\n\nstatic void roy_hex_encode(const unsigned char *in, size_t n, char *out) {\n    static const char *digits = "0123456789abcdef";\n    size_t i;\n    for (i = 0; i < n; i++) {\n        out[i * 2] = digits[in[i] >> 4];\n        out[i * 2 + 1] = digits[in[i] & 15];\n    }\n    out[n * 2] = 0;\n}\n\nstatic int roy_hex_decode(const char *in, size_t nchars, unsigned char *out) {\n    size_t i;\n    if (nchars % 2) return 0;\n    for (i = 0; i < nchars / 2; i++) {\n        int hi = roy_hex_val(in[i * 2]);\n        int lo = roy_hex_val(in[i * 2 + 1]);\n        if (hi < 0 || lo < 0) return 0;\n        out[i] = (unsigned char) ((hi << 4) | lo);\n    }\n    return 1;\n}\n\nstatic char *roy_sha256_hex(const char *s) {\n    unsigned char digest[32];\n    char *out = (char *) roy_alloc(65);\n    const char *t = s ? s : "";\n    roy_sha256((const unsigned char *) t, roy_str_len(t), digest);\n    roy_hex_encode(digest, 32, out);\n    return roy_str_from_c(out);\n}\n\nstatic void roy_hmac_sha256(const unsigned char *key, size_t klen,\n                             const unsigned char *msg, size_t mlen,\n                             unsigned char out[32]) {\n    unsigned char k[64];\n    unsigned char *buf;\n    unsigned char inner_digest[32];\n    size_t alloc, i;\n    if (klen > 64) {\n        roy_sha256(key, klen, k);\n        memset(k + 32, 0, 32);\n    } else {\n        memset(k, 0, 64);\n        if (klen) memcpy(k, key, klen);\n    }\n    alloc = 64 + (mlen > 32 ? mlen : 32);\n    buf = (unsigned char *) roy_alloc(alloc);\n    for (i = 0; i < 64; i++) buf[i] = (unsigned char) (k[i] ^ 0x36);\n    if (mlen) memcpy(buf + 64, msg, mlen);\n    roy_sha256(buf, 64 + mlen, inner_digest);\n    for (i = 0; i < 64; i++) buf[i] = (unsigned char) (k[i] ^ 0x5c);\n    memcpy(buf + 64, inner_digest, 32);\n    roy_sha256(buf, 64 + 32, out);\n}\n\nstatic char *roy_hmac_sha256_hex(const char *key, const char *msg) {\n    unsigned char digest[32];\n    char *out = (char *) roy_alloc(65);\n    const char *k = key ? key : "";\n    const char *m = msg ? msg : "";\n    roy_hmac_sha256((const unsigned char *) k, roy_str_len(k),\n                     (const unsigned char *) m, roy_str_len(m), digest);\n    roy_hex_encode(digest, 32, out);\n    return roy_str_from_c(out);\n}\n\nstatic void roy_pbkdf2_sha256(const char *pw,\n                               const unsigned char *salt, size_t salt_len,\n                               int iters, unsigned char out[32]) {\n    unsigned char u[32];\n    unsigned char t[32];\n    unsigned char block[4] = {0, 0, 0, 1};\n    unsigned char *msg;\n    int j;\n    size_t i;\n    msg = (unsigned char *) roy_alloc(salt_len + 4);\n    memcpy(msg, salt, salt_len);\n    memcpy(msg + salt_len, block, 4);\n    roy_hmac_sha256((const unsigned char *) pw, roy_str_len(pw), msg, salt_len + 4, u);\n    memcpy(t, u, 32);\n    for (j = 1; j < iters; j++) {\n        roy_hmac_sha256((const unsigned char *) pw, roy_str_len(pw), u, 32, u);\n        for (i = 0; i < 32; i++) t[i] ^= u[i];\n    }\n    memcpy(out, t, 32);\n}\n\n#define ROY_PBKDF2_ITERS 100000\n\nstatic char *roy_password_hash(const char *pw) {\n    unsigned char salt[16];\n    unsigned char dk[32];\n    char salt_hex[33];\n    char dk_hex[65];\n    char *out;\n    size_t i, got;\n    const char *p = pw ? pw : "";\n    /* Salt bytes come from the shared operating system source\n       (roy_os_random in the prelude: BCryptGenRandom on Windows,\n       /dev/urandom elsewhere); whatever it does not supply comes from\n       the Roy random generator, exactly as before. */\n    got = roy_os_random(salt, 16);\n    for (i = got; i < 16; i++) salt[i] = (unsigned char) (roy_next_rand() & 0xff);\n    roy_pbkdf2_sha256(p, salt, 16, ROY_PBKDF2_ITERS, dk);\n    roy_hex_encode(salt, 16, salt_hex);\n    roy_hex_encode(dk, 32, dk_hex);\n    out = (char *) roy_alloc(128);\n    snprintf(out, 128, "pbkdf2-sha256$%d$%s$%s", ROY_PBKDF2_ITERS, salt_hex, dk_hex);\n    return roy_str_from_c(out);\n}\n\nstatic int64_t roy_password_check(const char *pw, const char *stored) {\n    const char *prefix = "pbkdf2-sha256$";\n    const char *p, *dollar2;\n    char *end = NULL;\n    long iters;\n    unsigned char salt[16];\n    unsigned char want[32];\n    unsigned char got[32];\n    int diff = 0;\n    size_t i;\n    if (!stored) return 0;\n    if (strncmp(stored, prefix, strlen(prefix)) != 0) return 0;\n    p = stored + strlen(prefix);\n    iters = strtol(p, &end, 10);\n    if (end == p || *end != \'$\' || iters < 1 || iters > 10000000) return 0;\n    p = end + 1;\n    dollar2 = strchr(p, \'$\');\n    if (!dollar2) return 0;\n    if ((size_t) (dollar2 - p) != 32) return 0;\n    if (strlen(dollar2 + 1) != 64) return 0;\n    if (!roy_hex_decode(p, 32, salt)) return 0;\n    if (!roy_hex_decode(dollar2 + 1, 64, want)) return 0;\n    roy_pbkdf2_sha256(pw ? pw : "", salt, 16, (int) iters, got);\n    for (i = 0; i < 32; i++) diff |= (got[i] ^ want[i]);\n    return diff == 0;\n}\n\n/* --- SHA-512 and streaming SHA-256 (v0.38, stage 6) ---------------------- */\n/* SHA-512 (FIPS 180-4) for the sha512() builtin and for Ed25519, whose two\n   hashes both run through the streaming form so no copy of the message is\n   needed. The streaming SHA-256 reuses roy_sha256_block from above and\n   exists for sha256_file(), which hashes raw file bytes: read_file gives\n   text, so a binary file in a package would hash differently through it.\n   Both digests match Python hashlib byte for byte, including the empty\n   and 112/128 byte padding edges. */\n\n/* ---------------- SHA-512 (FIPS 180-4) ---------------- */\nstatic const uint64_t ROY_SHA512_K[80] = {\n0x428a2f98d728ae22ULL, 0x7137449123ef65cdULL, 0xb5c0fbcfec4d3b2fULL, 0xe9b5dba58189dbbcULL,\n0x3956c25bf348b538ULL, 0x59f111f1b605d019ULL, 0x923f82a4af194f9bULL, 0xab1c5ed5da6d8118ULL,\n0xd807aa98a3030242ULL, 0x12835b0145706fbeULL, 0x243185be4ee4b28cULL, 0x550c7dc3d5ffb4e2ULL,\n0x72be5d74f27b896fULL, 0x80deb1fe3b1696b1ULL, 0x9bdc06a725c71235ULL, 0xc19bf174cf692694ULL,\n0xe49b69c19ef14ad2ULL, 0xefbe4786384f25e3ULL, 0x0fc19dc68b8cd5b5ULL, 0x240ca1cc77ac9c65ULL,\n0x2de92c6f592b0275ULL, 0x4a7484aa6ea6e483ULL, 0x5cb0a9dcbd41fbd4ULL, 0x76f988da831153b5ULL,\n0x983e5152ee66dfabULL, 0xa831c66d2db43210ULL, 0xb00327c898fb213fULL, 0xbf597fc7beef0ee4ULL,\n0xc6e00bf33da88fc2ULL, 0xd5a79147930aa725ULL, 0x06ca6351e003826fULL, 0x142929670a0e6e70ULL,\n0x27b70a8546d22ffcULL, 0x2e1b21385c26c926ULL, 0x4d2c6dfc5ac42aedULL, 0x53380d139d95b3dfULL,\n0x650a73548baf63deULL, 0x766a0abb3c77b2a8ULL, 0x81c2c92e47edaee6ULL, 0x92722c851482353bULL,\n0xa2bfe8a14cf10364ULL, 0xa81a664bbc423001ULL, 0xc24b8b70d0f89791ULL, 0xc76c51a30654be30ULL,\n0xd192e819d6ef5218ULL, 0xd69906245565a910ULL, 0xf40e35855771202aULL, 0x106aa07032bbd1b8ULL,\n0x19a4c116b8d2d0c8ULL, 0x1e376c085141ab53ULL, 0x2748774cdf8eeb99ULL, 0x34b0bcb5e19b48a8ULL,\n0x391c0cb3c5c95a63ULL, 0x4ed8aa4ae3418acbULL, 0x5b9cca4f7763e373ULL, 0x682e6ff3d6b2b8a3ULL,\n0x748f82ee5defb2fcULL, 0x78a5636f43172f60ULL, 0x84c87814a1f0ab72ULL, 0x8cc702081a6439ecULL,\n0x90befffa23631e28ULL, 0xa4506cebde82bde9ULL, 0xbef9a3f7b2c67915ULL, 0xc67178f2e372532bULL,\n0xca273eceea26619cULL, 0xd186b8c721c0c207ULL, 0xeada7dd6cde0eb1eULL, 0xf57d4f7fee6ed178ULL,\n0x06f067aa72176fbaULL, 0x0a637dc5a2c898a6ULL, 0x113f9804bef90daeULL, 0x1b710b35131c471bULL,\n0x28db77f523047d84ULL, 0x32caab7b40c72493ULL, 0x3c9ebe0a15c9bebcULL, 0x431d67c49c100d4cULL,\n0x4cc5d4becb3e42b6ULL, 0x597f299cfc657e2aULL, 0x5fcb6fab3ad6faecULL, 0x6c44198c4a475817ULL\n};\nstatic const uint64_t ROY_SHA512_H[8] = {\n0x6a09e667f3bcc908ULL, 0xbb67ae8584caa73bULL, 0x3c6ef372fe94f82bULL, 0xa54ff53a5f1d36f1ULL,\n0x510e527fade682d1ULL, 0x9b05688c2b3e6c1fULL, 0x1f83d9abfb41bd6bULL, 0x5be0cd19137e2179ULL\n};\nstatic uint64_t roy_rotr64(uint64_t x, int n) { return (x >> n) | (x << (64 - n)); }\n\ntypedef struct { uint64_t h[8]; uint64_t total; unsigned char buf[128]; size_t n; } roy_sha512_ctx;\n\nstatic void roy_sha512_block(uint64_t h[8], const unsigned char *p) {\n    uint64_t w[80];\n    uint64_t a, b, c, d, e, f, g, hh, t1, t2;\n    int i;\n    for (i = 0; i < 16; i++)\n        w[i] = ((uint64_t)p[i*8] << 56) | ((uint64_t)p[i*8+1] << 48) |\n               ((uint64_t)p[i*8+2] << 40) | ((uint64_t)p[i*8+3] << 32) |\n               ((uint64_t)p[i*8+4] << 24) | ((uint64_t)p[i*8+5] << 16) |\n               ((uint64_t)p[i*8+6] << 8) | (uint64_t)p[i*8+7];\n    for (i = 16; i < 80; i++) {\n        uint64_t s0 = roy_rotr64(w[i-15], 1) ^ roy_rotr64(w[i-15], 8) ^ (w[i-15] >> 7);\n        uint64_t s1 = roy_rotr64(w[i-2], 19) ^ roy_rotr64(w[i-2], 61) ^ (w[i-2] >> 6);\n        w[i] = w[i-16] + s0 + w[i-7] + s1;\n    }\n    a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7];\n    for (i = 0; i < 80; i++) {\n        uint64_t S1 = roy_rotr64(e, 14) ^ roy_rotr64(e, 18) ^ roy_rotr64(e, 41);\n        uint64_t ch = (e & f) ^ (~e & g);\n        t1 = hh + S1 + ch + ROY_SHA512_K[i] + w[i];\n        uint64_t S0 = roy_rotr64(a, 28) ^ roy_rotr64(a, 34) ^ roy_rotr64(a, 39);\n        uint64_t mj = (a & b) ^ (a & c) ^ (b & c);\n        t2 = S0 + mj;\n        hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;\n    }\n    h[0] += a; h[1] += b; h[2] += c; h[3] += d;\n    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;\n}\n\nstatic void roy_sha512_init(roy_sha512_ctx *c) {\n    memcpy(c->h, ROY_SHA512_H, sizeof(ROY_SHA512_H)); c->total = 0; c->n = 0;\n}\nstatic void roy_sha512_update(roy_sha512_ctx *c, const unsigned char *data, size_t len) {\n    c->total += len;\n    while (len > 0) {\n        size_t take = 128 - c->n;\n        if (take > len) take = len;\n        memcpy(c->buf + c->n, data, take);\n        c->n += take; data += take; len -= take;\n        if (c->n == 128) { roy_sha512_block(c->h, c->buf); c->n = 0; }\n    }\n}\nstatic void roy_sha512_final(roy_sha512_ctx *c, unsigned char out[64]) {\n    uint64_t bits_lo = c->total << 3, bits_hi = c->total >> 61;\n        size_t i;\n    c->buf[c->n++] = 0x80;\n    if (c->n > 112) {\n        while (c->n < 128) c->buf[c->n++] = 0;\n        roy_sha512_block(c->h, c->buf); c->n = 0;\n    }\n    while (c->n < 112) c->buf[c->n++] = 0;\n    for (i = 0; i < 8; i++) c->buf[112 + i] = (unsigned char)(bits_hi >> (56 - 8 * i));\n    for (i = 0; i < 8; i++) c->buf[120 + i] = (unsigned char)(bits_lo >> (56 - 8 * i));\n    roy_sha512_block(c->h, c->buf);\n    for (i = 0; i < 8; i++) {\n        out[i*8] = (unsigned char)(c->h[i] >> 56); out[i*8+1] = (unsigned char)(c->h[i] >> 48);\n        out[i*8+2] = (unsigned char)(c->h[i] >> 40); out[i*8+3] = (unsigned char)(c->h[i] >> 32);\n        out[i*8+4] = (unsigned char)(c->h[i] >> 24); out[i*8+5] = (unsigned char)(c->h[i] >> 16);\n        out[i*8+6] = (unsigned char)(c->h[i] >> 8); out[i*8+7] = (unsigned char)c->h[i];\n    }\n}\nstatic void roy_sha512(const unsigned char *data, size_t len, unsigned char out[64]) {\n    roy_sha512_ctx c; roy_sha512_init(&c); roy_sha512_update(&c, data, len); roy_sha512_final(&c, out);\n}\n\ntypedef struct { uint32_t h[8]; uint64_t total; unsigned char buf[64]; size_t n; } roy_sha256s_ctx;\nstatic void roy_sha256s_init(roy_sha256s_ctx *c) {\n    static const uint32_t H0[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,\n        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};\n    memcpy(c->h, H0, sizeof(H0)); c->total = 0; c->n = 0;\n}\nstatic void roy_sha256s_update(roy_sha256s_ctx *c, const unsigned char *data, size_t len) {\n    c->total += len;\n    while (len > 0) {\n        size_t take = 64 - c->n;\n        if (take > len) take = len;\n        memcpy(c->buf + c->n, data, take);\n        c->n += take; data += take; len -= take;\n        if (c->n == 64) { roy_sha256_block(c->h, c->buf); c->n = 0; }\n    }\n}\nstatic void roy_sha256s_final(roy_sha256s_ctx *c, unsigned char out[32]) {\n    uint64_t bits = c->total * 8;\n    size_t i;\n    c->buf[c->n++] = 0x80;\n    if (c->n > 56) {\n        while (c->n < 64) c->buf[c->n++] = 0;\n        roy_sha256_block(c->h, c->buf); c->n = 0;\n    }\n    while (c->n < 56) c->buf[c->n++] = 0;\n    for (i = 0; i < 8; i++) c->buf[56 + i] = (unsigned char)(bits >> (56 - 8 * i));\n    roy_sha256_block(c->h, c->buf);\n    for (i = 0; i < 8; i++) {\n        out[i*4] = (unsigned char)(c->h[i] >> 24); out[i*4+1] = (unsigned char)(c->h[i] >> 16);\n        out[i*4+2] = (unsigned char)(c->h[i] >> 8); out[i*4+3] = (unsigned char)c->h[i];\n    }\n}\n\n/* ---- Roy builtins: sha512 and sha256_file ---- */\n\nstatic char *roy_sha512_hex(const char *s) {\n    unsigned char digest[64];\n    char *out = (char *) roy_alloc(129);\n    const char *t = s ? s : "";\n    roy_sha512((const unsigned char *) t, roy_str_len(t), digest);\n    roy_hex_encode(digest, 64, out);\n    return roy_str_from_c(out);\n}\n\nstatic char *roy_sha256_file_hex(const char *path) {\n    FILE *f;\n    roy_sha256s_ctx c;\n    unsigned char buf[8192], digest[32];\n    char *out;\n    size_t n;\n    char *empty = roy_str_new("", 0);\n    if (!path) return empty;\n    f = fopen(path, "rb");\n    if (!f) return empty;\n    roy_sha256s_init(&c);\n    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) roy_sha256s_update(&c, buf, n);\n    if (ferror(f)) { fclose(f); return empty; }\n    fclose(f);\n    roy_sha256s_final(&c, digest);\n    out = (char *) roy_alloc(65);\n    roy_hex_encode(digest, 32, out);\n    return roy_str_from_c(out);\n}\n'
 
 STORE_CODE = '/* --- a small in-memory store (v0.35) -------------------------------------- */\n/* store(key, value) keeps a value under a name for the life of the\n   program, and recall(key) reads it back. A ui_ app keeps its state\n   here, because a button handler cannot see a top level name. A\n   missing key reads back as nothing, never a null pointer. */\nstatic NV *roy_store_dict = NULL;\n\nstatic int64_t roy_store(const char *key, NV *value) {\n    if (!roy_store_dict) roy_store_dict = roy_nv_dict();\n    roy_nv_put(roy_store_dict, key ? key : "",\n                value ? value : roy_nv_new(N_NOTHING));\n    return 1;\n}\n\nstatic NV *roy_recall(const char *key) {\n    NV *v;\n    if (!roy_store_dict) return roy_nv_new(N_NOTHING);\n    v = roy_nv_get(roy_store_dict, key ? key : "", NULL);\n    return v ? v : roy_nv_new(N_NOTHING);\n}\n'
 
-ENCRYPT_CODE = '/* --- ChaCha20-Poly1305 encryption (v0.35) ---------------------------------- */\n/* ChaCha20-Poly1305 (RFC 8439) with empty AAD, written here so Roy needs\n   no extra library. chacha_encrypt() gives one line:\n   chacha20-poly1305$<24 hex nonce>$<hex ciphertext>$<32 hex tag>.\n   The nonce is fresh and random for every encryption. chacha_decrypt()\n   gives back the text, or an empty string when the key is wrong, the\n   line is not shaped right, or the tag does not match, so a wrong key\n   and a tampered message look the same. The Poly1305 code uses 26 bit\n   limbs, so it works under TinyCC too. password_key() derives a key\n   from a password and a salt with PBKDF2, the same 100,000 rounds as\n   password_hash(). */\n\n/* ---- ChaCha20 ---- */\n\nstatic uint32_t roy_rotl32(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }\n\n#define QR(a, b, c, d) \\\n    a += b; d ^= a; d = roy_rotl32(d, 16); \\\n    c += d; b ^= c; b = roy_rotl32(b, 12); \\\n    a += b; d ^= a; d = roy_rotl32(d, 8); \\\n    c += d; b ^= c; b = roy_rotl32(b, 7);\n\nstatic void roy_chacha_block(const uint8_t key[32], uint32_t counter,\n                         const uint8_t nonce[12], uint8_t out[64]) {\n    uint32_t st[16];\n    st[0] = 0x61707865; st[1] = 0x3320646e; st[2] = 0x79622d32; st[3] = 0x6b206574;\n    for (int i = 0; i < 8; i++)\n        st[4 + i] = (uint32_t)key[i * 4] | ((uint32_t)key[i * 4 + 1] << 8) |\n                    ((uint32_t)key[i * 4 + 2] << 16) | ((uint32_t)key[i * 4 + 3] << 24);\n    st[12] = counter;\n    for (int i = 0; i < 3; i++)\n        st[13 + i] = (uint32_t)nonce[i * 4] | ((uint32_t)nonce[i * 4 + 1] << 8) |\n                     ((uint32_t)nonce[i * 4 + 2] << 16) | ((uint32_t)nonce[i * 4 + 3] << 24);\n    uint32_t w[16];\n    for (int i = 0; i < 16; i++) w[i] = st[i];\n    for (int i = 0; i < 10; i++) {\n        QR(w[0], w[4], w[8], w[12]); QR(w[1], w[5], w[9], w[13]);\n        QR(w[2], w[6], w[10], w[14]); QR(w[3], w[7], w[11], w[15]);\n        QR(w[0], w[5], w[10], w[15]); QR(w[1], w[6], w[11], w[12]);\n        QR(w[2], w[7], w[8], w[13]); QR(w[3], w[4], w[9], w[14]);\n    }\n    for (int i = 0; i < 16; i++) {\n        uint32_t v = w[i] + st[i];\n        out[i * 4] = (uint8_t)v; out[i * 4 + 1] = (uint8_t)(v >> 8);\n        out[i * 4 + 2] = (uint8_t)(v >> 16); out[i * 4 + 3] = (uint8_t)(v >> 24);\n    }\n}\n\nstatic void roy_chacha_xor(const uint8_t key[32], const uint8_t nonce[12],\n                       uint32_t counter, const uint8_t *in, size_t len,\n                       uint8_t *out) {\n    uint8_t block[64];\n    size_t off = 0;\n    while (off < len) {\n        roy_chacha_block(key, counter, nonce, block);\n        counter++;\n        size_t n = len - off < 64 ? len - off : 64;\n        for (size_t i = 0; i < n; i++) out[off + i] = in[off + i] ^ block[i];\n        off += n;\n    }\n}\n\n/* ---- Poly1305, 26 bit limbs (donna style) ---- */\n\ntypedef struct {\n    uint64_t r0, r1, r2, r3, r4;\n    uint64_t s1, s2, s3, s4;\n    uint64_t h0, h1, h2, h3, h4;\n    uint8_t buf[16];\n    size_t buflen;\n    uint8_t pad[16];\n} roy_poly1305_ctx;\n\nstatic void roy_poly1305_init(roy_poly1305_ctx *c, const uint8_t key[32]) {\n    uint32_t t0 = (uint32_t)key[0] | ((uint32_t)key[1] << 8) | ((uint32_t)key[2] << 16) | ((uint32_t)key[3] << 24);\n    uint32_t t1 = (uint32_t)key[4] | ((uint32_t)key[5] << 8) | ((uint32_t)key[6] << 16) | ((uint32_t)key[7] << 24);\n    uint32_t t2 = (uint32_t)key[8] | ((uint32_t)key[9] << 8) | ((uint32_t)key[10] << 16) | ((uint32_t)key[11] << 24);\n    uint32_t t3 = (uint32_t)key[12] | ((uint32_t)key[13] << 8) | ((uint32_t)key[14] << 16) | ((uint32_t)key[15] << 24);\n    c->r0 = t0 & 0x3ffffff;\n    c->r1 = ((uint64_t)t0 >> 26 | (uint64_t)t1 << 6) & 0x3ffff03;\n    c->r2 = ((uint64_t)t1 >> 20 | (uint64_t)t2 << 12) & 0x3ffc0ff;\n    c->r3 = ((uint64_t)t2 >> 14 | (uint64_t)t3 << 18) & 0x3f03fff;\n    c->r4 = ((uint64_t)t3 >> 8) & 0x00fffff;\n    c->s1 = c->r1 * 5; c->s2 = c->r2 * 5; c->s3 = c->r3 * 5; c->s4 = c->r4 * 5;\n    c->h0 = c->h1 = c->h2 = c->h3 = c->h4 = 0;\n    c->buflen = 0;\n    memcpy(c->pad, key + 16, 16);\n}\n\nstatic void roy_poly1305_block(roy_poly1305_ctx *c, const uint8_t *m, size_t len, int hibit) {\n    uint32_t t0 = 0, t1 = 0, t2 = 0, t3 = 0;\n    if (len >= 4) t0 = (uint32_t)m[0] | ((uint32_t)m[1] << 8) | ((uint32_t)m[2] << 16) | ((uint32_t)m[3] << 24);\n    if (len >= 8) t1 = (uint32_t)m[4] | ((uint32_t)m[5] << 8) | ((uint32_t)m[6] << 16) | ((uint32_t)m[7] << 24);\n    if (len >= 12) t2 = (uint32_t)m[8] | ((uint32_t)m[9] << 8) | ((uint32_t)m[10] << 16) | ((uint32_t)m[11] << 24);\n    if (len >= 16) t3 = (uint32_t)m[12] | ((uint32_t)m[13] << 8) | ((uint32_t)m[14] << 16) | ((uint32_t)m[15] << 24);\n    if (len < 16) {\n        /* partial block: bytes past len are zero, the 0x01 byte goes at len */\n        uint8_t tmp[16] = {0};\n        memcpy(tmp, m, len);\n        tmp[len] = 1;\n        t0 = (uint32_t)tmp[0] | ((uint32_t)tmp[1] << 8) | ((uint32_t)tmp[2] << 16) | ((uint32_t)tmp[3] << 24);\n        t1 = (uint32_t)tmp[4] | ((uint32_t)tmp[5] << 8) | ((uint32_t)tmp[6] << 16) | ((uint32_t)tmp[7] << 24);\n        t2 = (uint32_t)tmp[8] | ((uint32_t)tmp[9] << 8) | ((uint32_t)tmp[10] << 16) | ((uint32_t)tmp[11] << 24);\n        t3 = (uint32_t)tmp[12] | ((uint32_t)tmp[13] << 8) | ((uint32_t)tmp[14] << 16) | ((uint32_t)tmp[15] << 24);\n    }\n    c->h0 += t0 & 0x3ffffff;\n    c->h1 += ((uint64_t)t0 >> 26 | (uint64_t)t1 << 6) & 0x3ffffff;\n    c->h2 += ((uint64_t)t1 >> 20 | (uint64_t)t2 << 12) & 0x3ffffff;\n    c->h3 += ((uint64_t)t2 >> 14 | (uint64_t)t3 << 18) & 0x3ffffff;\n    c->h4 += ((uint64_t)t3 >> 8) & 0x3ffffff;\n    if (hibit) c->h4 += (1u << 24);\n\n    uint64_t d0 = c->h0 * c->r0 + c->h1 * c->s4 + c->h2 * c->s3 + c->h3 * c->s2 + c->h4 * c->s1;\n    uint64_t d1 = c->h0 * c->r1 + c->h1 * c->r0 + c->h2 * c->s4 + c->h3 * c->s3 + c->h4 * c->s2;\n    uint64_t d2 = c->h0 * c->r2 + c->h1 * c->r1 + c->h2 * c->r0 + c->h3 * c->s4 + c->h4 * c->s3;\n    uint64_t d3 = c->h0 * c->r3 + c->h1 * c->r2 + c->h2 * c->r1 + c->h3 * c->r0 + c->h4 * c->s4;\n    uint64_t d4 = c->h0 * c->r4 + c->h1 * c->r3 + c->h2 * c->r2 + c->h3 * c->r1 + c->h4 * c->r0;\n    uint64_t cc;\n    cc = d0 >> 26; c->h0 = d0 & 0x3ffffff;\n    d1 += cc; cc = d1 >> 26; c->h1 = d1 & 0x3ffffff;\n    d2 += cc; cc = d2 >> 26; c->h2 = d2 & 0x3ffffff;\n    d3 += cc; cc = d3 >> 26; c->h3 = d3 & 0x3ffffff;\n    d4 += cc; cc = d4 >> 26; c->h4 = d4 & 0x3ffffff;\n    c->h0 += cc * 5; cc = c->h0 >> 26; c->h0 &= 0x3ffffff; c->h1 += cc;\n}\n\nstatic void roy_poly1305_update(roy_poly1305_ctx *c, const uint8_t *m, size_t len) {\n    if (c->buflen) {\n        size_t need = 16 - c->buflen;\n        if (len < need) { memcpy(c->buf + c->buflen, m, len); c->buflen += len; return; }\n        memcpy(c->buf + c->buflen, m, need);\n        roy_poly1305_block(c, c->buf, 16, 1);\n        m += need; len -= need; c->buflen = 0;\n    }\n    while (len >= 16) { roy_poly1305_block(c, m, 16, 1); m += 16; len -= 16; }\n    if (len) { memcpy(c->buf, m, len); c->buflen = len; }\n}\n\nstatic void roy_poly1305_finish(roy_poly1305_ctx *c, uint8_t mac[16]) {\n    if (c->buflen) roy_poly1305_block(c, c->buf, c->buflen, 0);\n    uint64_t cc;\n    cc = c->h1 >> 26; c->h1 &= 0x3ffffff; c->h2 += cc;\n    cc = c->h2 >> 26; c->h2 &= 0x3ffffff; c->h3 += cc;\n    cc = c->h3 >> 26; c->h3 &= 0x3ffffff; c->h4 += cc;\n    cc = c->h4 >> 26; c->h4 &= 0x3ffffff; c->h0 += cc * 5;\n    cc = c->h0 >> 26; c->h0 &= 0x3ffffff; c->h1 += cc;\n    uint64_t g0 = c->h0 + 5; cc = g0 >> 26; g0 &= 0x3ffffff;\n    uint64_t g1 = c->h1 + cc; cc = g1 >> 26; g1 &= 0x3ffffff;\n    uint64_t g2 = c->h2 + cc; cc = g2 >> 26; g2 &= 0x3ffffff;\n    uint64_t g3 = c->h3 + cc; cc = g3 >> 26; g3 &= 0x3ffffff;\n    uint64_t g4 = c->h4 + cc - (1u << 26);\n    uint64_t mask = (g4 >> 63) ? 0 : 0xffffffffffffffffULL;\n    g0 &= mask; g1 &= mask; g2 &= mask; g3 &= mask; g4 &= mask;\n    mask = ~mask;\n    c->h0 = (c->h0 & mask) | g0; c->h1 = (c->h1 & mask) | g1;\n    c->h2 = (c->h2 & mask) | g2; c->h3 = (c->h3 & mask) | g3;\n    c->h4 = (c->h4 & mask) | g4;\n    /* h = h + pad, mod 2^128, serialize: convert the 26 bit limbs to\n       four 32 bit words, add the pad words with carry */\n    uint32_t w0 = (uint32_t)(c->h0 | (c->h1 << 26));\n    uint32_t w1 = (uint32_t)((c->h1 >> 6) | (c->h2 << 20));\n    uint32_t w2 = (uint32_t)((c->h2 >> 12) | (c->h3 << 14));\n    uint32_t w3 = (uint32_t)((c->h3 >> 18) | (c->h4 << 8));\n    uint32_t p0 = (uint32_t)c->pad[0] | ((uint32_t)c->pad[1] << 8) | ((uint32_t)c->pad[2] << 16) | ((uint32_t)c->pad[3] << 24);\n    uint32_t p1 = (uint32_t)c->pad[4] | ((uint32_t)c->pad[5] << 8) | ((uint32_t)c->pad[6] << 16) | ((uint32_t)c->pad[7] << 24);\n    uint32_t p2 = (uint32_t)c->pad[8] | ((uint32_t)c->pad[9] << 8) | ((uint32_t)c->pad[10] << 16) | ((uint32_t)c->pad[11] << 24);\n    uint32_t p3 = (uint32_t)c->pad[12] | ((uint32_t)c->pad[13] << 8) | ((uint32_t)c->pad[14] << 16) | ((uint32_t)c->pad[15] << 24);\n    uint64_t s = (uint64_t)w0 + p0;\n    w0 = (uint32_t)s; uint64_t carry = s >> 32;\n    s = (uint64_t)w1 + p1 + carry; w1 = (uint32_t)s; carry = s >> 32;\n    s = (uint64_t)w2 + p2 + carry; w2 = (uint32_t)s; carry = s >> 32;\n    s = (uint64_t)w3 + p3 + carry; w3 = (uint32_t)s;\n    for (int i = 0; i < 4; i++) {\n        uint32_t w = i == 0 ? w0 : i == 1 ? w1 : i == 2 ? w2 : w3;\n        mac[i * 4] = (uint8_t)w; mac[i * 4 + 1] = (uint8_t)(w >> 8);\n        mac[i * 4 + 2] = (uint8_t)(w >> 16); mac[i * 4 + 3] = (uint8_t)(w >> 24);\n    }\n}\n\n/* ---- AEAD: empty AAD ---- */\n\nstatic void roy_chacha_poly_encrypt(const uint8_t key[32], const uint8_t nonce[12],\n                                const uint8_t *pt, size_t ptlen,\n                                uint8_t *ct, uint8_t tag[16]) {\n    uint8_t block0[64];\n    roy_chacha_block(key, 0, nonce, block0);\n    uint8_t polykey[32];\n    memcpy(polykey, block0, 32);\n    roy_chacha_xor(key, nonce, 1, pt, ptlen, ct);\n    roy_poly1305_ctx c;\n    roy_poly1305_init(&c, polykey);\n    roy_poly1305_update(&c, ct, ptlen);\n    /* the ciphertext is padded to a multiple of 16 with zero bytes\n       BEFORE the length block; feeding ct and lens as one stream\n       mixes the lens into the padding block when ptlen is not a\n       multiple of 16 */\n    uint8_t zeros[16] = {0};\n    size_t pad = (16 - (ptlen % 16)) % 16;\n    if (pad) roy_poly1305_update(&c, zeros, pad);\n    uint8_t lens[16] = {0};\n    /* aad len is 0; ct len in the last 8 bytes, little endian */\n    uint64_t n = ptlen;\n    for (int i = 0; i < 8; i++) lens[8 + i] = (uint8_t)(n >> (8 * i));\n    roy_poly1305_update(&c, lens, 16);\n    roy_poly1305_finish(&c, tag);\n}\n\nstatic int roy_chacha_poly_decrypt(const uint8_t key[32], const uint8_t nonce[12],\n                               const uint8_t *ct, size_t ctlen,\n                               const uint8_t tag[16], uint8_t *pt) {\n    uint8_t block0[64];\n    roy_chacha_block(key, 0, nonce, block0);\n    uint8_t polykey[32];\n    memcpy(polykey, block0, 32);\n    roy_poly1305_ctx c;\n    roy_poly1305_init(&c, polykey);\n    roy_poly1305_update(&c, ct, ctlen);\n    uint8_t zeros[16] = {0};\n    size_t pad = (16 - (ctlen % 16)) % 16;\n    if (pad) roy_poly1305_update(&c, zeros, pad);\n    uint8_t lens[16] = {0};\n    uint64_t n = ctlen;\n    for (int i = 0; i < 8; i++) lens[8 + i] = (uint8_t)(n >> (8 * i));\n    roy_poly1305_update(&c, lens, 16);\n    uint8_t expect[16];\n    roy_poly1305_finish(&c, expect);\n    uint8_t diff = 0;\n    for (int i = 0; i < 16; i++) diff |= expect[i] ^ tag[i];\n    if (diff) return 0;\n    roy_chacha_xor(key, nonce, 1, ct, ctlen, pt);\n    return 1;\n}\n\n\nstatic void roy_random_bytes(unsigned char *buf, size_t n) {\n    FILE *f = fopen("/dev/urandom", "rb");\n    size_t i, got = 0;\n    if (f) { got = fread(buf, 1, n, f); fclose(f); }\n    for (i = got; i < n; i++) buf[i] = (unsigned char) (roy_next_rand() & 0xff);\n}\n\nstatic char *roy_chacha_key(void) {\n    unsigned char key[32];\n    char *out = (char *) roy_alloc(65);\n    roy_random_bytes(key, 32);\n    roy_hex_encode(key, 32, out);\n    return roy_str_from_c(out);\n}\n\nstatic char *roy_chacha_encrypt(const char *key_hex, const char *text) {\n    unsigned char key[32], nonce[12];\n    const unsigned char *pt = (const unsigned char *) (text ? text : "");\n    size_t ptlen = roy_str_len((const char *) pt);\n    unsigned char *ct;\n    unsigned char tag[16];\n    char nonce_hex[25], tag_hex[33];\n    char *ct_hex, *out;\n    size_t need;\n    char *empty = roy_str_new("", 0);\n    if (!key_hex || roy_str_len(key_hex) != 64 ||\n        !roy_hex_decode(key_hex, 64, key)) return empty;\n    roy_random_bytes(nonce, 12);\n    ct = (unsigned char *) roy_alloc(ptlen ? ptlen : 1);\n    roy_chacha_poly_encrypt(key, nonce, pt, ptlen, ct, tag);\n    roy_hex_encode(nonce, 12, nonce_hex);\n    ct_hex = (char *) roy_alloc(ptlen * 2 + 1);\n    roy_hex_encode(ct, ptlen, ct_hex);\n    roy_hex_encode(tag, 16, tag_hex);\n    need = 18 + 24 + 1 + ptlen * 2 + 1 + 32 + 1;\n    out = (char *) roy_alloc(need);\n    snprintf(out, need, "chacha20-poly1305$%s$%s$%s", nonce_hex, ct_hex, tag_hex);\n    return roy_str_from_c(out);\n}\n\nstatic char *roy_chacha_decrypt(const char *key_hex, const char *data) {\n    unsigned char key[32], nonce[12], tag[16];\n    const char *p, *d2, *d3;\n    size_t ct_hex_len, ctlen;\n    unsigned char *ct, *pt;\n    char *out;\n    char *empty = roy_str_new("", 0);\n    if (!key_hex || roy_str_len(key_hex) != 64 ||\n        !roy_hex_decode(key_hex, 64, key)) return empty;\n    if (!data || strncmp(data, "chacha20-poly1305$", 18) != 0) return empty;\n    p = data + 18;\n    d2 = strchr(p, \'$\');\n    if (!d2 || (size_t) (d2 - p) != 24) return empty;\n    if (!roy_hex_decode(p, 24, nonce)) return empty;\n    d3 = strchr(d2 + 1, \'$\');\n    if (!d3) return empty;\n    ct_hex_len = (size_t) (d3 - (d2 + 1));\n    if (ct_hex_len % 2) return empty;\n    if (strlen(d3 + 1) != 32) return empty;\n    if (!roy_hex_decode(d3 + 1, 32, tag)) return empty;\n    ctlen = ct_hex_len / 2;\n    ct = (unsigned char *) roy_alloc(ctlen ? ctlen : 1);\n    if (!roy_hex_decode(d2 + 1, ct_hex_len, ct)) return empty;\n    pt = (unsigned char *) roy_alloc(ctlen + 1);\n    if (!roy_chacha_poly_decrypt(key, nonce, ct, ctlen, tag, pt)) return empty;\n    pt[ctlen] = 0;\n    out = (char *) roy_alloc(ctlen + 1);\n    memcpy(out, pt, ctlen + 1);\n    return roy_str_new(out, ctlen);\n}\n\nstatic char *roy_password_key(const char *pw, const char *salt) {\n    unsigned char dk[32];\n    char *out = (char *) roy_alloc(65);\n    const char *s = salt ? salt : "";\n    roy_pbkdf2_sha256(pw ? pw : "", (const unsigned char *) s, roy_str_len(s),\n                       ROY_PBKDF2_ITERS, dk);\n    roy_hex_encode(dk, 32, out);\n    return out;\n}\n'
+ENCRYPT_CODE = '/* --- ChaCha20-Poly1305 encryption (v0.35) ---------------------------------- */\n/* ChaCha20-Poly1305 (RFC 8439) with empty AAD, written here so Roy needs\n   no extra library. chacha_encrypt() gives one line:\n   chacha20-poly1305$<24 hex nonce>$<hex ciphertext>$<32 hex tag>.\n   The nonce is fresh and random for every encryption. chacha_decrypt()\n   gives back the text, or an empty string when the key is wrong, the\n   line is not shaped right, or the tag does not match, so a wrong key\n   and a tampered message look the same. The Poly1305 code uses 26 bit\n   limbs, so it works under TinyCC too. password_key() derives a key\n   from a password and a salt with PBKDF2, the same 100,000 rounds as\n   password_hash(). */\n\n/* ---- ChaCha20 ---- */\n\nstatic uint32_t roy_rotl32(uint32_t v, int n) { return (v << n) | (v >> (32 - n)); }\n\n#define QR(a, b, c, d) \\\n    a += b; d ^= a; d = roy_rotl32(d, 16); \\\n    c += d; b ^= c; b = roy_rotl32(b, 12); \\\n    a += b; d ^= a; d = roy_rotl32(d, 8); \\\n    c += d; b ^= c; b = roy_rotl32(b, 7);\n\nstatic void roy_chacha_block(const uint8_t key[32], uint32_t counter,\n                         const uint8_t nonce[12], uint8_t out[64]) {\n    uint32_t st[16];\n    st[0] = 0x61707865; st[1] = 0x3320646e; st[2] = 0x79622d32; st[3] = 0x6b206574;\n    for (int i = 0; i < 8; i++)\n        st[4 + i] = (uint32_t)key[i * 4] | ((uint32_t)key[i * 4 + 1] << 8) |\n                    ((uint32_t)key[i * 4 + 2] << 16) | ((uint32_t)key[i * 4 + 3] << 24);\n    st[12] = counter;\n    for (int i = 0; i < 3; i++)\n        st[13 + i] = (uint32_t)nonce[i * 4] | ((uint32_t)nonce[i * 4 + 1] << 8) |\n                     ((uint32_t)nonce[i * 4 + 2] << 16) | ((uint32_t)nonce[i * 4 + 3] << 24);\n    uint32_t w[16];\n    for (int i = 0; i < 16; i++) w[i] = st[i];\n    for (int i = 0; i < 10; i++) {\n        QR(w[0], w[4], w[8], w[12]); QR(w[1], w[5], w[9], w[13]);\n        QR(w[2], w[6], w[10], w[14]); QR(w[3], w[7], w[11], w[15]);\n        QR(w[0], w[5], w[10], w[15]); QR(w[1], w[6], w[11], w[12]);\n        QR(w[2], w[7], w[8], w[13]); QR(w[3], w[4], w[9], w[14]);\n    }\n    for (int i = 0; i < 16; i++) {\n        uint32_t v = w[i] + st[i];\n        out[i * 4] = (uint8_t)v; out[i * 4 + 1] = (uint8_t)(v >> 8);\n        out[i * 4 + 2] = (uint8_t)(v >> 16); out[i * 4 + 3] = (uint8_t)(v >> 24);\n    }\n}\n\nstatic void roy_chacha_xor(const uint8_t key[32], const uint8_t nonce[12],\n                       uint32_t counter, const uint8_t *in, size_t len,\n                       uint8_t *out) {\n    uint8_t block[64];\n    size_t off = 0;\n    while (off < len) {\n        roy_chacha_block(key, counter, nonce, block);\n        counter++;\n        size_t n = len - off < 64 ? len - off : 64;\n        for (size_t i = 0; i < n; i++) out[off + i] = in[off + i] ^ block[i];\n        off += n;\n    }\n}\n\n/* ---- Poly1305, 26 bit limbs (donna style) ---- */\n\ntypedef struct {\n    uint64_t r0, r1, r2, r3, r4;\n    uint64_t s1, s2, s3, s4;\n    uint64_t h0, h1, h2, h3, h4;\n    uint8_t buf[16];\n    size_t buflen;\n    uint8_t pad[16];\n} roy_poly1305_ctx;\n\nstatic void roy_poly1305_init(roy_poly1305_ctx *c, const uint8_t key[32]) {\n    uint32_t t0 = (uint32_t)key[0] | ((uint32_t)key[1] << 8) | ((uint32_t)key[2] << 16) | ((uint32_t)key[3] << 24);\n    uint32_t t1 = (uint32_t)key[4] | ((uint32_t)key[5] << 8) | ((uint32_t)key[6] << 16) | ((uint32_t)key[7] << 24);\n    uint32_t t2 = (uint32_t)key[8] | ((uint32_t)key[9] << 8) | ((uint32_t)key[10] << 16) | ((uint32_t)key[11] << 24);\n    uint32_t t3 = (uint32_t)key[12] | ((uint32_t)key[13] << 8) | ((uint32_t)key[14] << 16) | ((uint32_t)key[15] << 24);\n    c->r0 = t0 & 0x3ffffff;\n    c->r1 = ((uint64_t)t0 >> 26 | (uint64_t)t1 << 6) & 0x3ffff03;\n    c->r2 = ((uint64_t)t1 >> 20 | (uint64_t)t2 << 12) & 0x3ffc0ff;\n    c->r3 = ((uint64_t)t2 >> 14 | (uint64_t)t3 << 18) & 0x3f03fff;\n    c->r4 = ((uint64_t)t3 >> 8) & 0x00fffff;\n    c->s1 = c->r1 * 5; c->s2 = c->r2 * 5; c->s3 = c->r3 * 5; c->s4 = c->r4 * 5;\n    c->h0 = c->h1 = c->h2 = c->h3 = c->h4 = 0;\n    c->buflen = 0;\n    memcpy(c->pad, key + 16, 16);\n}\n\nstatic void roy_poly1305_block(roy_poly1305_ctx *c, const uint8_t *m, size_t len, int hibit) {\n    uint32_t t0 = 0, t1 = 0, t2 = 0, t3 = 0;\n    if (len >= 4) t0 = (uint32_t)m[0] | ((uint32_t)m[1] << 8) | ((uint32_t)m[2] << 16) | ((uint32_t)m[3] << 24);\n    if (len >= 8) t1 = (uint32_t)m[4] | ((uint32_t)m[5] << 8) | ((uint32_t)m[6] << 16) | ((uint32_t)m[7] << 24);\n    if (len >= 12) t2 = (uint32_t)m[8] | ((uint32_t)m[9] << 8) | ((uint32_t)m[10] << 16) | ((uint32_t)m[11] << 24);\n    if (len >= 16) t3 = (uint32_t)m[12] | ((uint32_t)m[13] << 8) | ((uint32_t)m[14] << 16) | ((uint32_t)m[15] << 24);\n    if (len < 16) {\n        /* partial block: bytes past len are zero, the 0x01 byte goes at len */\n        uint8_t tmp[16] = {0};\n        memcpy(tmp, m, len);\n        tmp[len] = 1;\n        t0 = (uint32_t)tmp[0] | ((uint32_t)tmp[1] << 8) | ((uint32_t)tmp[2] << 16) | ((uint32_t)tmp[3] << 24);\n        t1 = (uint32_t)tmp[4] | ((uint32_t)tmp[5] << 8) | ((uint32_t)tmp[6] << 16) | ((uint32_t)tmp[7] << 24);\n        t2 = (uint32_t)tmp[8] | ((uint32_t)tmp[9] << 8) | ((uint32_t)tmp[10] << 16) | ((uint32_t)tmp[11] << 24);\n        t3 = (uint32_t)tmp[12] | ((uint32_t)tmp[13] << 8) | ((uint32_t)tmp[14] << 16) | ((uint32_t)tmp[15] << 24);\n    }\n    c->h0 += t0 & 0x3ffffff;\n    c->h1 += ((uint64_t)t0 >> 26 | (uint64_t)t1 << 6) & 0x3ffffff;\n    c->h2 += ((uint64_t)t1 >> 20 | (uint64_t)t2 << 12) & 0x3ffffff;\n    c->h3 += ((uint64_t)t2 >> 14 | (uint64_t)t3 << 18) & 0x3ffffff;\n    c->h4 += ((uint64_t)t3 >> 8) & 0x3ffffff;\n    if (hibit) c->h4 += (1u << 24);\n\n    uint64_t d0 = c->h0 * c->r0 + c->h1 * c->s4 + c->h2 * c->s3 + c->h3 * c->s2 + c->h4 * c->s1;\n    uint64_t d1 = c->h0 * c->r1 + c->h1 * c->r0 + c->h2 * c->s4 + c->h3 * c->s3 + c->h4 * c->s2;\n    uint64_t d2 = c->h0 * c->r2 + c->h1 * c->r1 + c->h2 * c->r0 + c->h3 * c->s4 + c->h4 * c->s3;\n    uint64_t d3 = c->h0 * c->r3 + c->h1 * c->r2 + c->h2 * c->r1 + c->h3 * c->r0 + c->h4 * c->s4;\n    uint64_t d4 = c->h0 * c->r4 + c->h1 * c->r3 + c->h2 * c->r2 + c->h3 * c->r1 + c->h4 * c->r0;\n    uint64_t cc;\n    cc = d0 >> 26; c->h0 = d0 & 0x3ffffff;\n    d1 += cc; cc = d1 >> 26; c->h1 = d1 & 0x3ffffff;\n    d2 += cc; cc = d2 >> 26; c->h2 = d2 & 0x3ffffff;\n    d3 += cc; cc = d3 >> 26; c->h3 = d3 & 0x3ffffff;\n    d4 += cc; cc = d4 >> 26; c->h4 = d4 & 0x3ffffff;\n    c->h0 += cc * 5; cc = c->h0 >> 26; c->h0 &= 0x3ffffff; c->h1 += cc;\n}\n\nstatic void roy_poly1305_update(roy_poly1305_ctx *c, const uint8_t *m, size_t len) {\n    if (c->buflen) {\n        size_t need = 16 - c->buflen;\n        if (len < need) { memcpy(c->buf + c->buflen, m, len); c->buflen += len; return; }\n        memcpy(c->buf + c->buflen, m, need);\n        roy_poly1305_block(c, c->buf, 16, 1);\n        m += need; len -= need; c->buflen = 0;\n    }\n    while (len >= 16) { roy_poly1305_block(c, m, 16, 1); m += 16; len -= 16; }\n    if (len) { memcpy(c->buf, m, len); c->buflen = len; }\n}\n\nstatic void roy_poly1305_finish(roy_poly1305_ctx *c, uint8_t mac[16]) {\n    if (c->buflen) roy_poly1305_block(c, c->buf, c->buflen, 0);\n    uint64_t cc;\n    cc = c->h1 >> 26; c->h1 &= 0x3ffffff; c->h2 += cc;\n    cc = c->h2 >> 26; c->h2 &= 0x3ffffff; c->h3 += cc;\n    cc = c->h3 >> 26; c->h3 &= 0x3ffffff; c->h4 += cc;\n    cc = c->h4 >> 26; c->h4 &= 0x3ffffff; c->h0 += cc * 5;\n    cc = c->h0 >> 26; c->h0 &= 0x3ffffff; c->h1 += cc;\n    uint64_t g0 = c->h0 + 5; cc = g0 >> 26; g0 &= 0x3ffffff;\n    uint64_t g1 = c->h1 + cc; cc = g1 >> 26; g1 &= 0x3ffffff;\n    uint64_t g2 = c->h2 + cc; cc = g2 >> 26; g2 &= 0x3ffffff;\n    uint64_t g3 = c->h3 + cc; cc = g3 >> 26; g3 &= 0x3ffffff;\n    uint64_t g4 = c->h4 + cc - (1u << 26);\n    uint64_t mask = (g4 >> 63) ? 0 : 0xffffffffffffffffULL;\n    g0 &= mask; g1 &= mask; g2 &= mask; g3 &= mask; g4 &= mask;\n    mask = ~mask;\n    c->h0 = (c->h0 & mask) | g0; c->h1 = (c->h1 & mask) | g1;\n    c->h2 = (c->h2 & mask) | g2; c->h3 = (c->h3 & mask) | g3;\n    c->h4 = (c->h4 & mask) | g4;\n    /* h = h + pad, mod 2^128, serialize: convert the 26 bit limbs to\n       four 32 bit words, add the pad words with carry */\n    uint32_t w0 = (uint32_t)(c->h0 | (c->h1 << 26));\n    uint32_t w1 = (uint32_t)((c->h1 >> 6) | (c->h2 << 20));\n    uint32_t w2 = (uint32_t)((c->h2 >> 12) | (c->h3 << 14));\n    uint32_t w3 = (uint32_t)((c->h3 >> 18) | (c->h4 << 8));\n    uint32_t p0 = (uint32_t)c->pad[0] | ((uint32_t)c->pad[1] << 8) | ((uint32_t)c->pad[2] << 16) | ((uint32_t)c->pad[3] << 24);\n    uint32_t p1 = (uint32_t)c->pad[4] | ((uint32_t)c->pad[5] << 8) | ((uint32_t)c->pad[6] << 16) | ((uint32_t)c->pad[7] << 24);\n    uint32_t p2 = (uint32_t)c->pad[8] | ((uint32_t)c->pad[9] << 8) | ((uint32_t)c->pad[10] << 16) | ((uint32_t)c->pad[11] << 24);\n    uint32_t p3 = (uint32_t)c->pad[12] | ((uint32_t)c->pad[13] << 8) | ((uint32_t)c->pad[14] << 16) | ((uint32_t)c->pad[15] << 24);\n    uint64_t s = (uint64_t)w0 + p0;\n    w0 = (uint32_t)s; uint64_t carry = s >> 32;\n    s = (uint64_t)w1 + p1 + carry; w1 = (uint32_t)s; carry = s >> 32;\n    s = (uint64_t)w2 + p2 + carry; w2 = (uint32_t)s; carry = s >> 32;\n    s = (uint64_t)w3 + p3 + carry; w3 = (uint32_t)s;\n    for (int i = 0; i < 4; i++) {\n        uint32_t w = i == 0 ? w0 : i == 1 ? w1 : i == 2 ? w2 : w3;\n        mac[i * 4] = (uint8_t)w; mac[i * 4 + 1] = (uint8_t)(w >> 8);\n        mac[i * 4 + 2] = (uint8_t)(w >> 16); mac[i * 4 + 3] = (uint8_t)(w >> 24);\n    }\n}\n\n/* ---- AEAD: empty AAD ---- */\n\nstatic void roy_chacha_poly_encrypt(const uint8_t key[32], const uint8_t nonce[12],\n                                const uint8_t *pt, size_t ptlen,\n                                uint8_t *ct, uint8_t tag[16]) {\n    uint8_t block0[64];\n    roy_chacha_block(key, 0, nonce, block0);\n    uint8_t polykey[32];\n    memcpy(polykey, block0, 32);\n    roy_chacha_xor(key, nonce, 1, pt, ptlen, ct);\n    roy_poly1305_ctx c;\n    roy_poly1305_init(&c, polykey);\n    roy_poly1305_update(&c, ct, ptlen);\n    /* the ciphertext is padded to a multiple of 16 with zero bytes\n       BEFORE the length block; feeding ct and lens as one stream\n       mixes the lens into the padding block when ptlen is not a\n       multiple of 16 */\n    uint8_t zeros[16] = {0};\n    size_t pad = (16 - (ptlen % 16)) % 16;\n    if (pad) roy_poly1305_update(&c, zeros, pad);\n    uint8_t lens[16] = {0};\n    /* aad len is 0; ct len in the last 8 bytes, little endian */\n    uint64_t n = ptlen;\n    for (int i = 0; i < 8; i++) lens[8 + i] = (uint8_t)(n >> (8 * i));\n    roy_poly1305_update(&c, lens, 16);\n    roy_poly1305_finish(&c, tag);\n}\n\nstatic int roy_chacha_poly_decrypt(const uint8_t key[32], const uint8_t nonce[12],\n                               const uint8_t *ct, size_t ctlen,\n                               const uint8_t tag[16], uint8_t *pt) {\n    uint8_t block0[64];\n    roy_chacha_block(key, 0, nonce, block0);\n    uint8_t polykey[32];\n    memcpy(polykey, block0, 32);\n    roy_poly1305_ctx c;\n    roy_poly1305_init(&c, polykey);\n    roy_poly1305_update(&c, ct, ctlen);\n    uint8_t zeros[16] = {0};\n    size_t pad = (16 - (ctlen % 16)) % 16;\n    if (pad) roy_poly1305_update(&c, zeros, pad);\n    uint8_t lens[16] = {0};\n    uint64_t n = ctlen;\n    for (int i = 0; i < 8; i++) lens[8 + i] = (uint8_t)(n >> (8 * i));\n    roy_poly1305_update(&c, lens, 16);\n    uint8_t expect[16];\n    roy_poly1305_finish(&c, expect);\n    uint8_t diff = 0;\n    for (int i = 0; i < 16; i++) diff |= expect[i] ^ tag[i];\n    if (diff) return 0;\n    roy_chacha_xor(key, nonce, 1, ct, ctlen, pt);\n    return 1;\n}\n\n\nstatic void roy_random_bytes(unsigned char *buf, size_t n) {\n    size_t i, got = roy_os_random(buf, n);\n    for (i = got; i < n; i++) buf[i] = (unsigned char) (roy_next_rand() & 0xff);\n}\n\nstatic char *roy_chacha_key(void) {\n    unsigned char key[32];\n    char *out = (char *) roy_alloc(65);\n    roy_random_bytes(key, 32);\n    roy_hex_encode(key, 32, out);\n    return roy_str_from_c(out);\n}\n\nstatic char *roy_chacha_encrypt(const char *key_hex, const char *text) {\n    unsigned char key[32], nonce[12];\n    const unsigned char *pt = (const unsigned char *) (text ? text : "");\n    size_t ptlen = roy_str_len((const char *) pt);\n    unsigned char *ct;\n    unsigned char tag[16];\n    char nonce_hex[25], tag_hex[33];\n    char *ct_hex, *out;\n    size_t need;\n    char *empty = roy_str_new("", 0);\n    if (!key_hex || roy_str_len(key_hex) != 64 ||\n        !roy_hex_decode(key_hex, 64, key)) return empty;\n    roy_random_bytes(nonce, 12);\n    ct = (unsigned char *) roy_alloc(ptlen ? ptlen : 1);\n    roy_chacha_poly_encrypt(key, nonce, pt, ptlen, ct, tag);\n    roy_hex_encode(nonce, 12, nonce_hex);\n    ct_hex = (char *) roy_alloc(ptlen * 2 + 1);\n    roy_hex_encode(ct, ptlen, ct_hex);\n    roy_hex_encode(tag, 16, tag_hex);\n    need = 18 + 24 + 1 + ptlen * 2 + 1 + 32 + 1;\n    out = (char *) roy_alloc(need);\n    snprintf(out, need, "chacha20-poly1305$%s$%s$%s", nonce_hex, ct_hex, tag_hex);\n    return roy_str_from_c(out);\n}\n\nstatic char *roy_chacha_decrypt(const char *key_hex, const char *data) {\n    unsigned char key[32], nonce[12], tag[16];\n    const char *p, *d2, *d3;\n    size_t ct_hex_len, ctlen;\n    unsigned char *ct, *pt;\n    char *out;\n    char *empty = roy_str_new("", 0);\n    if (!key_hex || roy_str_len(key_hex) != 64 ||\n        !roy_hex_decode(key_hex, 64, key)) return empty;\n    if (!data || strncmp(data, "chacha20-poly1305$", 18) != 0) return empty;\n    p = data + 18;\n    d2 = strchr(p, \'$\');\n    if (!d2 || (size_t) (d2 - p) != 24) return empty;\n    if (!roy_hex_decode(p, 24, nonce)) return empty;\n    d3 = strchr(d2 + 1, \'$\');\n    if (!d3) return empty;\n    ct_hex_len = (size_t) (d3 - (d2 + 1));\n    if (ct_hex_len % 2) return empty;\n    if (strlen(d3 + 1) != 32) return empty;\n    if (!roy_hex_decode(d3 + 1, 32, tag)) return empty;\n    ctlen = ct_hex_len / 2;\n    ct = (unsigned char *) roy_alloc(ctlen ? ctlen : 1);\n    if (!roy_hex_decode(d2 + 1, ct_hex_len, ct)) return empty;\n    pt = (unsigned char *) roy_alloc(ctlen + 1);\n    if (!roy_chacha_poly_decrypt(key, nonce, ct, ctlen, tag, pt)) return empty;\n    pt[ctlen] = 0;\n    out = (char *) roy_alloc(ctlen + 1);\n    memcpy(out, pt, ctlen + 1);\n    return roy_str_new(out, ctlen);\n}\n\nstatic char *roy_password_key(const char *pw, const char *salt) {\n    unsigned char dk[32];\n    char *out = (char *) roy_alloc(65);\n    const char *s = salt ? salt : "";\n    roy_pbkdf2_sha256(pw ? pw : "", (const unsigned char *) s, roy_str_len(s),\n                       ROY_PBKDF2_ITERS, dk);\n    roy_hex_encode(dk, 32, out);\n    return out;\n}\n'
 
 AUTH_CODE = '/* Signed tokens for CSRF and sessions (v0.34). A token is one line:\n   v1$<seconds>$<subject>$<hmac> where hmac is HMAC-SHA256 of the secret\n   over "<kind>:<subject>:<seconds>". The kind is "csrf" or "session",\n   so a CSRF token can never be replayed as a session token, and the\n   other way round. The seconds come from the wall clock, so a token\n   goes stale after max_age seconds. Nothing is stored server side:\n   the HMAC is the proof. The subject inside a token is escaped so the\n   \'$\' separator can never appear in it: \'$\' becomes %24 and \'%\' becomes\n   %25, everything else stays as written. */\n\nstatic int64_t roy_auth_now(void) {\n    return (int64_t) time(NULL);\n}\n\nstatic char *roy_auth_escape(const char *s) {\n    const char *t = s ? s : "";\n    size_t n = roy_str_len(t), i, j = 0;\n    char *out = (char *) roy_alloc(n * 3 + 1);\n    for (i = 0; i < n; i++) {\n        unsigned char c = (unsigned char) t[i];\n        if (c == \'%\') { out[j++] = \'%\'; out[j++] = \'2\'; out[j++] = \'5\'; }\n        else if (c == \'$\') { out[j++] = \'%\'; out[j++] = \'2\'; out[j++] = \'4\'; }\n        else if (c == 0) { out[j++] = \'%\'; out[j++] = \'0\'; out[j++] = \'0\'; }\n        else out[j++] = (char) c;\n    }\n    out[j] = 0;\n    return roy_str_new(out, j);\n}\n\n/* Decodes an escaped subject of length n. Returns NULL when the text\n   holds an escape the encoder never makes, so a forged subject fails. */\nstatic char *roy_auth_unescape(const char *s, size_t n) {\n    char *out = (char *) roy_alloc(n + 1);\n    size_t i = 0, j = 0;\n    while (i < n) {\n        if (s[i] == \'%\') {\n            if (i + 2 >= n) return NULL;\n            if (s[i + 1] == \'2\' && s[i + 2] == \'5\') { out[j++] = \'%\'; i += 3; }\n            else if (s[i + 1] == \'2\' && s[i + 2] == \'4\') { out[j++] = \'$\'; i += 3; }\n            else if (s[i + 1] == \'0\' && s[i + 2] == \'0\') { out[j++] = 0; i += 3; }\n            else return NULL;\n        } else {\n            out[j++] = s[i++];\n        }\n    }\n    out[j] = 0;\n    return roy_str_new(out, j);\n}\n\nstatic char *roy_auth_make(const char *kind, const char *secret, const char *subject) {\n    const char *k = kind ? kind : "";\n    const char *s = secret ? secret : "";\n    const char *u = subject ? subject : "";\n    int64_t ts = roy_auth_now();\n    char tsbuf[24];\n    char *esc;\n    char *payload;\n    char *mac;\n    char *out;\n    snprintf(tsbuf, sizeof tsbuf, "%lld", (long long) ts);\n    esc = roy_auth_escape(u);\n    payload = (char *) roy_alloc(roy_str_len(k) + roy_str_len(u) + strlen(tsbuf) + 3);\n    { size_t _kl = roy_str_len(k), _ul = roy_str_len(u), _tl = strlen(tsbuf);\n      memcpy(payload, k, _kl); payload[_kl] = \':\'; memcpy(payload + _kl + 1, u, _ul);\n      payload[_kl + 1 + _ul] = \':\'; memcpy(payload + _kl + 1 + _ul + 1, tsbuf, _tl);\n      payload[_kl + 1 + _ul + 1 + _tl] = 0; }\n    mac = roy_hmac_sha256_hex(s, payload);\n    out = (char *) roy_alloc(strlen(tsbuf) + roy_str_len(esc) + 65 + 8);\n    sprintf(out, "v1$%s$%s$%s", tsbuf, esc, mac);\n    return roy_str_from_c(out);\n}\n\n/* Validates a token for this kind and secret. When expect is given and\n   not empty, the subject inside the token must equal it. Returns the\n   subject on success, NULL on any failure: wrong shape, a timestamp in\n   the future, older than max_age seconds, a bad escape, or a MAC that\n   does not match, compared in constant time over the 64 hex chars. */\nstatic char *roy_auth_subject(const char *token, const char *kind, const char *secret,\n                               const char *expect, int64_t max_age) {\n    const char *p1, *p2, *p3;\n    char tsbuf[24];\n    char *subject;\n    char *payload;\n    char *mac;\n    int64_t ts, now;\n    size_t i;\n    int diff = 0;\n    if (!token || !kind || !secret) return NULL;\n    if (strncmp(token, "v1$", 3) != 0) return NULL;\n    p1 = strchr(token + 3, \'$\');\n    if (!p1) return NULL;\n    p2 = strchr(p1 + 1, \'$\');\n    if (!p2) return NULL;\n    p3 = strchr(p2 + 1, \'$\');\n    if (p3) return NULL;\n    if ((size_t) (p1 - (token + 3)) >= sizeof tsbuf) return NULL;\n    memcpy(tsbuf, token + 3, (size_t) (p1 - (token + 3)));\n    tsbuf[p1 - (token + 3)] = 0;\n    if (!tsbuf[0]) return NULL;\n    for (i = 0; tsbuf[i]; i++) if (tsbuf[i] < \'0\' || tsbuf[i] > \'9\') return NULL;\n    ts = atoll(tsbuf);\n    if (strlen(p2 + 1) != 64) return NULL;\n    for (i = 0; i < 64; i++) {\n        char c = (p2 + 1)[i];\n        if (!((c >= \'0\' && c <= \'9\') || (c >= \'a\' && c <= \'f\'))) return NULL;\n    }\n    if (max_age < 0) return NULL;\n    now = roy_auth_now();\n    if (ts > now) return NULL;\n    if (now - ts > max_age) return NULL;\n    subject = roy_auth_unescape(p1 + 1, (size_t) (p2 - (p1 + 1)));\n    if (!subject) return NULL;\n    if (expect && roy_str_len(expect) > 0 && roy_str_cmp(subject, expect) != 0) return NULL;\n    payload = (char *) roy_alloc(roy_str_len(kind) + roy_str_len(subject) + strlen(tsbuf) + 3);\n    { size_t _kl = roy_str_len(kind), _ul = roy_str_len(subject), _tl = strlen(tsbuf);\n      memcpy(payload, kind, _kl); payload[_kl] = \':\'; memcpy(payload + _kl + 1, subject, _ul);\n      payload[_kl + 1 + _ul] = \':\'; memcpy(payload + _kl + 1 + _ul + 1, tsbuf, _tl);\n      payload[_kl + 1 + _ul + 1 + _tl] = 0; }\n    mac = roy_hmac_sha256_hex(secret, payload);\n    for (i = 0; i < 64; i++) diff |= (mac[i] ^ (p2 + 1)[i]);\n    if (diff != 0) return NULL;\n    return subject;\n}\n\nstatic char *roy_csrf_token(const char *secret, const char *session) {\n    return roy_auth_make("csrf", secret, session);\n}\n\nstatic int64_t roy_csrf_check(const char *token, const char *secret, const char *session, int64_t max_age) {\n    if (!session || roy_str_len(session) == 0) return 0;\n    return roy_auth_subject(token, "csrf", secret, session, max_age) != NULL;\n}\n\nstatic char *roy_session_new(const char *secret, const char *user) {\n    return roy_auth_make("session", secret, user);\n}\n\nstatic char *roy_session_user(const char *token, const char *secret, int64_t max_age) {\n    char *s = roy_auth_subject(token, "session", secret, "", max_age);\n    char *out;\n    if (s) return s;\n    return roy_str_new("", 0);\n}\n\nstatic int64_t roy_session_valid(const char *token, const char *secret, int64_t max_age) {\n    return roy_auth_subject(token, "session", secret, "", max_age) != NULL;\n}\n'
 
-SOCKET_CODE = '/* --- raw TCP sockets (v0.23) ------------------------------------------- */\n/* A socket is a number, like a database. The table keeps the real file\n   descriptor, so a wrong number stops with a sentence instead of closing\n   a random descriptor. */\nstatic int roy_socks[16];\nstatic int64_t roy_sock_open(const char *host, int64_t port) {\n    int64_t i;\n    int fd;\n    for (i = 0; i < 16; i++) if (!roy_socks[i]) break;\n    if (i >= 16) roy_panic("too many sockets open at once; close one first");\n    fd = roy_http_connect(host, (int)port);\n    roy_socks[i] = fd;\n    return i + 1;\n}\nstatic int64_t roy_sock_send(int64_t id, const char *text) {\n    int fd;\n    size_t n = roy_str_len(text), sent = 0;\n    if (id < 1 || id > 16 || !roy_socks[id - 1])\n        roy_panic("that socket is not open");\n    fd = roy_socks[id - 1];\n    while (sent < n) {\n        ssize_t r = send(fd, text + sent, n - sent, 0);\n        if (r <= 0) roy_panic("could not send on that socket");\n        sent += (size_t)r;\n    }\n    return (int64_t)sent;\n}\nstatic char *roy_sock_recv(int64_t id) {\n    int fd;\n    char buf[4097];\n    ssize_t r;\n    if (id < 1 || id > 16 || !roy_socks[id - 1])\n        roy_panic("that socket is not open");\n    fd = roy_socks[id - 1];\n    r = recv(fd, buf, 4096, 0);\n    if (r < 0) roy_panic("could not read from that socket");\n    if (r == 0) return roy_dup("");\n    buf[r] = 0;\n    return roy_str_new(buf, (size_t)r);\n}\nstatic int64_t roy_sock_close(int64_t id) {\n    if (id < 1 || id > 16 || !roy_socks[id - 1])\n        roy_panic("that socket is not open");\n    close(roy_socks[id - 1]);\n    roy_socks[id - 1] = 0;\n    return 1;\n}\n'
+SOCKET_CODE = '/* --- raw TCP sockets (v0.23) ------------------------------------------- */\n/* A socket is a number, like a database. The table keeps the real handle,\n   so a wrong number stops with a sentence instead of closing a random\n   descriptor. On Windows the handle is a SOCKET and the empty marker is\n   INVALID_SOCKET; on Linux and macOS a SOCKET is an int and the marker\n   is -1, so the same code serves both (see the prelude prologue, which\n   defines SOCKET, INVALID_SOCKET and closesocket for every platform). */\nstatic SOCKET roy_socks[16] = { INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET, INVALID_SOCKET };\nstatic int64_t roy_sock_open(const char *host, int64_t port) {\n    int64_t i;\n    SOCKET fd;\n    for (i = 0; i < 16; i++) if (roy_socks[i] == INVALID_SOCKET) break;\n    if (i >= 16) roy_panic("too many sockets open at once; close one first");\n    fd = roy_http_connect(host, (int)port);\n    roy_socks[i] = fd;\n    return i + 1;\n}\nstatic int64_t roy_sock_send(int64_t id, const char *text) {\n    SOCKET fd;\n    size_t n = roy_str_len(text), sent = 0;\n    if (id < 1 || id > 16 || roy_socks[id - 1] == INVALID_SOCKET)\n        roy_panic("that socket is not open");\n    fd = roy_socks[id - 1];\n    while (sent < n) {\n        ssize_t r = send(fd, text + sent, n - sent, 0);\n        if (r <= 0) roy_panic("could not send on that socket");\n        sent += (size_t)r;\n    }\n    return (int64_t)sent;\n}\nstatic char *roy_sock_recv(int64_t id) {\n    SOCKET fd;\n    char buf[4097];\n    ssize_t r;\n    if (id < 1 || id > 16 || roy_socks[id - 1] == INVALID_SOCKET)\n        roy_panic("that socket is not open");\n    fd = roy_socks[id - 1];\n    r = recv(fd, buf, 4096, 0);\n    if (r < 0) roy_panic("could not read from that socket");\n    if (r == 0) return roy_dup("");\n    buf[r] = 0;\n    return roy_str_new(buf, (size_t)r);\n}\nstatic int64_t roy_sock_close(int64_t id) {\n    if (id < 1 || id > 16 || roy_socks[id - 1] == INVALID_SOCKET)\n        roy_panic("that socket is not open");\n    closesocket(roy_socks[id - 1]);\n    roy_socks[id - 1] = INVALID_SOCKET;\n    return 1;\n}\n'
 
-RUN_CODE = '/* --- run a shell command (v0.38) ------------------------------------------- */\n/* run_command(cmd) runs a shell command and gives back a record with\n   code, out and err. The command runs through the shell, so pipes and\n   redirections work, and the call waits until the command finishes.\n   code is the exit code, or -1 when the command could not start or was\n   killed by a signal. out and err are the captured standard output and\n   standard error. The output is captured through two temporary files,\n   so a command that writes a lot to both streams cannot deadlock the\n   way a pipe can. The file names carry the process id and a random\n   suffix, so two threads running a command at once never share a file.\n   The command is passed to /bin/sh -c as one single-quoted word, so the\n   redirections cover the whole command: appending >file to the raw\n   text would only redirect the last command of a compound like\n   "echo out; echo err >&2", and the first part would leak out. */\n#include <sys/wait.h>\n\nstatic char *roy_run_quote(const char *cmd) {\n    size_t n = roy_str_len(cmd), i, j = 0;\n    size_t cap = n * 4 + 3;\n    char *q = (char *) roy_alloc(cap);\n    q[j++] = \'\\\'\';\n    for (i = 0; i < n; i++) {\n        if (cmd[i] == \'\\\'\') {\n            q[j++] = \'\\\'\';\n            q[j++] = \'\\\\\';\n            q[j++] = \'\\\'\';\n            q[j++] = \'\\\'\';\n        } else {\n            q[j++] = cmd[i];\n        }\n    }\n    q[j++] = \'\\\'\';\n    q[j] = 0;\n    return roy_str_new(q, j);\n}\n\nstatic char *roy_run_read(const char *path) {\n    FILE *f = fopen(path, "rb");\n    char *buf;\n    size_t n = 0, cap = 1024, got;\n    if (!f) return roy_dup("");\n    buf = (char *) roy_alloc(cap);\n    while ((got = fread(buf + n, 1, cap - n - 1, f)) > 0) {\n        n += got;\n        if (n + 1 >= cap) {\n            char *nb;\n            cap *= 2;\n            nb = (char *) roy_alloc(cap);\n            memcpy(nb, buf, n);\n            buf = nb;\n        }\n    }\n    fclose(f);\n    buf[n] = 0;\n    return roy_str_new(buf, n);\n}\n\nstatic NV *roy_run_command(const char *cmd) {\n    char outp[80], errp[80];\n    char *full, *quoted;\n    size_t need;\n    int rc, code;\n    NV *rec;\n    if (!cmd) cmd = "";\n    snprintf(outp, sizeof outp, "/tmp/roy_run_out_%ld_%ld",\n             (long) getpid(), (long) (roy_next_rand() & 0xffffff));\n    snprintf(errp, sizeof errp, "/tmp/roy_run_err_%ld_%ld",\n             (long) getpid(), (long) (roy_next_rand() & 0xffffff));\n    quoted = roy_run_quote(cmd);\n    need = roy_str_len(quoted) + strlen(outp) + strlen(errp) + 32;\n    full = (char *) roy_alloc(need);\n    snprintf(full, need, "/bin/sh -c %s >%s 2>%s", quoted, outp, errp);\n    rc = system(full);\n    code = -1;\n    if (rc != -1 && WIFEXITED(rc)) code = WEXITSTATUS(rc);\n    rec = roy_nv_dict();\n    roy_nv_put(rec, "code", roy_nv_int((int64_t) code));\n    roy_nv_put(rec, "out", roy_nv_txt(roy_run_read(outp)));\n    roy_nv_put(rec, "err", roy_nv_txt(roy_run_read(errp)));\n    remove(outp);\n    remove(errp);\n    return rec;\n}\n'
+RUN_CODE = '/* --- run a shell command (v0.38) ------------------------------------------- */\n/* run_command(cmd) runs a shell command and gives back a record with\n   code, out and err. The command runs through the shell, so pipes and\n   redirections work, and the call waits until the command finishes.\n   code is the exit code, or -1 when the command could not start or was\n   killed by a signal. out and err are the captured standard output and\n   standard error. The output is captured through two temporary files,\n   so a command that writes a lot to both streams cannot deadlock the\n   way a pipe can. The file names carry the process id and a random\n   suffix, so two threads running a command at once never share a file.\n   On Linux the command is passed to /bin/sh -c as one single-quoted\n   word, so the redirections cover the whole command: appending >file\n   to the raw text would only redirect the last command of a compound\n   like "echo out; echo err >&2", and the first part would leak out.\n   On Windows the command is passed to cmd.exe /c as one double-quoted\n   word, for the same reason; the temp files live in roy_tmp_dir(),\n   not /tmp. The word is wrapped only, nothing inside is doubled:\n   cmd strips just the first and last quote and does not un-double,\n   so doubling an inner quote would print it twice (the Wine run\n   showed echo "a b" printing ""a b""), and % is left alone so\n   %NAME% expands the way $NAME does on Linux (echo 100% printed\n   100%% while it was doubled). */\n#ifndef _WIN32\n#include <sys/wait.h>\n#endif\n\nstatic char *roy_run_quote(const char *cmd) {\n    size_t n = roy_str_len(cmd), i, j = 0;\n    size_t cap = n * 4 + 3;\n    char *q = (char *) roy_alloc(cap);\n    q[j++] = \'\\\'\';\n    for (i = 0; i < n; i++) {\n        if (cmd[i] == \'\\\'\') {\n            q[j++] = \'\\\'\';\n            q[j++] = \'\\\\\';\n            q[j++] = \'\\\'\';\n            q[j++] = \'\\\'\';\n        } else {\n            q[j++] = cmd[i];\n        }\n    }\n    q[j++] = \'\\\'\';\n    q[j] = 0;\n    return roy_str_new(q, j);\n}\n\n#ifdef _WIN32\n/* The Windows twin of roy_run_quote: wrap the command in double quotes\n   and nothing else. The wrap is what makes the redirections cover a\n   compound command (echo out & echo err 1>&2); the inside is copied\n   through unchanged, because cmd.exe /c strips only the first and\n   last quote of its argument and never un-doubles, so doubling an\n   inner " or a % corrupts the command instead of protecting it. */\nstatic char *roy_run_quote_win(const char *cmd) {\n    size_t n = roy_str_len(cmd), i, j = 0;\n    size_t cap = n + 3;\n    char *q = (char *) roy_alloc(cap);\n    q[j++] = \'"\';\n    for (i = 0; i < n; i++) {\n        q[j++] = cmd[i];\n    }\n    q[j++] = \'"\';\n    q[j] = 0;\n    return roy_str_new(q, j);\n}\n#endif\n\nstatic char *roy_run_read(const char *path) {\n    FILE *f = fopen(path, "rb");\n    char *buf;\n    size_t n = 0, cap = 1024, got;\n    if (!f) return roy_dup("");\n    buf = (char *) roy_alloc(cap);\n    while ((got = fread(buf + n, 1, cap - n - 1, f)) > 0) {\n        n += got;\n        if (n + 1 >= cap) {\n            char *nb;\n            cap *= 2;\n            nb = (char *) roy_alloc(cap);\n            memcpy(nb, buf, n);\n            buf = nb;\n        }\n    }\n    fclose(f);\n    buf[n] = 0;\n    return roy_str_new(buf, n);\n}\n\nstatic NV *roy_run_command(const char *cmd) {\n    char outp[4096], errp[4096];\n    char *full, *quoted, *tmp;\n    size_t need;\n    int rc, code;\n    NV *rec;\n    if (!cmd) cmd = "";\n    tmp = roy_tmp_dir();\n#ifdef _WIN32\n    snprintf(outp, sizeof outp, "%s\\\\roy_run_out_%lu_%ld",\n             tmp, (unsigned long) GetCurrentProcessId(), (long) (roy_next_rand() & 0xffffff));\n    snprintf(errp, sizeof errp, "%s\\\\roy_run_err_%lu_%ld",\n             tmp, (unsigned long) GetCurrentProcessId(), (long) (roy_next_rand() & 0xffffff));\n    quoted = roy_run_quote_win(cmd);\n    need = roy_str_len(quoted) + strlen(outp) + strlen(errp) + 32;\n    full = (char *) roy_alloc(need);\n    snprintf(full, need, "cmd.exe /c %s >\\"%s\\" 2>\\"%s\\"", quoted, outp, errp);\n    rc = system(full);\n    /* On Windows system() already returns the exit code directly, and\n       there is no wait status to decode. cmd.exe /c returns the exit\n       code of the last command it ran. */\n    code = rc == -1 ? -1 : rc;\n#else\n    snprintf(outp, sizeof outp, "%s/roy_run_out_%ld_%ld",\n             tmp, (long) getpid(), (long) (roy_next_rand() & 0xffffff));\n    snprintf(errp, sizeof errp, "%s/roy_run_err_%ld_%ld",\n             tmp, (long) getpid(), (long) (roy_next_rand() & 0xffffff));\n    quoted = roy_run_quote(cmd);\n    need = roy_str_len(quoted) + strlen(outp) + strlen(errp) + 32;\n    full = (char *) roy_alloc(need);\n    snprintf(full, need, "/bin/sh -c %s >%s 2>%s", quoted, outp, errp);\n    rc = system(full);\n    code = -1;\n    if (rc != -1 && WIFEXITED(rc)) code = WEXITSTATUS(rc);\n#endif\n    rec = roy_nv_dict();\n    roy_nv_put(rec, "code", roy_nv_int((int64_t) code));\n    roy_nv_put(rec, "out", roy_nv_txt(roy_run_read(outp)));\n    roy_nv_put(rec, "err", roy_nv_txt(roy_run_read(errp)));\n    remove(outp);\n    remove(errp);\n    return rec;\n}\n'
 
-ED25519_CODE = '/* --- Ed25519 signatures (v0.38, stage 6) ----------------------------------- */\n/* Ed25519 in C, no new dependency: the field is 10 limbs of 26 bits in\n   uint64_t (the Poly1305 precedent), so every product fits without\n   __int128 and the code builds under TinyCC. Points use extended\n   coordinates (X:Y:T:Z) with a = -1, so a scalar multiplication costs\n   one inversion at the end, not one per add: about 2ms a sign or a\n   verify on this machine. The curve is -x^2 + y^2 = 1 + d x^2 y^2, so\n   the addition law reads y3 = (y1 y2 + x1 x2) / (1 - d x1 x2 y1 y2).\n   All values cross the Roy boundary as lower case hex text, never as\n   raw bytes. A malformed input gives back "" for a text result and\n   false for verify, never a panic. The seed comes from /dev/urandom\n   read strictly: a short read or a missing file gives back "", never\n   a fall back to the seeded Roy generator. Point equality at the end\n   of verification compares the affine coordinates after full\n   normalisation, never an early exit on the first differing byte.\n   Checked against the RFC 8032 vectors and Node\'s built-in Ed25519. */\n\n/* ---------------- field arithmetic mod q = 2^255 - 19 ---------------- */\ntypedef uint64_t edfe[10];\nstatic const uint64_t EDFE_Q[10] = {0x3ffffedULL, 0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL,\n    0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL, 0x1fffffULL};\nstatic const edfe EDFE_D = {0x35978a3ULL, 0x2d37284ULL, 0x18ab75eULL, 0x1350507ULL, 0x700aULL,\n    0x1de7a26ULL, 0x740797ULL, 0x3f9ce33ULL, 0xee2b6fULL, 0x1480dbULL};\nstatic const edfe EDFE_I = {0x20ea0b0ULL, 0x386c9d2ULL, 0x2478c4eULL, 0x1ab4bfULL, 0x32f4318ULL,\n    0x37ef5e9ULL, 0xd00993ULL, 0x37c2cadULL, 0x804fc1ULL, 0xae0c9ULL};\nstatic const edfe EDFE_BX = {0x325d51aULL, 0x18b5823ULL, 0x27b2c95ULL, 0x1825496ULL, 0x692cc7ULL,\n    0x375b717ULL, 0x24e231fULL, 0x14ffb02ULL, 0x2d3cd6eULL, 0x85a4dULL};\nstatic const edfe EDFE_BY = {0x2666658ULL, 0x1999999ULL, 0x2666666ULL, 0x1999999ULL, 0x2666666ULL,\n    0x1999999ULL, 0x2666666ULL, 0x1999999ULL, 0x2666666ULL, 0x199999ULL};\n\nstatic void edfe_copy(edfe out, const edfe a) { memcpy(out, a, sizeof(edfe)); }\nstatic void edfe_zero(edfe h) { memset(h, 0, sizeof(edfe)); }\n\n/* Carry every limb below 2^26, folding 2^260 as 608. Loops until stable. */\nstatic void edfe_carry(edfe h) {\n    int t;\n    for (t = 0; t < 10; t++) {\n        uint64_t c = 0;\n        int i;\n        for (i = 0; i < 9; i++) {\n            uint64_t v = h[i] + c;\n            c = v >> 26;\n            h[i] = v & 0x3ffffffULL;\n        }\n        uint64_t v = h[9] + c;\n        c = v >> 26;\n        h[9] = v & 0x3ffffffULL;\n        if (c == 0) return;\n        h[0] += c * 608ULL;\n    }\n}\n\n/* Full reduction to the canonical value below q. */\nstatic void edfe_normalize(edfe h) {\n    uint64_t t[10];\n    int64_t borrow = 0;\n    int i;\n    edfe_carry(h);\n    uint64_t hi = h[9] >> 21;\n    h[9] &= 0x1fffffULL;\n    h[0] += hi * 19ULL;\n    edfe_carry(h);\n    for (i = 0; i < 10; i++) {\n        int64_t v = (int64_t)h[i] - (int64_t)EDFE_Q[i] - borrow;\n        t[i] = (uint64_t)(v & 0x3ffffffLL);\n        borrow = (v < 0) ? 1 : 0;\n    }\n    if (borrow == 0) memcpy(h, t, sizeof(edfe));\n}\n\nstatic int edfe_equal(const edfe a, const edfe b) {\n    edfe x, y;\n    edfe_copy(x, a); edfe_copy(y, b);\n    edfe_normalize(x); edfe_normalize(y);\n    return memcmp(x, y, sizeof(edfe)) == 0;\n}\nstatic int edfe_is_zero(const edfe a) {\n    edfe x; int i;\n    edfe_copy(x, a); edfe_normalize(x);\n    for (i = 0; i < 10; i++) if (x[i] != 0) return 0;\n    return 1;\n}\nstatic int edfe_is_odd(const edfe a) {\n    edfe x; edfe_copy(x, a); edfe_normalize(x);\n    return (int)(x[0] & 1ULL);\n}\nstatic int edfe_ge_q(const edfe a) {\n    edfe x; int i;\n    edfe_copy(x, a); edfe_normalize(x);\n    for (i = 9; i >= 0; i--) {\n        if (x[i] != EDFE_Q[i]) return x[i] > EDFE_Q[i];\n    }\n    return 1;\n}\nstatic void edfe_from_bytes(edfe h, const unsigned char *s) {\n    int i, j;\n    for (i = 0; i < 10; i++) {\n        uint64_t v = 0;\n        for (j = 0; j < 26; j++) {\n            int bit = 26 * i + j;\n            if (bit < 255 && (s[bit / 8] >> (bit % 8)) & 1) v |= 1ULL << j;\n        }\n        h[i] = v;\n    }\n}\nstatic void edfe_to_bytes(unsigned char *s, const edfe a) {\n    edfe x; int i, j;\n    edfe_copy(x, a); edfe_normalize(x);\n    memset(s, 0, 32);\n    for (i = 0; i < 10; i++)\n        for (j = 0; j < 26; j++) {\n            int bit = 26 * i + j;\n            if (bit < 255 && (x[i] >> j) & 1ULL) s[bit / 8] |= (unsigned char)(1 << (bit % 8));\n        }\n}\nstatic void edfe_add(edfe out, const edfe a, const edfe b) {\n    int i;\n    for (i = 0; i < 10; i++) out[i] = a[i] + b[i];\n    edfe_carry(out);\n}\nstatic void edfe_sub(edfe out, const edfe a, const edfe b) {\n    int i;\n    for (i = 0; i < 10; i++) out[i] = a[i] + 64ULL * EDFE_Q[i] - b[i];\n    edfe_carry(out);\n}\nstatic void edfe_neg(edfe out, const edfe a) {\n    edfe_sub(out, EDFE_Q, a);\n}\nstatic void edfe_mul(edfe out, const edfe a, const edfe b) {\n    uint64_t c[20];\n    uint64_t r[10];\n    int i, j;\n    memset(c, 0, sizeof(c));\n    for (i = 0; i < 10; i++)\n        for (j = 0; j < 10; j++)\n            c[i + j] += a[i] * b[j];\n    for (i = 0; i < 18; i++) {\n        uint64_t carry = c[i] >> 26;\n        c[i] &= 0x3ffffffULL;\n        c[i + 1] += carry;\n    }\n    c[19] += c[18] >> 26;\n    c[18] &= 0x3ffffffULL;\n    for (j = 0; j < 9; j++) r[j] = c[j] + 608ULL * c[j + 10];\n    r[9] = c[9] + 608ULL * c[19];\n    memcpy(out, r, sizeof(edfe));\n    edfe_carry(out);\n}\nstatic void edfe_sq(edfe out, const edfe a) { edfe_mul(out, a, a); }\n\n/* out = base ^ exp, exp 32 little-endian bytes, bits 254..0. */\nstatic void edfe_pow(edfe out, const edfe base, const unsigned char *exp) {\n    edfe r, t;\n    int i;\n    edfe_zero(r); r[0] = 1;\n    for (i = 254; i >= 0; i--) {\n        edfe_sq(t, r);\n        edfe_copy(r, t);\n        if ((exp[i / 8] >> (i % 8)) & 1) {\n            edfe_mul(t, r, base);\n            edfe_copy(r, t);\n        }\n    }\n    edfe_copy(out, r);\n}\nstatic void edfe_invert(edfe out, const edfe a) {\n    unsigned char QM2[32];\n    memset(QM2, 0xff, 32);\n    QM2[0] = 0xeb;   /* q - 2 = 2^255 - 21 */\n    QM2[31] = 0x7f;\n    edfe_pow(out, a, QM2);\n}\n\n/* xrecover: given y, find x with x even. 0 ok, -1 fail. */\nstatic int edfe_xrecover(edfe x, const edfe y) {\n    unsigned char EXP[32];\n    memset(EXP, 0xff, 32);\n    EXP[0] = 0xfe;   /* (q + 3) / 8 = 2^252 - 2 */\n    EXP[31] = 0x0f;\n    edfe y2, xx, den, tmp, one;\n    edfe_zero(one); one[0] = 1;\n    edfe_sq(y2, y);\n    edfe_sub(tmp, y2, one);              /* y^2 - 1 */\n    edfe_mul(den, EDFE_D, y2);\n    edfe_add(den, den, one);             /* d y^2 + 1 */\n    edfe_invert(xx, den);\n    edfe_mul(xx, tmp, xx);               /* xx */\n    edfe_pow(x, xx, EXP);\n    edfe_sq(tmp, x);\n    if (!edfe_equal(tmp, xx)) {\n        edfe_mul(x, x, EDFE_I);\n        edfe_sq(tmp, x);\n        if (!edfe_equal(tmp, xx)) return -1;\n    }\n    if (edfe_is_odd(x)) edfe_neg(x, x);\n    return 0;\n}\n\n/* ---------------- extended coordinates ---------------- */\ntypedef struct { edfe X, Y, T, Z; } edpoint;\nstatic void edp_identity(edpoint *p) {\n    edfe_zero(p->X); edfe_zero(p->Y); p->Y[0] = 1;\n    edfe_zero(p->T); edfe_zero(p->Z); p->Z[0] = 1;\n}\nstatic void edp_from_affine(edpoint *p, const edfe x, const edfe y) {\n    edfe_copy(p->X, x); edfe_copy(p->Y, y);\n    edfe_mul(p->T, x, y);\n    edfe_zero(p->Z); p->Z[0] = 1;\n}\nstatic void edp_add(edpoint *r, const edpoint *p, const edpoint *q) {\n    edfe A, B, C, D, E, F, G, H, t;\n    edfe_mul(A, p->X, q->X);\n    edfe_mul(B, p->Y, q->Y);\n    edfe_mul(t, p->T, EDFE_D);\n    edfe_mul(C, t, q->T);\n    edfe_mul(D, p->Z, q->Z);\n    edfe_add(t, p->X, p->Y); edfe_add(E, q->X, q->Y); edfe_mul(E, t, E);\n    edfe_sub(E, E, A); edfe_sub(E, E, B);\n    edfe_sub(F, D, C);\n    edfe_add(G, D, C);\n    edfe_add(H, B, A);               /* a = -1, so H = B - a*A = B + A */\n    edfe_mul(r->X, E, F);\n    edfe_mul(r->Y, G, H);\n    edfe_mul(r->T, E, H);\n    edfe_mul(r->Z, F, G);\n}\nstatic void edp_double(edpoint *r, const edpoint *p) {\n    edfe A, B, C, D, E, F, G, H, t;\n    edfe_sq(A, p->X);\n    edfe_sq(B, p->Y);\n    edfe_sq(t, p->Z);\n    edfe_add(C, t, t);\n    edfe_neg(D, A);                  /* D = a*A = -A */\n    edfe_add(t, p->X, p->Y); edfe_sq(E, t);\n    edfe_sub(E, E, A); edfe_sub(E, E, B);\n    edfe_add(G, D, B);\n    edfe_sub(F, G, C);\n    edfe_sub(H, D, B);\n    edfe_mul(r->X, E, F);\n    edfe_mul(r->Y, G, H);\n    edfe_mul(r->T, E, H);\n    edfe_mul(r->Z, F, G);\n}\nstatic void edp_scalarmult(edpoint *r, const edpoint *p, const unsigned char *scalar) {\n    edpoint q;\n    int i;\n    edp_identity(&q);\n    for (i = 254; i >= 0; i--) {\n        edp_double(&q, &q);\n        if ((scalar[i / 8] >> (i % 8)) & 1) edp_add(&q, &q, p);\n    }\n    *r = q;\n}\nstatic void edp_to_affine(edfe x, edfe y, const edpoint *p) {\n    edfe inv;\n    edfe_invert(inv, p->Z);\n    edfe_mul(x, p->X, inv);\n    edfe_mul(y, p->Y, inv);\n}\nstatic void edp_encode(unsigned char *s, const edpoint *p) {\n    edfe x, y;\n    edp_to_affine(x, y, p);\n    edfe_to_bytes(s, y);\n    if (edfe_is_odd(x)) s[31] |= 0x80;\n}\n/* 0 ok, -1 not a point. */\nstatic int edp_decode(edpoint *p, const unsigned char *s) {\n    edfe y, x, x2, y2, t1, t2, one;\n    unsigned char b[32];\n    int sign;\n    memcpy(b, s, 32);\n    sign = (b[31] >> 7) & 1;\n    b[31] &= 0x7f;\n    edfe_from_bytes(y, b);\n    if (edfe_ge_q(y)) return -1;\n    if (edfe_xrecover(x, y) != 0) return -1;\n    if (edfe_is_odd(x) != sign) edfe_neg(x, x);\n    edfe_zero(one); one[0] = 1;\n    edfe_sq(x2, x); edfe_sq(y2, y);\n    edfe_mul(t1, x2, y2); edfe_mul(t1, t1, EDFE_D);\n    edfe_sub(t2, y2, x2); edfe_sub(t2, t2, one); edfe_sub(t2, t2, t1);\n    if (!edfe_is_zero(t2)) return -1;\n    edp_from_affine(p, x, y);\n    return 0;\n}\nstatic int edp_equal_affine(const edpoint *p, const edpoint *q) {\n    edfe px, py, qx, qy;\n    edp_to_affine(px, py, p);\n    edp_to_affine(qx, qy, q);\n    return edfe_equal(px, qx) && edfe_equal(py, qy);\n}\n\n/* ---------------- arithmetic mod L (u256, LE limbs) ---------------- */\nstatic const uint64_t ED_MOD_L[4] = {0x5812631a5cf5d3edULL, 0x14def9dea2f79cd6ULL,\n    0x0000000000000000ULL, 0x1000000000000000ULL};\nstatic int edu256_cmp(const uint64_t *a, const uint64_t *b) {\n    int i;\n    for (i = 3; i >= 0; i--) {\n        if (a[i] != b[i]) return a[i] > b[i] ? 1 : -1;\n    }\n    return 0;\n}\nstatic void edu256_sub(uint64_t *a, const uint64_t *b) {\n    uint64_t borrow = 0;\n    int i;\n    for (i = 0; i < 4; i++) {\n        uint64_t bi = b[i] + borrow;\n        uint64_t ovf = (bi < b[i]) ? 1 : 0;\n        uint64_t res = a[i] - bi;\n        borrow = (ovf || a[i] < bi) ? 1 : 0;\n        a[i] = res;\n    }\n}\nstatic void edu256_from_bytes(uint64_t *out, const unsigned char *b) {\n    int i, j;\n    for (i = 0; i < 4; i++) {\n        uint64_t v = 0;\n        for (j = 0; j < 8; j++) v |= (uint64_t)b[i*8+j] << (8 * j);\n        out[i] = v;\n    }\n}\nstatic void edu256_to_bytes(unsigned char *b, const uint64_t *a) {\n    int i, j;\n    for (i = 0; i < 4; i++)\n        for (j = 0; j < 8; j++) b[i*8+j] = (unsigned char)(a[i] >> (8 * j));\n}\n/* out = the integer in b (nbytes, big-endian bit order) mod L. */\nstatic void ed_mod_l_from_bytes(uint64_t *out, const unsigned char *b, int nbytes) {\n    uint64_t acc[4] = {0, 0, 0, 0};\n    int i, j;\n    for (i = nbytes * 8 - 1; i >= 0; i--) {\n        uint64_t carry = (uint64_t)((b[i / 8] >> (i % 8)) & 1);\n        for (j = 0; j < 4; j++) {\n            uint64_t nw = (acc[j] << 1) | carry;\n            carry = acc[j] >> 63;\n            acc[j] = nw;\n        }\n        if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n    }\n    memcpy(out, acc, sizeof(acc));\n}\nstatic void ed_mod_l_mul(uint64_t *out, const uint64_t *a, const uint64_t *b) {\n    uint64_t acc[4] = {0, 0, 0, 0};\n    uint64_t av[4], bv[4];\n    unsigned char tmp[32];\n    int i, j;\n    /* Both inputs must be below L first: the clamped scalar a is a\n       254 bit number, above L, so its top bits must not be dropped. */\n    edu256_to_bytes(tmp, a);\n    ed_mod_l_from_bytes(av, tmp, 32);\n    edu256_to_bytes(tmp, b);\n    ed_mod_l_from_bytes(bv, tmp, 32);\n    a = av;\n    b = bv;\n    for (i = 252; i >= 0; i--) {\n        uint64_t carry = 0;\n        for (j = 0; j < 4; j++) {\n            uint64_t nw = (acc[j] << 1) | carry;\n            carry = acc[j] >> 63;\n            acc[j] = nw;\n        }\n        if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n        if ((b[i / 64] >> (i % 64)) & 1ULL) {\n            uint64_t c = 0;\n            for (j = 0; j < 4; j++) {\n                uint64_t t = acc[j] + a[j];\n                uint64_t c1 = (t < acc[j]) ? 1 : 0;\n                uint64_t s = t + c;\n                uint64_t c2 = (s < t) ? 1 : 0;\n                c = c1 || c2;\n                acc[j] = s;\n            }\n            if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n        }\n    }\n    memcpy(out, acc, sizeof(acc));\n}\nstatic void ed_mod_l_add(uint64_t *out, const uint64_t *a, const uint64_t *b) {\n    uint64_t acc[4];\n    uint64_t c = 0;\n    int j;\n    for (j = 0; j < 4; j++) {\n        uint64_t t = a[j] + b[j];\n        uint64_t c1 = (t < a[j]) ? 1 : 0;\n        uint64_t s = t + c;\n        uint64_t c2 = (s < t) ? 1 : 0;\n        c = c1 || c2;\n        acc[j] = s;\n    }\n    if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n    memcpy(out, acc, sizeof(acc));\n}\n\nstatic edpoint EDP_B;\nstatic int edp_b_ready = 0;\nstatic void edp_base(void) {\n    if (!edp_b_ready) {\n        edp_from_affine(&EDP_B, EDFE_BX, EDFE_BY);\n        edp_b_ready = 1;\n    }\n}\n\nstatic char *roy_ed25519_new_seed(void) {\n    FILE *f = fopen("/dev/urandom", "rb");\n    unsigned char b[32];\n    char *out;\n    if (!f) return roy_str_new("", 0);\n    if (fread(b, 1, 32, f) != 32) { fclose(f); return roy_str_new("", 0); }\n    fclose(f);\n    out = (char *) roy_alloc(65);\n    roy_hex_encode(b, 32, out);\n    return roy_str_from_c(out);\n}\n\n/* Clamp the first 32 bytes of h into a scalar byte array. */\nstatic void clamp_a(const unsigned char *h, unsigned char *a) {\n    memcpy(a, h, 32);\n    a[0] &= 248;\n    a[31] &= 127;\n    a[31] |= 64;\n}\n\nstatic char *roy_ed25519_publickey(const char *seed_hex) {\n    unsigned char seed[32], h[64], ab[32], pk[32];\n    edpoint A;\n    if (!seed_hex || roy_str_len(seed_hex) != 64 ||\n        !roy_hex_decode(seed_hex, 64, seed)) return roy_str_new("", 0);\n    roy_sha512(seed, 32, h);\n    clamp_a(h, ab);\n    edp_base();\n    edp_scalarmult(&A, &EDP_B, ab);\n    edp_encode(pk, &A);\n    {\n        char *out = (char *) roy_alloc(65);\n        roy_hex_encode(pk, 32, out);\n        return roy_str_from_c(out);\n    }\n}\n\nstatic char *roy_ed25519_sign(const char *seed_hex, const char *msg) {\n    const unsigned char *m = (const unsigned char *) (msg ? msg : "");\n    size_t msglen = roy_str_len(msg ? msg : "");\n    unsigned char seed[32], h[64], ab[32], pk[32];\n    unsigned char rhash[64], rbytes[32], Renc[32], khash[64], Sbytes[32], sig[64];\n    uint64_t r_u[4], h_u[4], a_u[4], prod[4], S_u[4];\n    edpoint A, R;\n    roy_sha512_ctx c;\n    if (!seed_hex || roy_str_len(seed_hex) != 64 ||\n        !roy_hex_decode(seed_hex, 64, seed)) return roy_str_new("", 0);\n    roy_sha512(seed, 32, h);\n    clamp_a(h, ab);\n    edp_base();\n    edp_scalarmult(&A, &EDP_B, ab);\n    edp_encode(pk, &A);\n    roy_sha512_init(&c);\n    roy_sha512_update(&c, h + 32, 32);\n    roy_sha512_update(&c, m, msglen);\n    roy_sha512_final(&c, rhash);\n    ed_mod_l_from_bytes(r_u, rhash, 64);\n    edu256_to_bytes(rbytes, r_u);\n    edp_scalarmult(&R, &EDP_B, rbytes);\n    edp_encode(Renc, &R);\n    roy_sha512_init(&c);\n    roy_sha512_update(&c, Renc, 32);\n    roy_sha512_update(&c, pk, 32);\n    roy_sha512_update(&c, m, msglen);\n    roy_sha512_final(&c, khash);\n    ed_mod_l_from_bytes(h_u, khash, 64);\n    edu256_from_bytes(a_u, ab);\n    ed_mod_l_mul(prod, h_u, a_u);\n    ed_mod_l_add(S_u, r_u, prod);\n    edu256_to_bytes(Sbytes, S_u);\n    memcpy(sig, Renc, 32);\n    memcpy(sig + 32, Sbytes, 32);\n    {\n        char *out = (char *) roy_alloc(129);\n        roy_hex_encode(sig, 64, out);\n        return roy_str_from_c(out);\n    }\n}\n\nstatic int roy_ed25519_verify(const char *pk_hex, const char *msg, const char *sig_hex) {\n    const unsigned char *m = (const unsigned char *) (msg ? msg : "");\n    size_t msglen = roy_str_len(msg ? msg : "");\n    unsigned char pk[32], sig[64], khash[64], hbytes[32];\n    uint64_t S_u[4], h_u[4];\n    edpoint R, A, SB, hA, sum;\n    roy_sha512_ctx c;\n    if (!pk_hex || roy_str_len(pk_hex) != 64 ||\n        !roy_hex_decode(pk_hex, 64, pk)) return 0;\n    if (!sig_hex || roy_str_len(sig_hex) != 128 ||\n        !roy_hex_decode(sig_hex, 128, sig)) return 0;\n    if (edp_decode(&R, sig) != 0) return 0;\n    if (edp_decode(&A, pk) != 0) return 0;\n    edu256_from_bytes(S_u, sig + 32);\n    if (edu256_cmp(S_u, ED_MOD_L) >= 0) return 0;\n    roy_sha512_init(&c);\n    roy_sha512_update(&c, sig, 32);\n    roy_sha512_update(&c, pk, 32);\n    roy_sha512_update(&c, m, msglen);\n    roy_sha512_final(&c, khash);\n    ed_mod_l_from_bytes(h_u, khash, 64);\n    edu256_to_bytes(hbytes, h_u);\n    edp_base();\n    edp_scalarmult(&SB, &EDP_B, sig + 32);\n    edp_scalarmult(&hA, &A, hbytes);\n    edp_add(&sum, &R, &hA);\n    return edp_equal_affine(&SB, &sum);\n}\n\nstatic char *roy_ed25519_fingerprint(const char *pk_hex) {\n    unsigned char pk[32], d[32];\n    char *out;\n    if (!pk_hex || roy_str_len(pk_hex) != 64 ||\n        !roy_hex_decode(pk_hex, 64, pk)) return roy_str_new("", 0);\n    roy_sha256(pk, 32, d);\n    out = (char *) roy_alloc(13);\n    roy_hex_encode(d, 6, out);\n    out[12] = 0;\n    return roy_str_from_c(out);\n}\n\n'
+ED25519_CODE = '/* --- Ed25519 signatures (v0.38, stage 6) ----------------------------------- */\n/* Ed25519 in C, no new dependency: the field is 10 limbs of 26 bits in\n   uint64_t (the Poly1305 precedent), so every product fits without\n   __int128 and the code builds under TinyCC. Points use extended\n   coordinates (X:Y:T:Z) with a = -1, so a scalar multiplication costs\n   one inversion at the end, not one per add: about 2ms a sign or a\n   verify on this machine. The curve is -x^2 + y^2 = 1 + d x^2 y^2, so\n   the addition law reads y3 = (y1 y2 + x1 x2) / (1 - d x1 x2 y1 y2).\n   All values cross the Roy boundary as lower case hex text, never as\n   raw bytes. A malformed input gives back "" for a text result and\n   false for verify, never a panic. The seed comes from the operating\n   system random source (roy_os_random in the prelude: BCryptGenRandom\n   on Windows, /dev/urandom elsewhere) read strictly: a short read or\n   a missing source stops with a sentence, never a fall back to the\n   seeded Roy generator and never an empty string. Point equality at the end\n   of verification compares the affine coordinates after full\n   normalisation, never an early exit on the first differing byte.\n   Checked against the RFC 8032 vectors and Node\'s built-in Ed25519. */\n\n/* ---------------- field arithmetic mod q = 2^255 - 19 ---------------- */\ntypedef uint64_t edfe[10];\nstatic const uint64_t EDFE_Q[10] = {0x3ffffedULL, 0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL,\n    0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL, 0x3ffffffULL, 0x1fffffULL};\nstatic const edfe EDFE_D = {0x35978a3ULL, 0x2d37284ULL, 0x18ab75eULL, 0x1350507ULL, 0x700aULL,\n    0x1de7a26ULL, 0x740797ULL, 0x3f9ce33ULL, 0xee2b6fULL, 0x1480dbULL};\nstatic const edfe EDFE_I = {0x20ea0b0ULL, 0x386c9d2ULL, 0x2478c4eULL, 0x1ab4bfULL, 0x32f4318ULL,\n    0x37ef5e9ULL, 0xd00993ULL, 0x37c2cadULL, 0x804fc1ULL, 0xae0c9ULL};\nstatic const edfe EDFE_BX = {0x325d51aULL, 0x18b5823ULL, 0x27b2c95ULL, 0x1825496ULL, 0x692cc7ULL,\n    0x375b717ULL, 0x24e231fULL, 0x14ffb02ULL, 0x2d3cd6eULL, 0x85a4dULL};\nstatic const edfe EDFE_BY = {0x2666658ULL, 0x1999999ULL, 0x2666666ULL, 0x1999999ULL, 0x2666666ULL,\n    0x1999999ULL, 0x2666666ULL, 0x1999999ULL, 0x2666666ULL, 0x199999ULL};\n\nstatic void edfe_copy(edfe out, const edfe a) { memcpy(out, a, sizeof(edfe)); }\nstatic void edfe_zero(edfe h) { memset(h, 0, sizeof(edfe)); }\n\n/* Carry every limb below 2^26, folding 2^260 as 608. Loops until stable. */\nstatic void edfe_carry(edfe h) {\n    int t;\n    for (t = 0; t < 10; t++) {\n        uint64_t c = 0;\n        int i;\n        for (i = 0; i < 9; i++) {\n            uint64_t v = h[i] + c;\n            c = v >> 26;\n            h[i] = v & 0x3ffffffULL;\n        }\n        uint64_t v = h[9] + c;\n        c = v >> 26;\n        h[9] = v & 0x3ffffffULL;\n        if (c == 0) return;\n        h[0] += c * 608ULL;\n    }\n}\n\n/* Full reduction to the canonical value below q. */\nstatic void edfe_normalize(edfe h) {\n    uint64_t t[10];\n    int64_t borrow = 0;\n    int i;\n    edfe_carry(h);\n    uint64_t hi = h[9] >> 21;\n    h[9] &= 0x1fffffULL;\n    h[0] += hi * 19ULL;\n    edfe_carry(h);\n    for (i = 0; i < 10; i++) {\n        int64_t v = (int64_t)h[i] - (int64_t)EDFE_Q[i] - borrow;\n        t[i] = (uint64_t)(v & 0x3ffffffLL);\n        borrow = (v < 0) ? 1 : 0;\n    }\n    if (borrow == 0) memcpy(h, t, sizeof(edfe));\n}\n\nstatic int edfe_equal(const edfe a, const edfe b) {\n    edfe x, y;\n    edfe_copy(x, a); edfe_copy(y, b);\n    edfe_normalize(x); edfe_normalize(y);\n    return memcmp(x, y, sizeof(edfe)) == 0;\n}\nstatic int edfe_is_zero(const edfe a) {\n    edfe x; int i;\n    edfe_copy(x, a); edfe_normalize(x);\n    for (i = 0; i < 10; i++) if (x[i] != 0) return 0;\n    return 1;\n}\nstatic int edfe_is_odd(const edfe a) {\n    edfe x; edfe_copy(x, a); edfe_normalize(x);\n    return (int)(x[0] & 1ULL);\n}\nstatic int edfe_ge_q(const edfe a) {\n    edfe x; int i;\n    edfe_copy(x, a); edfe_normalize(x);\n    for (i = 9; i >= 0; i--) {\n        if (x[i] != EDFE_Q[i]) return x[i] > EDFE_Q[i];\n    }\n    return 1;\n}\nstatic void edfe_from_bytes(edfe h, const unsigned char *s) {\n    int i, j;\n    for (i = 0; i < 10; i++) {\n        uint64_t v = 0;\n        for (j = 0; j < 26; j++) {\n            int bit = 26 * i + j;\n            if (bit < 255 && (s[bit / 8] >> (bit % 8)) & 1) v |= 1ULL << j;\n        }\n        h[i] = v;\n    }\n}\nstatic void edfe_to_bytes(unsigned char *s, const edfe a) {\n    edfe x; int i, j;\n    edfe_copy(x, a); edfe_normalize(x);\n    memset(s, 0, 32);\n    for (i = 0; i < 10; i++)\n        for (j = 0; j < 26; j++) {\n            int bit = 26 * i + j;\n            if (bit < 255 && (x[i] >> j) & 1ULL) s[bit / 8] |= (unsigned char)(1 << (bit % 8));\n        }\n}\nstatic void edfe_add(edfe out, const edfe a, const edfe b) {\n    int i;\n    for (i = 0; i < 10; i++) out[i] = a[i] + b[i];\n    edfe_carry(out);\n}\nstatic void edfe_sub(edfe out, const edfe a, const edfe b) {\n    int i;\n    for (i = 0; i < 10; i++) out[i] = a[i] + 64ULL * EDFE_Q[i] - b[i];\n    edfe_carry(out);\n}\nstatic void edfe_neg(edfe out, const edfe a) {\n    edfe_sub(out, EDFE_Q, a);\n}\nstatic void edfe_mul(edfe out, const edfe a, const edfe b) {\n    uint64_t c[20];\n    uint64_t r[10];\n    int i, j;\n    memset(c, 0, sizeof(c));\n    for (i = 0; i < 10; i++)\n        for (j = 0; j < 10; j++)\n            c[i + j] += a[i] * b[j];\n    for (i = 0; i < 18; i++) {\n        uint64_t carry = c[i] >> 26;\n        c[i] &= 0x3ffffffULL;\n        c[i + 1] += carry;\n    }\n    c[19] += c[18] >> 26;\n    c[18] &= 0x3ffffffULL;\n    for (j = 0; j < 9; j++) r[j] = c[j] + 608ULL * c[j + 10];\n    r[9] = c[9] + 608ULL * c[19];\n    memcpy(out, r, sizeof(edfe));\n    edfe_carry(out);\n}\nstatic void edfe_sq(edfe out, const edfe a) { edfe_mul(out, a, a); }\n\n/* out = base ^ exp, exp 32 little-endian bytes, bits 254..0. */\nstatic void edfe_pow(edfe out, const edfe base, const unsigned char *exp) {\n    edfe r, t;\n    int i;\n    edfe_zero(r); r[0] = 1;\n    for (i = 254; i >= 0; i--) {\n        edfe_sq(t, r);\n        edfe_copy(r, t);\n        if ((exp[i / 8] >> (i % 8)) & 1) {\n            edfe_mul(t, r, base);\n            edfe_copy(r, t);\n        }\n    }\n    edfe_copy(out, r);\n}\nstatic void edfe_invert(edfe out, const edfe a) {\n    unsigned char QM2[32];\n    memset(QM2, 0xff, 32);\n    QM2[0] = 0xeb;   /* q - 2 = 2^255 - 21 */\n    QM2[31] = 0x7f;\n    edfe_pow(out, a, QM2);\n}\n\n/* xrecover: given y, find x with x even. 0 ok, -1 fail. */\nstatic int edfe_xrecover(edfe x, const edfe y) {\n    unsigned char EXP[32];\n    memset(EXP, 0xff, 32);\n    EXP[0] = 0xfe;   /* (q + 3) / 8 = 2^252 - 2 */\n    EXP[31] = 0x0f;\n    edfe y2, xx, den, tmp, one;\n    edfe_zero(one); one[0] = 1;\n    edfe_sq(y2, y);\n    edfe_sub(tmp, y2, one);              /* y^2 - 1 */\n    edfe_mul(den, EDFE_D, y2);\n    edfe_add(den, den, one);             /* d y^2 + 1 */\n    edfe_invert(xx, den);\n    edfe_mul(xx, tmp, xx);               /* xx */\n    edfe_pow(x, xx, EXP);\n    edfe_sq(tmp, x);\n    if (!edfe_equal(tmp, xx)) {\n        edfe_mul(x, x, EDFE_I);\n        edfe_sq(tmp, x);\n        if (!edfe_equal(tmp, xx)) return -1;\n    }\n    if (edfe_is_odd(x)) edfe_neg(x, x);\n    return 0;\n}\n\n/* ---------------- extended coordinates ---------------- */\ntypedef struct { edfe X, Y, T, Z; } edpoint;\nstatic void edp_identity(edpoint *p) {\n    edfe_zero(p->X); edfe_zero(p->Y); p->Y[0] = 1;\n    edfe_zero(p->T); edfe_zero(p->Z); p->Z[0] = 1;\n}\nstatic void edp_from_affine(edpoint *p, const edfe x, const edfe y) {\n    edfe_copy(p->X, x); edfe_copy(p->Y, y);\n    edfe_mul(p->T, x, y);\n    edfe_zero(p->Z); p->Z[0] = 1;\n}\nstatic void edp_add(edpoint *r, const edpoint *p, const edpoint *q) {\n    edfe A, B, C, D, E, F, G, H, t;\n    edfe_mul(A, p->X, q->X);\n    edfe_mul(B, p->Y, q->Y);\n    edfe_mul(t, p->T, EDFE_D);\n    edfe_mul(C, t, q->T);\n    edfe_mul(D, p->Z, q->Z);\n    edfe_add(t, p->X, p->Y); edfe_add(E, q->X, q->Y); edfe_mul(E, t, E);\n    edfe_sub(E, E, A); edfe_sub(E, E, B);\n    edfe_sub(F, D, C);\n    edfe_add(G, D, C);\n    edfe_add(H, B, A);               /* a = -1, so H = B - a*A = B + A */\n    edfe_mul(r->X, E, F);\n    edfe_mul(r->Y, G, H);\n    edfe_mul(r->T, E, H);\n    edfe_mul(r->Z, F, G);\n}\nstatic void edp_double(edpoint *r, const edpoint *p) {\n    edfe A, B, C, D, E, F, G, H, t;\n    edfe_sq(A, p->X);\n    edfe_sq(B, p->Y);\n    edfe_sq(t, p->Z);\n    edfe_add(C, t, t);\n    edfe_neg(D, A);                  /* D = a*A = -A */\n    edfe_add(t, p->X, p->Y); edfe_sq(E, t);\n    edfe_sub(E, E, A); edfe_sub(E, E, B);\n    edfe_add(G, D, B);\n    edfe_sub(F, G, C);\n    edfe_sub(H, D, B);\n    edfe_mul(r->X, E, F);\n    edfe_mul(r->Y, G, H);\n    edfe_mul(r->T, E, H);\n    edfe_mul(r->Z, F, G);\n}\nstatic void edp_scalarmult(edpoint *r, const edpoint *p, const unsigned char *scalar) {\n    edpoint q;\n    int i;\n    edp_identity(&q);\n    for (i = 254; i >= 0; i--) {\n        edp_double(&q, &q);\n        if ((scalar[i / 8] >> (i % 8)) & 1) edp_add(&q, &q, p);\n    }\n    *r = q;\n}\nstatic void edp_to_affine(edfe x, edfe y, const edpoint *p) {\n    edfe inv;\n    edfe_invert(inv, p->Z);\n    edfe_mul(x, p->X, inv);\n    edfe_mul(y, p->Y, inv);\n}\nstatic void edp_encode(unsigned char *s, const edpoint *p) {\n    edfe x, y;\n    edp_to_affine(x, y, p);\n    edfe_to_bytes(s, y);\n    if (edfe_is_odd(x)) s[31] |= 0x80;\n}\n/* 0 ok, -1 not a point. */\nstatic int edp_decode(edpoint *p, const unsigned char *s) {\n    edfe y, x, x2, y2, t1, t2, one;\n    unsigned char b[32];\n    int sign;\n    memcpy(b, s, 32);\n    sign = (b[31] >> 7) & 1;\n    b[31] &= 0x7f;\n    edfe_from_bytes(y, b);\n    if (edfe_ge_q(y)) return -1;\n    if (edfe_xrecover(x, y) != 0) return -1;\n    if (edfe_is_odd(x) != sign) edfe_neg(x, x);\n    edfe_zero(one); one[0] = 1;\n    edfe_sq(x2, x); edfe_sq(y2, y);\n    edfe_mul(t1, x2, y2); edfe_mul(t1, t1, EDFE_D);\n    edfe_sub(t2, y2, x2); edfe_sub(t2, t2, one); edfe_sub(t2, t2, t1);\n    if (!edfe_is_zero(t2)) return -1;\n    edp_from_affine(p, x, y);\n    return 0;\n}\nstatic int edp_equal_affine(const edpoint *p, const edpoint *q) {\n    edfe px, py, qx, qy;\n    edp_to_affine(px, py, p);\n    edp_to_affine(qx, qy, q);\n    return edfe_equal(px, qx) && edfe_equal(py, qy);\n}\n\n/* ---------------- arithmetic mod L (u256, LE limbs) ---------------- */\nstatic const uint64_t ED_MOD_L[4] = {0x5812631a5cf5d3edULL, 0x14def9dea2f79cd6ULL,\n    0x0000000000000000ULL, 0x1000000000000000ULL};\nstatic int edu256_cmp(const uint64_t *a, const uint64_t *b) {\n    int i;\n    for (i = 3; i >= 0; i--) {\n        if (a[i] != b[i]) return a[i] > b[i] ? 1 : -1;\n    }\n    return 0;\n}\nstatic void edu256_sub(uint64_t *a, const uint64_t *b) {\n    uint64_t borrow = 0;\n    int i;\n    for (i = 0; i < 4; i++) {\n        uint64_t bi = b[i] + borrow;\n        uint64_t ovf = (bi < b[i]) ? 1 : 0;\n        uint64_t res = a[i] - bi;\n        borrow = (ovf || a[i] < bi) ? 1 : 0;\n        a[i] = res;\n    }\n}\nstatic void edu256_from_bytes(uint64_t *out, const unsigned char *b) {\n    int i, j;\n    for (i = 0; i < 4; i++) {\n        uint64_t v = 0;\n        for (j = 0; j < 8; j++) v |= (uint64_t)b[i*8+j] << (8 * j);\n        out[i] = v;\n    }\n}\nstatic void edu256_to_bytes(unsigned char *b, const uint64_t *a) {\n    int i, j;\n    for (i = 0; i < 4; i++)\n        for (j = 0; j < 8; j++) b[i*8+j] = (unsigned char)(a[i] >> (8 * j));\n}\n/* out = the integer in b (nbytes, big-endian bit order) mod L. */\nstatic void ed_mod_l_from_bytes(uint64_t *out, const unsigned char *b, int nbytes) {\n    uint64_t acc[4] = {0, 0, 0, 0};\n    int i, j;\n    for (i = nbytes * 8 - 1; i >= 0; i--) {\n        uint64_t carry = (uint64_t)((b[i / 8] >> (i % 8)) & 1);\n        for (j = 0; j < 4; j++) {\n            uint64_t nw = (acc[j] << 1) | carry;\n            carry = acc[j] >> 63;\n            acc[j] = nw;\n        }\n        if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n    }\n    memcpy(out, acc, sizeof(acc));\n}\nstatic void ed_mod_l_mul(uint64_t *out, const uint64_t *a, const uint64_t *b) {\n    uint64_t acc[4] = {0, 0, 0, 0};\n    uint64_t av[4], bv[4];\n    unsigned char tmp[32];\n    int i, j;\n    /* Both inputs must be below L first: the clamped scalar a is a\n       254 bit number, above L, so its top bits must not be dropped. */\n    edu256_to_bytes(tmp, a);\n    ed_mod_l_from_bytes(av, tmp, 32);\n    edu256_to_bytes(tmp, b);\n    ed_mod_l_from_bytes(bv, tmp, 32);\n    a = av;\n    b = bv;\n    for (i = 252; i >= 0; i--) {\n        uint64_t carry = 0;\n        for (j = 0; j < 4; j++) {\n            uint64_t nw = (acc[j] << 1) | carry;\n            carry = acc[j] >> 63;\n            acc[j] = nw;\n        }\n        if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n        if ((b[i / 64] >> (i % 64)) & 1ULL) {\n            uint64_t c = 0;\n            for (j = 0; j < 4; j++) {\n                uint64_t t = acc[j] + a[j];\n                uint64_t c1 = (t < acc[j]) ? 1 : 0;\n                uint64_t s = t + c;\n                uint64_t c2 = (s < t) ? 1 : 0;\n                c = c1 || c2;\n                acc[j] = s;\n            }\n            if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n        }\n    }\n    memcpy(out, acc, sizeof(acc));\n}\nstatic void ed_mod_l_add(uint64_t *out, const uint64_t *a, const uint64_t *b) {\n    uint64_t acc[4];\n    uint64_t c = 0;\n    int j;\n    for (j = 0; j < 4; j++) {\n        uint64_t t = a[j] + b[j];\n        uint64_t c1 = (t < a[j]) ? 1 : 0;\n        uint64_t s = t + c;\n        uint64_t c2 = (s < t) ? 1 : 0;\n        c = c1 || c2;\n        acc[j] = s;\n    }\n    if (edu256_cmp(acc, ED_MOD_L) >= 0) edu256_sub(acc, ED_MOD_L);\n    memcpy(out, acc, sizeof(acc));\n}\n\nstatic edpoint EDP_B;\nstatic int edp_b_ready = 0;\nstatic void edp_base(void) {\n    if (!edp_b_ready) {\n        edp_from_affine(&EDP_B, EDFE_BX, EDFE_BY);\n        edp_b_ready = 1;\n    }\n}\n\nstatic char *roy_ed25519_new_seed(void) {\n    unsigned char b[32];\n    char *out;\n    /* Strict, as before, but honest instead of silent: on Windows\n       /dev/urandom does not exist, so the old code always gave back an\n       empty seed there. If the operating system gives no random bytes,\n       stop with a sentence rather than minting a key from the seeded\n       Roy generator (whose default sequence is the same every run) or\n       handing back an empty seed. */\n    if (roy_os_random(b, 32) != 32)\n        roy_panic("could not make a new key; this machine gave no random bytes");\n    out = (char *) roy_alloc(65);\n    roy_hex_encode(b, 32, out);\n    return roy_str_from_c(out);\n}\n\n/* Clamp the first 32 bytes of h into a scalar byte array. */\nstatic void clamp_a(const unsigned char *h, unsigned char *a) {\n    memcpy(a, h, 32);\n    a[0] &= 248;\n    a[31] &= 127;\n    a[31] |= 64;\n}\n\nstatic char *roy_ed25519_publickey(const char *seed_hex) {\n    unsigned char seed[32], h[64], ab[32], pk[32];\n    edpoint A;\n    if (!seed_hex || roy_str_len(seed_hex) != 64 ||\n        !roy_hex_decode(seed_hex, 64, seed)) return roy_str_new("", 0);\n    roy_sha512(seed, 32, h);\n    clamp_a(h, ab);\n    edp_base();\n    edp_scalarmult(&A, &EDP_B, ab);\n    edp_encode(pk, &A);\n    {\n        char *out = (char *) roy_alloc(65);\n        roy_hex_encode(pk, 32, out);\n        return roy_str_from_c(out);\n    }\n}\n\nstatic char *roy_ed25519_sign(const char *seed_hex, const char *msg) {\n    const unsigned char *m = (const unsigned char *) (msg ? msg : "");\n    size_t msglen = roy_str_len(msg ? msg : "");\n    unsigned char seed[32], h[64], ab[32], pk[32];\n    unsigned char rhash[64], rbytes[32], Renc[32], khash[64], Sbytes[32], sig[64];\n    uint64_t r_u[4], h_u[4], a_u[4], prod[4], S_u[4];\n    edpoint A, R;\n    roy_sha512_ctx c;\n    if (!seed_hex || roy_str_len(seed_hex) != 64 ||\n        !roy_hex_decode(seed_hex, 64, seed)) return roy_str_new("", 0);\n    roy_sha512(seed, 32, h);\n    clamp_a(h, ab);\n    edp_base();\n    edp_scalarmult(&A, &EDP_B, ab);\n    edp_encode(pk, &A);\n    roy_sha512_init(&c);\n    roy_sha512_update(&c, h + 32, 32);\n    roy_sha512_update(&c, m, msglen);\n    roy_sha512_final(&c, rhash);\n    ed_mod_l_from_bytes(r_u, rhash, 64);\n    edu256_to_bytes(rbytes, r_u);\n    edp_scalarmult(&R, &EDP_B, rbytes);\n    edp_encode(Renc, &R);\n    roy_sha512_init(&c);\n    roy_sha512_update(&c, Renc, 32);\n    roy_sha512_update(&c, pk, 32);\n    roy_sha512_update(&c, m, msglen);\n    roy_sha512_final(&c, khash);\n    ed_mod_l_from_bytes(h_u, khash, 64);\n    edu256_from_bytes(a_u, ab);\n    ed_mod_l_mul(prod, h_u, a_u);\n    ed_mod_l_add(S_u, r_u, prod);\n    edu256_to_bytes(Sbytes, S_u);\n    memcpy(sig, Renc, 32);\n    memcpy(sig + 32, Sbytes, 32);\n    {\n        char *out = (char *) roy_alloc(129);\n        roy_hex_encode(sig, 64, out);\n        return roy_str_from_c(out);\n    }\n}\n\nstatic int roy_ed25519_verify(const char *pk_hex, const char *msg, const char *sig_hex) {\n    const unsigned char *m = (const unsigned char *) (msg ? msg : "");\n    size_t msglen = roy_str_len(msg ? msg : "");\n    unsigned char pk[32], sig[64], khash[64], hbytes[32];\n    uint64_t S_u[4], h_u[4];\n    edpoint R, A, SB, hA, sum;\n    roy_sha512_ctx c;\n    if (!pk_hex || roy_str_len(pk_hex) != 64 ||\n        !roy_hex_decode(pk_hex, 64, pk)) return 0;\n    if (!sig_hex || roy_str_len(sig_hex) != 128 ||\n        !roy_hex_decode(sig_hex, 128, sig)) return 0;\n    if (edp_decode(&R, sig) != 0) return 0;\n    if (edp_decode(&A, pk) != 0) return 0;\n    edu256_from_bytes(S_u, sig + 32);\n    if (edu256_cmp(S_u, ED_MOD_L) >= 0) return 0;\n    roy_sha512_init(&c);\n    roy_sha512_update(&c, sig, 32);\n    roy_sha512_update(&c, pk, 32);\n    roy_sha512_update(&c, m, msglen);\n    roy_sha512_final(&c, khash);\n    ed_mod_l_from_bytes(h_u, khash, 64);\n    edu256_to_bytes(hbytes, h_u);\n    edp_base();\n    edp_scalarmult(&SB, &EDP_B, sig + 32);\n    edp_scalarmult(&hA, &A, hbytes);\n    edp_add(&sum, &R, &hA);\n    return edp_equal_affine(&SB, &sum);\n}\n\nstatic char *roy_ed25519_fingerprint(const char *pk_hex) {\n    unsigned char pk[32], d[32];\n    char *out;\n    if (!pk_hex || roy_str_len(pk_hex) != 64 ||\n        !roy_hex_decode(pk_hex, 64, pk)) return roy_str_new("", 0);\n    roy_sha256(pk, 32, d);\n    out = (char *) roy_alloc(13);\n    roy_hex_encode(d, 6, out);\n    out[12] = 0;\n    return roy_str_from_c(out);\n}\n\n'
 
 PRELUDE = r"""/* generated by roy */
 #ifndef ROY_THREAD
@@ -2619,6 +2619,251 @@ PRELUDE = r"""/* generated by roy */
 #include <errno.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+/* --- Windows port (Stage 10 B1) ---------------------------------------- */
+/* The generated C is portable C plus this one Windows branch. Linux and
+   macOS take the #else includes below and never see any of this. The
+   Windows TinyCC zip ships no winsock2.h, ws2tcpip.h or bcrypt.h, so the
+   few Winsock and BCrypt functions Roy needs are declared here by hand,
+   the way SQLITE_CODE already declares the sqlite functions it needs.
+   MinGW has the real headers, but one hand declared set serves both
+   compilers, so there is one code path to test. */
+#define WIN32_LEAN_AND_MEAN
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602
+#endif
+#ifndef WINVER
+#define WINVER 0x0602
+#endif
+#include <windows.h>
+#include <direct.h>
+/* Case blind compare: _strnicmp in string.h, same arguments and return. */
+#define strncasecmp _strnicmp
+#ifdef __TINYC__
+/* Stage 10 B2: strtoll and dirent shims for TinyCC only (see note
+   in patch_stage10_gen.py). msvcrt.dll has _strtoi64 but no
+   strtoll, and no library in the bundle implements opendir. */
+#include <io.h>
+#define strtoll _strtoi64
+DIR *opendir(const char *name) {
+    DIR *d;
+    char pat[4096];
+    size_t n = strlen(name);
+    if (n + 3 >= sizeof pat) return NULL;
+    memcpy(pat, name, n);
+    if (n && pat[n - 1] != '/' && pat[n - 1] != '\\') pat[n++] = '\\';
+    pat[n++] = '*';
+    pat[n] = 0;
+    d = (DIR *)malloc(sizeof *d + n + 1);
+    if (!d) return NULL;
+    strcpy(d->dd_name, name);
+    d->dd_handle = (long)_findfirst(pat, &d->dd_dta);
+    if (d->dd_handle == -1) { free(d); return NULL; }
+    d->dd_stat = 0;
+    d->dd_dir.d_ino = 0;
+    d->dd_dir.d_reclen = 0;
+    return d;
+}
+struct dirent *readdir(DIR *d) {
+    if (!d) return NULL;
+    if (d->dd_stat < 0) return NULL;
+    if (d->dd_stat > 0) {
+        if (_findnext(d->dd_handle, &d->dd_dta) != 0) { d->dd_stat = -1; return NULL; }
+    }
+    d->dd_stat++;
+    d->dd_dir.d_name = d->dd_dta.name;
+    d->dd_dir.d_namlen = (unsigned short)strlen(d->dd_dta.name);
+    return &d->dd_dir;
+}
+int closedir(DIR *d) {
+    int rc = 0;
+    if (!d) return -1;
+    if (d->dd_handle != -1) rc = _findclose(d->dd_handle);
+    free(d);
+    return rc;
+}
+#endif
+#ifndef _SSIZE_T_DEFINED
+typedef SSIZE_T ssize_t;
+#define _SSIZE_T_DEFINED
+#endif
+typedef int socklen_t;
+typedef UINT_PTR SOCKET;
+#define INVALID_SOCKET ((SOCKET)(~0))
+/* Winsock shapes, hand declared (see the note at the top of this branch).
+   windows.h with WIN32_LEAN_AND_MEAN leaves winsock.h out, but MinGW's
+   time.h still defines struct timeval and winerror.h still defines
+   WSAEWOULDBLOCK, so those two are guarded below. */
+/* Stage 10 B1 fix: prologue clash note corrected. */
+struct in_addr { unsigned long s_addr; };
+struct sockaddr { unsigned short sa_family; char sa_data[14]; };
+struct sockaddr_in { short sin_family; unsigned short sin_port; struct in_addr sin_addr; char sin_zero[8]; };
+struct in6_addr { unsigned char s6_addr[16]; };
+struct sockaddr_in6 { short sin6_family; unsigned short sin6_port; unsigned long sin6_flowinfo; struct in6_addr sin6_addr; unsigned long sin6_scope_id; };
+struct addrinfo { int ai_flags; int ai_family; int ai_socktype; int ai_protocol; size_t ai_addrlen; char *ai_canonname; struct sockaddr *ai_addr; struct addrinfo *ai_next; };
+/* Stage 10 B1 fix: fd_set is a typedef, because roy_http_connect
+   uses it bare (fd_set w;), not as struct fd_set. The tag stays so the
+   select prototype can still say struct fd_set *. */
+typedef struct fd_set { unsigned int fd_count; SOCKET fd_array[64]; } fd_set;
+#ifndef _TIMEVAL_DEFINED
+/* Stage 10 B1 fix: timeval guarded for MinGW time.h. MinGW's time.h
+   already defines struct timeval; TinyCC's does not, so the guard
+   keeps the declaration there. */
+struct timeval { long tv_sec; long tv_usec; };
+#endif
+#define FD_SETSIZE 64
+#define FD_ZERO(set) ((set)->fd_count = 0)
+#define FD_SET(fd, set) do { if ((set)->fd_count < 64) (set)->fd_array[(set)->fd_count++] = (fd); } while (0)
+typedef struct { unsigned short wVersion; unsigned short wHighVersion; char _pad[396]; } WSADATA;
+typedef WSADATA *LPWSADATA;
+#define AF_UNSPEC 0
+#define AF_INET 2
+#define AF_INET6 23
+#define SOCK_STREAM 1
+#define SOCK_DGRAM 2
+#define IPPROTO_TCP 6
+#define AI_PASSIVE 0x1
+#define SOL_SOCKET 0xffff
+#define SO_REUSEADDR 0x0004
+#define SO_RCVTIMEO 0x1006
+#define SO_SNDTIMEO 0x1005
+#define SO_ERROR 0x1007
+#define FIONBIO 0x8004667eUL
+#ifndef WSAEWOULDBLOCK
+/* Stage 10 B1 fix: WSAEWOULDBLOCK guarded for winerror.h, which
+   MinGW reaches through winbase.h and windows.h. */
+#define WSAEWOULDBLOCK 10035
+#endif
+#define INADDR_ANY ((unsigned long)0)
+#ifndef WSAAPI
+#define WSAAPI __stdcall
+#endif
+int WSAAPI WSAStartup(unsigned short wVersionRequested, LPWSADATA lpWSAData);
+int WSAAPI WSACleanup(void);
+int WSAAPI WSAGetLastError(void);
+SOCKET WSAAPI socket(int af, int type, int protocol);
+int WSAAPI connect(SOCKET s, const struct sockaddr *name, int namelen);
+int WSAAPI bind(SOCKET s, const struct sockaddr *name, int namelen);
+int WSAAPI listen(SOCKET s, int backlog);
+SOCKET WSAAPI accept(SOCKET s, struct sockaddr *addr, int *addrlen);
+int WSAAPI send(SOCKET s, const char *buf, int len, int flags);
+int WSAAPI recv(SOCKET s, char *buf, int len, int flags);
+int WSAAPI select(int nfds, struct fd_set *readfds, struct fd_set *writefds, struct fd_set *exceptfds, const struct timeval *timeout);
+int WSAAPI setsockopt(SOCKET s, int level, int optname, const char *optval, int optlen);
+int WSAAPI getsockopt(SOCKET s, int level, int optname, char *optval, int *optlen);
+int WSAAPI ioctlsocket(SOCKET s, long cmd, unsigned long *argp);
+int WSAAPI closesocket(SOCKET s);
+int WSAAPI getpeername(SOCKET s, struct sockaddr *name, int *namelen);
+int WSAAPI getaddrinfo(const char *pNodeName, const char *pServiceName, const struct addrinfo *pHints, struct addrinfo **ppResult);
+void WSAAPI freeaddrinfo(struct addrinfo *pAddrInfo);
+const char * WSAAPI inet_ntop(int Family, const void *pAddr, char *pStringBuf, size_t StringBufSize);
+unsigned short WSAAPI htons(unsigned short hostshort);
+unsigned long WSAAPI htonl(unsigned long hostlong);
+/* BCryptGenRandom, for the operating system random bytes (E21). */
+long WINAPI BCryptGenRandom(void *hAlgorithm, unsigned char *pbBuffer, unsigned long cbBuffer, unsigned long dwFlags);
+#define BCRYPT_USE_SYSTEM_PREFERRED_RNG 0x00000002UL
+/* Precise wall time (E12). windows.h declares this only for Windows 8
+   and later; the hand declaration keeps it available even when the
+   headers in use do not declare it. */
+/* Stage 10 B1 fix: GetSystemTimePreciseAsFileTime dllimport. MinGW's
+   windows.h already declares it with dllimport; declaring it the same
+   way silences the redeclared-without-dllimport warning. TinyCC
+   accepts __declspec(dllimport) on a declaration. */
+__declspec(dllimport) void WINAPI GetSystemTimePreciseAsFileTime(FILETIME *lpSystemTimeAsFileTime);
+/* Threads: one small adapter mapping the eleven pthread names Roy uses
+   onto SRWLOCK, CONDITION_VARIABLE and CreateThread, so the same code
+   builds under MinGW and under TinyCC, which ships no pthread at all.
+   SRWLOCK and CONDITION_VARIABLE are valid when zero filled, so the
+   static PTHREAD_MUTEX_INITIALIZER initialisers keep working, and the
+   channel loops already tolerate spurious wakeups, which is exactly
+   what the Windows condition variable also does. */
+#ifdef __TINYC__
+#ifndef ROY_TCC_SRWLOCK_DECLARED
+/* Stage 10 B2: SRWLOCK / CONDITION_VARIABLE hand declarations for
+   TinyCC only. The bundled Windows TinyCC winapi headers do not
+   declare them (or the slim-lock functions below); MinGW's
+   windows.h does, so MinGW keeps its own declarations. */
+typedef struct { void *Ptr; } SRWLOCK;
+typedef struct { void *Ptr; } CONDITION_VARIABLE;
+typedef SRWLOCK *PSRWLOCK;
+typedef CONDITION_VARIABLE *PCONDITION_VARIABLE;
+__declspec(dllimport) void WINAPI InitializeSRWLock(PSRWLOCK lpSRWLock);
+__declspec(dllimport) void WINAPI AcquireSRWLockExclusive(PSRWLOCK lpSRWLock);
+__declspec(dllimport) void WINAPI ReleaseSRWLockExclusive(PSRWLOCK lpSRWLock);
+__declspec(dllimport) void WINAPI InitializeConditionVariable(PCONDITION_VARIABLE lpConditionVariable);
+__declspec(dllimport) int WINAPI SleepConditionVariableSRW(PCONDITION_VARIABLE lpConditionVariable, PSRWLOCK lpSRWLock, unsigned long dwMilliseconds, unsigned long Flags);
+__declspec(dllimport) void WINAPI WakeConditionVariable(PCONDITION_VARIABLE lpConditionVariable);
+#endif /* ROY_TCC_SRWLOCK_DECLARED */
+#endif
+typedef HANDLE pthread_t;
+typedef SRWLOCK pthread_mutex_t;
+typedef CONDITION_VARIABLE pthread_cond_t;
+#define PTHREAD_MUTEX_INITIALIZER {0}
+typedef struct { void *(*fn)(void *); void *arg; } RoyWinThreadArg;
+static DWORD WINAPI roy_win_thread(LPVOID p) {
+    RoyWinThreadArg *t = (RoyWinThreadArg *)p;
+    void *(*fn)(void *) = t->fn;
+    void *arg = t->arg;
+    free(t);
+    fn(arg);
+    return 0;
+}
+static int pthread_create(pthread_t *th, const void *attr, void *(*fn)(void *), void *arg) {
+    RoyWinThreadArg *t;
+    (void)attr;
+    t = (RoyWinThreadArg *)malloc(sizeof *t);
+    if (!t) return 1;
+    t->fn = fn;
+    t->arg = arg;
+    *th = CreateThread(NULL, 0, roy_win_thread, t, 0, NULL);
+    if (!*th) { free(t); return 1; }
+    return 0;
+}
+static int pthread_join(pthread_t th, void **retval) {
+    (void)retval;
+    WaitForSingleObject(th, INFINITE);
+    CloseHandle(th);
+    return 0;
+}
+static int pthread_mutex_init(pthread_mutex_t *m, const void *attr) {
+    (void)attr;
+    InitializeSRWLock(m);
+    return 0;
+}
+static int pthread_mutex_lock(pthread_mutex_t *m) {
+    AcquireSRWLockExclusive(m);
+    return 0;
+}
+static int pthread_mutex_unlock(pthread_mutex_t *m) {
+    ReleaseSRWLockExclusive(m);
+    return 0;
+}
+static int pthread_cond_init(pthread_cond_t *c, const void *attr) {
+    (void)attr;
+    InitializeConditionVariable(c);
+    return 0;
+}
+static int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) {
+    SleepConditionVariableSRW(c, m, INFINITE, 0);
+    return 0;
+}
+static int pthread_cond_signal(pthread_cond_t *c) {
+    WakeConditionVariable(c);
+    return 0;
+}
+static void roy_panic(const char *msg);
+/* Winsock does nothing until WSAStartup runs once per process. Never
+   call WSACleanup: the process exit cleans it up, and a cleanup while
+   a socket is still open would break a later call. */
+static int roy_wsa_started = 0;
+static void roy_wsa_init(void) {
+    WSADATA wd;
+    if (roy_wsa_started) return;
+    if (WSAStartup(MAKEWORD(2, 2), &wd) != 0)
+        roy_panic("could not start networking on this machine");
+    roy_wsa_started = 1;
+}
+#else
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/socket.h>
@@ -2628,6 +2873,58 @@ PRELUDE = r"""/* generated by roy */
 #include <fcntl.h>
 #include <sys/select.h>
 #include <strings.h>
+typedef int SOCKET;
+#define INVALID_SOCKET (-1)
+#define closesocket close
+static void roy_wsa_init(void) { }
+#endif
+/* One random source for the three urandom sites (password salt,
+   encryption bytes, Ed25519 seed). Returns how many bytes were filled,
+   so a short read keeps the bytes it got and the caller fills the rest
+   from the Roy random generator, exactly as the old code did. */
+static size_t roy_os_random(unsigned char *buf, size_t n) {
+#ifdef _WIN32
+    if (n == 0) return 0;
+    if (BCryptGenRandom(NULL, buf, (unsigned long)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return 0;
+    return n;
+#else
+    FILE *f = fopen("/dev/urandom", "rb");
+    size_t got = 0;
+    if (!f) return 0;
+    got = fread(buf, 1, n, f);
+    fclose(f);
+    return got;
+#endif
+}
+
+#ifdef _WIN32
+/* Stage 10 B1: getline shim (see the E14 note in patch_stage10_gen.py). */
+static ssize_t roy_getline(char **lineptr, size_t *n, FILE *stream) {
+    size_t pos = 0;
+    int c;
+    if (!lineptr || !n || !stream) return -1;
+    if (!*lineptr || *n == 0) {
+        *n = 128;
+        *lineptr = (char *)malloc(*n);
+        if (!*lineptr) return -1;
+    }
+    while ((c = fgetc(stream)) != EOF) {
+        if (pos + 2 > *n) {
+            size_t nn = *n * 2;
+            char *nb = (char *)realloc(*lineptr, nn);
+            if (!nb) return -1;
+            *lineptr = nb;
+            *n = nn;
+        }
+        (*lineptr)[pos++] = (char)c;
+        if (c == '\n') break;
+    }
+    if (pos == 0) return -1;
+    (*lineptr)[pos] = 0;
+    return (ssize_t)pos;
+}
+#define getline roy_getline
+#endif
 
 /* --- runtime safety -----------------------------------------------------
    Every way a program can go wrong ends in one clear sentence on stderr and
@@ -4134,17 +4431,32 @@ static NV *roy_list_dir(const char *path) {
 }
 
 static int64_t roy_is_dir(const char *path) {
+#ifdef _WIN32
+    /* Stage 10 B1: _stat and _S_IFDIR on Windows. */
+    struct _stat st;
+    if (!path || _stat(path, &st) != 0) return 0;
+    return (st.st_mode & _S_IFDIR) ? 1 : 0;
+#else
     struct stat st;
     if (!path || stat(path, &st) != 0) return 0;
     return S_ISDIR(st.st_mode) ? 1 : 0;
+#endif
 }
 
 static int64_t roy_make_dir(const char *path) {
+#ifdef _WIN32
+    struct _stat st;
+    if (!path || !*path) return 0;
+    if (_mkdir(path) == 0) return 1;
+    if (_stat(path, &st) == 0 && (st.st_mode & _S_IFDIR)) return 1;
+    return 0;
+#else
     struct stat st;
     if (!path || !*path) return 0;
     if (mkdir(path, 0777) == 0) return 1;
     if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) return 1;
     return 0;
+#endif
 }
 
 static int64_t roy_rename_file(const char *a, const char *b) {
@@ -4428,7 +4740,7 @@ static NV *roy_await(int64_t id) {
    real OpenSSL ones when the program uses http, stubs that panic when
    it does not. The stubs are never called, because a secure connection
    is only opened for an https URL. */
-typedef struct { int fd; SSL *ssl; char buf[8192]; size_t pos, len; int eof; } RoySock;
+typedef struct { SOCKET fd; SSL *ssl; char buf[8192]; size_t pos, len; int eof; } RoySock;
 static int roy_sock_fill(RoySock *s) {
     ssize_t r;
     if (s->pos < s->len) return 1;
@@ -4476,20 +4788,47 @@ static int64_t roy_sock_line(RoySock *s, char *dst, int64_t cap) {
     dst[n] = 0;
     return n;
 }
-static int roy_http_connect(const char *host, int port) {
+static SOCKET roy_http_connect(const char *host, int port) {
     struct addrinfo hints, *res, *p;
     char port_s[16];
-    int fd = -1;
+    SOCKET fd = INVALID_SOCKET;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     snprintf(port_s, sizeof port_s, "%d", port);
+    /* Stage 10 B1: Winsock needs WSAStartup once per process. */
+    roy_wsa_init();
     if (getaddrinfo(host, port_s, &hints, &res) != 0)
         roy_panic("could not reach that host; check the address");
     for (p = res; p; p = p->ai_next) {
-        int flags, rc;
+        int rc;
+#ifndef _WIN32
+        int flags;
+#endif
         fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
-        if (fd < 0) continue;
+        if (fd == INVALID_SOCKET) continue;
+#ifdef _WIN32
+        /* Stage 10 B1: ioctlsocket nonblocking connect. There is no
+           fcntl and no O_NONBLOCK on Windows, and plain errno does not
+           carry Winsock errors; select's first argument is ignored. */
+        { unsigned long mode = 1; ioctlsocket(fd, FIONBIO, &mode); }
+        rc = connect(fd, p->ai_addr, p->ai_addrlen);
+        if (rc == 0) { unsigned long mode = 0; ioctlsocket(fd, FIONBIO, &mode); break; }
+        if (WSAGetLastError() == WSAEWOULDBLOCK) {
+            fd_set w;
+            struct timeval tv;
+            int err = 0;
+            socklen_t n = sizeof err;
+            FD_ZERO(&w); FD_SET(fd, &w);
+            tv.tv_sec = 10; tv.tv_usec = 0;
+            rc = select(0, NULL, &w, NULL, &tv);
+            if (rc > 0) {
+                getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&err, &n);
+                if (err == 0) { unsigned long mode = 0; ioctlsocket(fd, FIONBIO, &mode); break; }
+            }
+        }
+        closesocket(fd); fd = INVALID_SOCKET;
+#else
         flags = fcntl(fd, F_GETFL, 0);
         fcntl(fd, F_SETFL, flags | O_NONBLOCK);
         rc = connect(fd, p->ai_addr, p->ai_addrlen);
@@ -4508,8 +4847,20 @@ static int roy_http_connect(const char *host, int port) {
             }
         }
         close(fd); fd = -1;
+#endif
     }
     freeaddrinfo(res);
+#ifdef _WIN32
+    /* Stage 10 B1: millisecond socket timeouts. Passing the Linux
+       struct timeval would set a garbage timeout on Windows, because
+       Windows expects a plain millisecond count. */
+    if (fd == INVALID_SOCKET) roy_panic("could not connect to that host");
+    {
+        DWORD tmo = 10000;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tmo, sizeof tmo);
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tmo, sizeof tmo);
+    }
+#else
     if (fd < 0) roy_panic("could not connect to that host");
     {
         struct timeval tv;
@@ -4517,6 +4868,7 @@ static int roy_http_connect(const char *host, int port) {
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     }
+#endif
     return fd;
 }
 /* --- HTTP proxy support (v0.23) --------------------------------------- */
@@ -4591,6 +4943,7 @@ static int roy_proxy_parse(const char *url, char *host, size_t hcap, int *port,
 }
 
 static NV *roy_http_do(const char *method, const char *url, const char *body) {
+    /* Stage 10 B1: roy_http_do SOCKET fd. */
     const char *p = url;
     const char *slash;
     char hostport[280], host[256];
@@ -4598,7 +4951,7 @@ static NV *roy_http_do(const char *method, const char *url, const char *body) {
     char *colon;
     int port = 80;
     const char *path = "/";
-    int fd;
+    SOCKET fd;
     char req[4096];
     int rn;
     RoySock s;
@@ -4648,10 +5001,10 @@ static NV *roy_http_do(const char *method, const char *url, const char *body) {
             cn = snprintf(conn, sizeof conn, "CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\nProxy-Authorization: Basic %s\r\n\r\n", host, port, host, port, proxy_auth);
         else
             cn = snprintf(conn, sizeof conn, "CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\n\r\n", host, port, host, port);
-        if (cn < 0 || cn >= (int)sizeof conn) { close(fd); roy_panic("that request is too long"); }
-        if (roy_sock_write(&ps, conn, (size_t)cn) < 0) { close(fd); roy_panic("could not reach the proxy"); }
+        if (cn < 0 || cn >= (int)sizeof conn) { closesocket(fd); roy_panic("that request is too long"); }
+        if (roy_sock_write(&ps, conn, (size_t)cn) < 0) { closesocket(fd); roy_panic("could not reach the proxy"); }
         roy_sock_line(&ps, line, sizeof line);
-        if (sscanf(line, "HTTP/%*s %d", &pstatus) != 1 || pstatus != 200) { close(fd); roy_panic("the proxy refused the connection"); }
+        if (sscanf(line, "HTTP/%*s %d", &pstatus) != 1 || pstatus != 200) { closesocket(fd); roy_panic("the proxy refused the connection"); }
         for (;;) { roy_sock_line(&ps, line, sizeof line); if (line[0] == 0) break; }
     }
     if (tls) ssl = roy_tls_wrap(fd, host);
@@ -4661,9 +5014,9 @@ static NV *roy_http_do(const char *method, const char *url, const char *body) {
         rn = snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: %zu\r\n\r\n", method, path, host, roy_str_len(body));
     else
         rn = snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", method, path, host);
-    if (rn < 0 || rn >= (int)sizeof req) { close(fd); roy_panic("that request is too long"); }
-    if (roy_sock_write(&s, req, (size_t)rn) < 0) { close(fd); roy_panic("could not send the request"); }
-    if (body && roy_sock_write(&s, body, roy_str_len(body)) < 0) { close(fd); roy_panic("could not send the request"); }
+    if (rn < 0 || rn >= (int)sizeof req) { closesocket(fd); roy_panic("that request is too long"); }
+    if (roy_sock_write(&s, req, (size_t)rn) < 0) { closesocket(fd); roy_panic("could not send the request"); }
+    if (body && roy_sock_write(&s, body, roy_str_len(body)) < 0) { closesocket(fd); roy_panic("could not send the request"); }
     roy_sock_line(&s, line, sizeof line);
     sscanf(line, "HTTP/%*s %d", &status);
     headers = roy_nv_dict();
@@ -4689,33 +5042,33 @@ static NV *roy_http_do(const char *method, const char *url, const char *body) {
         }
     }
     b = (char *)malloc(cap);
-    if (!b) { close(fd); roy_panic("out of memory"); }
+    if (!b) { closesocket(fd); roy_panic("out of memory"); }
     if (chunked) {
         for (;;) {
             long sz;
             roy_sock_line(&s, line, sizeof line);
             sz = strtol(line, NULL, 16);
             if (sz <= 0) break;
-            if (n + (size_t)sz + 1 > cap) { while (n + (size_t)sz + 1 > cap) cap *= 2; b = (char *)realloc(b, cap); if (!b) { close(fd); roy_panic("out of memory"); } }
+            if (n + (size_t)sz + 1 > cap) { while (n + (size_t)sz + 1 > cap) cap *= 2; b = (char *)realloc(b, cap); if (!b) { closesocket(fd); roy_panic("out of memory"); } }
             if (roy_sock_read(&s, b + n, sz) != sz) break;
             n += (size_t)sz;
             roy_sock_line(&s, line, sizeof line);
         }
         for (;;) { roy_sock_line(&s, line, sizeof line); if (line[0] == 0) break; }
     } else if (clen >= 0) {
-        if ((size_t)clen + 1 > cap) { cap = (size_t)clen + 1; b = (char *)realloc(b, cap); if (!b) { close(fd); roy_panic("out of memory"); } }
+        if ((size_t)clen + 1 > cap) { cap = (size_t)clen + 1; b = (char *)realloc(b, cap); if (!b) { closesocket(fd); roy_panic("out of memory"); } }
         n = (size_t)roy_sock_read(&s, b, clen);
     } else {
         for (;;) {
             int64_t r;
-            if (n == cap) { cap *= 2; b = (char *)realloc(b, cap); if (!b) { close(fd); roy_panic("out of memory"); } }
+            if (n == cap) { cap *= 2; b = (char *)realloc(b, cap); if (!b) { closesocket(fd); roy_panic("out of memory"); } }
             r = roy_sock_read(&s, b + n, (int64_t)(cap - n));
             if (r <= 0) break;
             n += (size_t)r;
         }
     }
     if (ssl) { SSL_shutdown(ssl); SSL_free(ssl); }
-    close(fd);
+    closesocket(fd);
     b[n] = 0;
     rec = roy_nv_dict();
     roy_nv_put(rec, "status", roy_nv_int(status));
@@ -4750,20 +5103,23 @@ static int roy_serve_emit_headers(char *header, size_t cap, int hn, NV *hdrs) {
 }
 
 static int64_t roy_serve(int64_t port, NV *(*handler)(NV *), int64_t count) {
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    SOCKET fd;
     struct sockaddr_in addr;
     int one = 1;
     int64_t served = 0;
-    if (fd < 0) roy_panic("could not open a socket");
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    /* Stage 10 B1: roy_serve SOCKET fd; Winsock needs WSAStartup once per process. */
+    roy_wsa_init();
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == INVALID_SOCKET) roy_panic("could not open a socket");
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof one); /* Stage 10 B1 fix: const char * for Winsock setsockopt */
     memset(&addr, 0, sizeof addr);
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = htons((uint16_t)port);
-    if (bind(fd, (struct sockaddr *)&addr, sizeof addr) != 0) { close(fd); roy_panic("could not listen on that port; it may already be in use"); }
-    if (listen(fd, 16) != 0) { close(fd); roy_panic("could not listen on that port"); }
+    if (bind(fd, (struct sockaddr *)&addr, sizeof addr) != 0) { closesocket(fd); roy_panic("could not listen on that port; it may already be in use"); }
+    if (listen(fd, 16) != 0) { closesocket(fd); roy_panic("could not listen on that port"); }
     while (count <= 0 || served < count) {
-        int cfd = accept(fd, NULL, NULL);
+        SOCKET cfd = accept(fd, NULL, NULL);
         RoySock s;
         s.ssl = NULL;
         char line[4096];
@@ -4775,12 +5131,19 @@ static int64_t roy_serve(int64_t port, NV *(*handler)(NV *), int64_t count) {
         NV *req_cookies = NULL;
         char header[1024];
         int hn;
-        if (cfd < 0) continue;
+        if (cfd == INVALID_SOCKET) continue;
+#ifdef _WIN32
+        {
+            DWORD tmo = 10000;
+            setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tmo, sizeof tmo);
+        }
+#else
         {
             struct timeval tv;
             tv.tv_sec = 10; tv.tv_usec = 0;
             setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
         }
+#endif
         s.fd = cfd; s.pos = 0; s.len = 0; s.eof = 0;
         {
             struct sockaddr_in peer;
@@ -4939,10 +5302,10 @@ static int64_t roy_serve(int64_t port, NV *(*handler)(NV *), int64_t count) {
                 send(cfd, rbody, roy_str_len(rbody), 0);
             }
         }
-        close(cfd);
+        closesocket(cfd);
         served++;
     }
-    close(fd);
+    closesocket(fd);
     return 1;
 }
 
@@ -5606,20 +5969,77 @@ static NV *roy_nv_enumerate(NV *a) {
 }
 static char *roy_cwd(void) {
     char b[4096];
+#ifdef _WIN32
+    /* Stage 10 B1: _getcwd on Windows. */
+    if (!_getcwd(b, sizeof b)) roy_panic("could not read the current folder");
+#else
     if (!getcwd(b, sizeof b)) roy_panic("could not read the current folder");
+#endif
     return roy_dup(b);
 }
-static int64_t roy_chdir(const char *path) { return chdir(path) == 0 ? 1 : 0; }
-static int64_t roy_set_env(const char *k, const char *v) { return setenv(k, v, 1) == 0 ? 1 : 0; }
-static int64_t roy_rmdir(const char *path) { return rmdir(path) == 0 ? 1 : 0; }
+static int64_t roy_chdir(const char *path) {
+#ifdef _WIN32
+    return _chdir(path) == 0 ? 1 : 0;
+#else
+    return chdir(path) == 0 ? 1 : 0;
+#endif
+}
+static int64_t roy_set_env(const char *k, const char *v) {
+#ifdef _WIN32
+    return _putenv_s(k, v) == 0 ? 1 : 0;
+#else
+    return setenv(k, v, 1) == 0 ? 1 : 0;
+#endif
+}
+static int64_t roy_rmdir(const char *path) {
+#ifdef _WIN32
+    return _rmdir(path) == 0 ? 1 : 0;
+#else
+    return rmdir(path) == 0 ? 1 : 0;
+#endif
+}
 static char *roy_path_abs(const char *path) {
     char b[4096];
+#ifdef _WIN32
+    /* _fullpath takes the output buffer first, the reverse of realpath. */
+    if (!_fullpath(b, path, sizeof b)) roy_panic("that path does not exist");
+#else
     if (!realpath(path, b)) roy_panic("that path does not exist");
+#endif
     return roy_dup(b);
 }
 static char *roy_tmp_dir(void) {
+#ifdef _WIN32
+    /* Stage 10 Phase D: a relative TEMP/TMP is absolutised against the
+       program's own working directory, and a value that names no
+       directory falls through to GetTempPathA, so run_command temp
+       files never land in a directory that does not exist. */
+    const char *t = getenv("TEMP");
+    char buf[4096];
+    struct _stat st;
+    if (!t || !*t) t = getenv("TMP");
+    if (t && *t) {
+        if (_fullpath(buf, t, sizeof buf) &&
+            _stat(buf, &st) == 0 && (st.st_mode & _S_IFDIR))
+            return roy_dup(buf);
+        if (t[1] == ':' || t[0] == '\\') return roy_dup(t);
+    }
+    if (GetTempPathA(sizeof buf, buf) > 0 && buf[0]) return roy_dup(buf);
+    return roy_dup("C:\\Windows\\Temp");
+#else
+    /* Stage 10 Phase D: a relative TMPDIR is resolved against the
+       program's own working directory with realpath, and a value
+       that names no directory falls back to /tmp, so run_command
+       temp files never land in a directory that does not exist. */
     const char *t = getenv("TMPDIR");
-    return roy_dup(t && *t ? t : "/tmp");
+    char buf[4096];
+    if (t && *t) {
+        if (t[0] == '/') return roy_dup(t);
+        if (realpath(t, buf)) return roy_dup(buf);
+        return roy_dup("/tmp");
+    }
+    return roy_dup("/tmp");
+#endif
 }
 static char *roy_platform(void) {
 #if defined(_WIN32) || defined(_WIN64)
@@ -5947,16 +6367,33 @@ static char *roy_env_var(const char *name) {
     return roy_dup(v ? v : "");
 }
 static double roy_now(void) {
+#ifdef _WIN32
+    /* Stage 10 B1: wall time from GetSystemTimePreciseAsFileTime, 100ns
+       ticks since 1 Jan 1601; the Unix epoch is 11644473600 seconds
+       later. Hand declared in the prologue: TinyCC ships no header
+       for it. */
+    FILETIME ft;
+    unsigned long long t;
+    GetSystemTimePreciseAsFileTime(&ft);
+    t = ((unsigned long long)ft.dwHighDateTime << 32) | (unsigned long long)ft.dwLowDateTime;
+    return (double)(t / 10000000ull - 11644473600ull) + (double)(t % 10000000ull) / 1e7;
+#else
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     return (double) ts.tv_sec + (double) ts.tv_nsec / 1e9;
+#endif
 }
 static void roy_sleep(double s) {
+#ifdef _WIN32
+    if (s < 0) s = 0;
+    Sleep((DWORD)(s * 1000));
+#else
     struct timespec ts;
     if (s < 0) s = 0;
     ts.tv_sec = (time_t) s;
     ts.tv_nsec = (long) ((s - (double) ts.tv_sec) * 1e9);
     nanosleep(&ts, NULL);
+#endif
 }
 static uint64_t roy_rng_state = 0x9E3779B97F4A7C15ull;
 static void roy_seed(int64_t s) {
@@ -6143,9 +6580,22 @@ static char *roy_uuid(void) {
 }
 /* --- time, args, json pretty, url (v0.25) -------------------------- */
 static double roy_monotonic(void) {
+#ifdef _WIN32
+    /* Stage 10 B1: QueryPerformanceCounter divided by its frequency,
+       cached on first call. Wall time would jump if the user changes
+       the system clock; this one does not. */
+    static LARGE_INTEGER freq = { 0 };
+    LARGE_INTEGER c;
+    if (freq.QuadPart == 0) {
+        if (!QueryPerformanceFrequency(&freq) || freq.QuadPart == 0) return 0;
+    }
+    if (!QueryPerformanceCounter(&c)) return 0;
+    return (double)c.QuadPart / (double)freq.QuadPart;
+#else
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
     return (double) ts.tv_sec + (double) ts.tv_nsec / 1000000000.0;
+#endif
 }
 static struct tm *roy_tm(int64_t t) {
     time_t ts = (time_t) t;
@@ -6383,6 +6833,8 @@ static char *roy_url_decode(const char *s) {
 }
 static char *roy_resolve(const char *host) {
     struct addrinfo hints, *res = NULL;
+    /* Stage 10 B1: roy_resolve WSAStartup. */
+    roy_wsa_init();
     char buf[64];
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
@@ -10487,6 +10939,74 @@ def combine_errors(errors, note=None):
 # Synced from roy_llvm_gen.py by sync_llvm_gen.py; edit that file, not this block.
 # SYNC FROM HERE
 
+
+# Stage 10 Phase B2: Windows helpers, shared by the LLVM backend and,
+# after sync_llvm_gen.py, by the C driver in roy.py (the GENLLVM block
+# is module level there, so build() can call them at run time).
+def _exe_path(p):
+    """The binary name for this platform: .exe on Windows, unchanged
+    elsewhere. One place, so every caller that runs the built program
+    names the same file the compiler wrote."""
+    if os.name == "nt" and not p.lower().endswith(".exe"):
+        return p + ".exe"
+    return p
+
+
+def _bundled_sqlite():
+    """(sqlite3.c path, include dir) for the bundled amalgamation
+    (SQLite 3.54.1, public domain, fetched by Phase B1), or
+    (None, None). roy.py lives in roy/, so the amalgamation is
+    beside it; roy_llvm_gen.py lives at the project root, so it is
+    one folder down in roy/."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for d in (here, os.path.join(here, "roy")):
+        c = os.path.join(d, "sqlite3.c")
+        h = os.path.join(d, "sqlite3.h")
+        if os.path.isfile(c) and os.path.isfile(h):
+            return c, d
+    return None, None
+
+
+def _sqlite_win_args(is_tcc=False):
+    """Extra compiler inputs for a database program on Windows: the
+    amalgamation compiled in as an extra input file, plus -I so the
+    generated out.c finds sqlite3.h. No sqlite DLL is needed
+    anywhere. Empty on other platforms (the .so lookup stays).
+    Under TinyCC, also -include the win32_tcc_shim.h header: sqlite3.c
+    itself uses SRWLOCK, which the TinyCC headers do not declare."""
+    if os.name != "nt":
+        return []
+    c, d = _bundled_sqlite()
+    if c is None:
+        raise RoyError("the bundled sqlite3.c is missing from the Roy install",
+                       "reinstall Roy, or run the program on Linux or macOS")
+    args = [c, "-I", d]
+    if is_tcc:
+        shim = os.path.join(d, "win32_tcc_shim.h")
+        if not os.path.isfile(shim):
+            raise RoyError("the bundled win32_tcc_shim.h is missing from the Roy install",
+                           "reinstall Roy, or run the program on Linux or macOS")
+        args += ["-include", shim]
+    return args
+
+
+def _win_link_libs():
+    """Link libraries for a build on this platform. On Windows:
+    Winsock and BCrypt, always. The prelude always references both
+    (roy_wsa_init and roy_os_random are unconditional), so there is
+    no per-program condition to get wrong. Elsewhere: -lm -lpthread,
+    exactly as before."""
+    if os.name == "nt":
+        return ["-lws2_32", "-lbcrypt"]
+    return ["-lm", "-lpthread"]
+
+
+def _as_needed():
+    """-Wl,--as-needed on GNU linkers only. The MSVC linker behind
+    Windows clang does not take it, so a PGO link would fail on
+    Windows for a flag reason rather than a code reason."""
+    return [] if os.name == "nt" else ["-Wl,--as-needed"]
+
 # Runtime helpers and libc functions GenLLVM calls, with their LLVM
 # signatures. Signatures were read off clang's own output for the
 # runtime bitcode (llvm-probe/runtime.ll, 429 defined symbols, LLVM
@@ -10856,9 +11376,19 @@ LLVM_GLOBALS = {
 # Fallback target, recorded from Phase A (clang 18.1.3 on this host).
 # Used only when no LLVM tool is on the machine at all, so `roy llvm`
 # still prints IR; build_llvm always derives the real one.
-LLVM_FALLBACK_TRIPLE = "x86_64-pc-linux-gnu"
-LLVM_FALLBACK_DATALAYOUT = ("e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-"
-                           "i128:128-f80:128-n8:16:32:64-S128")
+# Stage 10 B2: the fallback is per platform. The Windows triple is
+# x86_64-pc-windows-msvc and the datalayout is LLVM's standard Win64
+# layout; that string was NOT confirmed against a real Windows clang
+# in this VM (no clang here), so Phase C must confirm it on
+# windows-latest before trusting `roy llvm` output there.
+if os.name == "nt":
+    LLVM_FALLBACK_TRIPLE = "x86_64-pc-windows-msvc"
+    LLVM_FALLBACK_DATALAYOUT = ("e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-"
+                               "i128:128-f80:128-n8:16:32:64-S128")
+else:
+    LLVM_FALLBACK_TRIPLE = "x86_64-pc-linux-gnu"
+    LLVM_FALLBACK_DATALAYOUT = ("e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-"
+                               "i128:128-f80:128-n8:16:32:64-S128")
 _LLVM_TARGET_CACHE = None
 
 
@@ -10868,9 +11398,19 @@ def llvm_target():
     if _LLVM_TARGET_CACHE is not None:
         return _LLVM_TARGET_CACHE
     triple = datalayout = None
+    probe = None
     try:
+        # Stage 10 B2: the probe used to compile "/dev/null", which does
+        # not exist on Windows, so the probe always failed there and the
+        # backend silently fell back to the Linux triple. A real empty
+        # temp file works on every platform, so the fix is one code
+        # path, not a Windows special case. NamedTemporaryFile with
+        # delete=False, because on Windows an open temp file cannot be
+        # reopened by clang; it is removed in the finally below.
+        with tempfile.NamedTemporaryFile(suffix=".c", delete=False) as tf:
+            probe = tf.name
         proc = subprocess.run(["clang", "-S", "-emit-llvm", "-x", "c",
-                               "/dev/null", "-o", "-"],
+                               probe, "-o", "-"],
                               capture_output=True, text=True, timeout=30)
         for line in proc.stdout.splitlines():
             if line.startswith("target triple"):
@@ -10879,6 +11419,12 @@ def llvm_target():
                 datalayout = line.split("=", 1)[1].strip().strip('"')
     except Exception:
         pass
+    finally:
+        if probe:
+            try:
+                os.remove(probe)
+            except OSError:
+                pass
     if not triple:
         try:
             proc = subprocess.run(["llvm-config", "--host-target"],
@@ -11096,9 +11642,20 @@ def _llvm_build_pgo(src, combined, tmpdir, out_path, level, extra,
     profdata = os.path.join(pgo_dir, "roy.profdata")
     # 1. Profile-generate build: the driver instruments the linked
     # module, lowers the instrumentation and links the profile runtime.
-    gen_bin = os.path.join(tmpdir, "gen")
+    # Stage 10 B2: the training binary needs .exe on Windows, or
+    # the run below cannot find the file the link just wrote.
+    gen_bin = _exe_path(os.path.join(tmpdir, "gen"))
+    # Stage 9: -Wl,--as-needed before the libraries. The clang
+    # driver, unlike the gcc driver used by the plain path,
+    # keeps every -l library as DT_NEEDED even when the program
+    # never uses it, and the unused libssl/libcrypto cost ~1.4 ms
+    # per process start (fib PGO measured +8-25% slower than o2
+    # for a link artifact, not a codegen effect). --as-needed
+    # drops them; a program that really uses https still keeps
+    # them, because its code references the real SSL symbols.
     _llvm_run(["clang", f"-O{level}", "-fprofile-generate=" + gen_profdir,
-               combined, "-o", gen_bin, "-lm", "-lpthread"] + extra,
+               combined, "-o", gen_bin] + _as_needed() + _win_link_libs()
+               + extra,
               "building the profile-gathering binary")
     env = dict(os.environ)
     env["LLVM_PROFILE_FILE"] = os.path.join(gen_profdir, "roy-%p.profraw")
@@ -11130,7 +11687,8 @@ def _llvm_build_pgo(src, combined, tmpdir, out_path, level, extra,
     # 3. Profile-use rebuild: the driver applies the profile to the same
     # linked module and optimises it at the user's level.
     use = _llvm_run(["clang", f"-O{level}", "-fprofile-use=" + profdata,
-                     combined, "-o", out_path, "-lm", "-lpthread"] + extra,
+                     combined, "-o", out_path] + _as_needed()
+                     + _win_link_libs() + extra,
                     "building with the gathered profile")
     if "hash mismatch" in (use.stderr or ""):
         raise RoyError("the gathered profile does not match this "
@@ -11156,6 +11714,9 @@ def build_llvm(src, out_path, opt="-O2", html=False, base_dir=".",
     --pgo runs the two-stage shape in _llvm_build_pgo; --lto --pgo
     together work because the use-step is the same merged-module
     optimisation with the profile applied, as in the C backend."""
+    # Stage 10 B2: the binary on disk carries .exe on Windows, so
+    # callers that run out_path name the same file.
+    out_path = _exe_path(out_path)
     tools = llvm_tools()
     # llvm-profdata is only required when --pgo is set: a plain --llvm
     # build (and doctor's ok row) must not fail on a machine without it.
@@ -11192,18 +11753,30 @@ def build_llvm(src, out_path, opt="-O2", html=False, base_dir=".",
     _llvm_run(["llvm-link", user_bc, rt_bc, "-o", combined],
               "linking the program with the Roy runtime")
     extra = []
-    if "roy_tls_wrap" in c_text:
+    # Stage 9: the old "roy_tls_wrap" check was true for every
+    # program (the panic stub is always emitted), so -lssl
+    # -lcrypto were added unconditionally. "SSL_CTX" appears
+    # only in the real TLS code, emitted when the program uses
+    # http (https probe: 4, stub-only program: 0).
+    # Stage 10 B2: never -lssl/-lcrypto on Windows; https is
+    # honestly disabled there (E16), and there is no OpenSSL to link.
+    if "SSL_CTX" in c_text and os.name != "nt":
         extra.extend(["-lssl", "-lcrypto"])
     if "sqlite3_open" in c_text:
-        for cand in ("/usr/lib/x86_64-linux-gnu/libsqlite3.so.0",
-                     "/usr/lib/aarch64-linux-gnu/libsqlite3.so.0",
-                     "/usr/lib/libsqlite3.so.0",
-                     "/usr/local/lib/libsqlite3.so.0"):
-            if os.path.exists(cand):
-                extra.append(cand)
-                break
+        if os.name == "nt":
+            # Stage 10 B2: the bundled amalgamation, compiled in; no
+            # sqlite DLL is needed on Windows (E17).
+            extra.extend(_sqlite_win_args())
         else:
-            extra.append("-lsqlite3")
+            for cand in ("/usr/lib/x86_64-linux-gnu/libsqlite3.so.0",
+                         "/usr/lib/aarch64-linux-gnu/libsqlite3.so.0",
+                         "/usr/lib/libsqlite3.so.0",
+                         "/usr/local/lib/libsqlite3.so.0"):
+                if os.path.exists(cand):
+                    extra.append(cand)
+                    break
+            else:
+                extra.append("-lsqlite3")
     if pgo:
         _llvm_build_pgo(src, combined, tmpdir, out_path, level, extra,
                         pgo_args)
@@ -11231,7 +11804,7 @@ def build_llvm(src, out_path, opt="-O2", html=False, base_dir=".",
         _llvm_run(["llc", f"-O{level}", "-relocation-model=pic",
                    combined_opt, "-o", asm_path],
                   "lowering LLVM IR to assembly")
-    cmd = [cc, link_input, "-o", out_path, "-lm", "-lpthread"] + extra
+    cmd = [cc, link_input, "-o", out_path] + _win_link_libs() + extra
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RoyError("linking the LLVM build failed:\n" + proc.stderr)
@@ -11280,6 +11853,10 @@ class GenLLVM(Gen):
         # ll_dbg_files maps an absolute source path to its DIFile id,
         # ll_dbg_types maps a Roy type to its DIBasicType id, and
         # ll_dbg_locs caches DILocation ids by (line, file, scope).
+        # ll_dbg_structs maps a DWARF struct name (RoyStr, ...) to
+        # its DICompositeType id; gen() lists them in the CU's
+        # retainedTypes so a type needed only as a child still
+        # gets a DIE (stage 9, Phase A).
         # ll_dbg_loc is the location ll_emit attaches to the instruction
         # being written, ll_dbg_scope the DISubprogram of the function
         # being emitted. All of it is rebuilt per gen() pass (see
@@ -11289,6 +11866,7 @@ class GenLLVM(Gen):
         self.ll_dbg_next = 0
         self.ll_dbg_files = {}
         self.ll_dbg_types = {}
+        self.ll_dbg_structs = {}
         self.ll_dbg_locs = {}
         self.ll_dbg_loc = None
         self.ll_dbg_scope = None
@@ -11319,6 +11897,7 @@ class GenLLVM(Gen):
         self.ll_dbg_next = 0
         self.ll_dbg_files = {}
         self.ll_dbg_types = {}
+        self.ll_dbg_structs = {}
         self.ll_dbg_locs = {}
         self.ll_dbg_loc = None
         self.ll_dbg_scope = None
@@ -11776,11 +12355,51 @@ class GenLLVM(Gen):
         self.ll_dbg_files[path] = fid
         return fid
 
+    # Stage 9, Phase B1: the DWARF name for each non-scalar Roy
+    # type, plus the names it needs as children (RoyStr for a
+    # [str] array, RoyVal for a dict). set/tuple/struct are NV*
+    # too, so they share the RoyVal family names the Phase A
+    # prototype experiment used (RoySet, RoyTuple, RoyStruct).
+    _LL_DBG_NAMED = {
+        "str": ("RoyStr", ()),
+        "[int]": ("RoyIntArray", ()),
+        "[float]": ("RoyFloatArray", ()),
+        "[str]": ("RoyStrArray", ("RoyStr",)),
+        "[bool]": ("RoyBoolArray", ()),
+        "dict": ("RoyRecord", ("RoyVal",)),
+        "val": ("RoyVal", ()),
+        "set": ("RoySet", ()),
+        "tuple": ("RoyTuple", ()),
+        "struct": ("RoyStruct", ()),
+    }
+
+    def _ll_dbg_roy_struct(self, name):
+        """The DICompositeType id for one named Roy struct tag.
+        Complete but empty (size 0, no elements): a pure dispatch
+        tag with no layout claim, which is what makes the type
+        findable (LLDB FindTypes) where a forward declaration is
+        not (stage 9, Phase A)."""
+        got = self.ll_dbg_structs.get(name)
+        if got is not None:
+            return got
+        file_id = self._ll_dbg_file(self.src_name)
+        sid = self._ll_dbg_alloc(
+            f'!DICompositeType(tag: DW_TAG_structure_type, name: "{name}", '
+            f'file: !{file_id}, size: 0, elements: !{{}})')
+        self.ll_dbg_structs[name] = sid
+        return sid
+
     def _ll_dbg_type(self, roy_type):
-        """The DIBasicType id for a Roy type. int/bool are 64-bit, float
-        is a double; str, arrays, records and val are opaque pointers,
-        so the debugger shows the pointer, honestly, and not the
-        pointed-to value (pretty-printers are separate work)."""
+        """The debug-info type id for a Roy type. int/bool are 64-bit,
+        float is a double; every other Roy type is a pointer to a
+        named complete struct (RoyStr, RoyIntArray, ...), so LLDB
+        and gdb can tell the types apart and the pretty-printers
+        in roy/lldb_roy.py can attach by name. A renamed
+        DIBasicType was tried first (stage 9, Phase A, Shape A)
+        and does not work: LLDB normalises DW_ATE_address to
+        void* whatever the name says. Anything not in the map
+        (link and anything unrecognised) stays an opaque
+        pointer, as before."""
         got = self.ll_dbg_types.get(roy_type)
         if got is not None:
             return got
@@ -11790,6 +12409,16 @@ class GenLLVM(Gen):
             text = '!DIBasicType(name: "bool", size: 64, encoding: DW_ATE_boolean)'
         elif roy_type == "float":
             text = '!DIBasicType(name: "double", size: 64, encoding: DW_ATE_float)'
+        elif roy_type in self._LL_DBG_NAMED:
+            name, deps = self._LL_DBG_NAMED[roy_type]
+            for dep in deps:
+                self._ll_dbg_roy_struct(dep)
+            sid = self._ll_dbg_roy_struct(name)
+            tid = self._ll_dbg_alloc(
+                f'!DIDerivedType(tag: DW_TAG_pointer_type, '
+                f'baseType: !{sid}, size: 64)')
+            self.ll_dbg_types[roy_type] = tid
+            return tid
         else:
             text = '!DIBasicType(name: "ptr", size: 64, encoding: DW_ATE_address)'
         tid = self._ll_dbg_alloc(text)
@@ -11921,6 +12550,21 @@ class GenLLVM(Gen):
                 self.errors,
                 note="fix them in file order; a later one can be caused by an "
                      "earlier line")
+        if self.debug and self.ll_dbg_structs:
+            # Stage 9, Phase B1: keep every named Roy struct alive
+            # in the compile unit, including types needed only as
+            # a child (RoyStr for a [str] array, RoyVal for a
+            # dict): without retainedTypes such a type has no DIE
+            # and the printer cannot find it. The CU is id 2
+            # (see ll_reset); its text is patched here, after the
+            # kept gen() pass, so the ids are final.
+            ids = ", ".join(f"!{i}"
+                            for i in sorted(self.ll_dbg_structs.values()))
+            cu = self.ll_meta[2]
+            assert "DICompileUnit" in cu and "retainedTypes" not in cu, cu
+            self.ll_meta[2] = cu.replace(
+                "emissionKind: FullDebug)",
+                f"emissionKind: FullDebug, retainedTypes: !{{{ids}}})")
         triple, datalayout = llvm_target()
         head = [f'target datalayout = "{datalayout}"',
                 f'target triple = "{triple}"', ""]
@@ -14308,13 +14952,18 @@ def _compiler():
 
     Order: ROY_CC, then cc, gcc, clang, then tcc on the PATH, then a
     tcc bundled beside this file (bin/tcc, with its lib in bin/lib).
-    A tcc build is a plain build: no OpenMP, no LTO, no PGO, and the
-    thread-local state becomes plain statics, so threads share it.
+    On Windows the bundled copy is bin/win64/tcc.exe, beside the
+    Linux bin/tcc. A tcc build is a plain build: no OpenMP, no LTO,
+    no PGO, and the thread-local state becomes plain statics, so
+    threads share it.
     """
     import shutil
     env = os.environ.get("ROY_CC") or os.environ.get("NOVA_CC")  # TRANSITION (rename 30 Nov 2026)
     if env:
-        return env, os.path.basename(env) == "tcc"
+        # Stage 10 B2: ROY_CC may point at tcc.exe on Windows; the old
+        # test only recognised the bare name "tcc", so a Windows
+        # TinyCC got the full compiler flags.
+        return env, os.path.basename(env).lower() in ("tcc", "tcc.exe")
     for name in ("cc", "gcc", "clang"):
         found = shutil.which(name)
         if found:
@@ -14323,20 +14972,40 @@ def _compiler():
     if found:
         return found, True
     here = os.path.dirname(os.path.abspath(__file__))
+    # Stage 10 B2: on Windows look for the bundled Windows TinyCC
+    # first (roy/bin/win64/tcc.exe, beside the Linux bin/tcc), then a
+    # plain bin/tcc.exe, then bin/tcc. os.access(X_OK) is the wrong
+    # test on Windows, where executability is decided by the .exe
+    # extension, not a permission bit, so there a file test is enough.
     for base in (here, os.path.dirname(here)):
-        cand = os.path.join(base, "bin", "tcc")
-        if os.path.isfile(cand) and os.access(cand, os.X_OK):
-            return cand, True
+        names = (("win64/tcc.exe", "tcc.exe", "tcc") if os.name == "nt"
+                 else ("tcc",))
+        for name in names:
+            cand = os.path.join(base, "bin", name)
+            if os.path.isfile(cand) and (os.name == "nt"
+                                         or os.access(cand, os.X_OK)):
+                return cand, True
     return "cc", False
 
 
 def build(src, out_path, opt="-O2", html=False, base_dir=".", debug=False, src_name="main.roy", lto=False, pgo=False, pgo_args=None):
+    # Stage 10 B2: .exe on Windows, in one place, so the file on disk
+    # and the name every caller runs agree.
+    out_path = _exe_path(out_path)
     c = compile_to_c(src, html=html, base_dir=base_dir, debug=debug, src_name=src_name)
     tmpdir = tempfile.mkdtemp(prefix="roy_")
     c_path = os.path.join(tmpdir, "out.c")
     with open(c_path, "w") as fh:
         fh.write(c)
     cc, is_tcc = _compiler()
+    # Stage 10 B2: the link libraries for this platform, in one place.
+    link_libs = _win_link_libs()
+    if "#include <regex.h>" in c and os.name == "nt":
+        # Stage 10 B2: regex is honestly disabled on Windows for v1;
+        # neither Windows compiler ships <regex.h>. The #error in
+        # REGEX_CODE is only the backstop for a direct C compile.
+        raise RoyError("this program uses regex, which is not available on Windows yet",
+                        "use plain text checks like starts_with or contains instead, or run it on Linux or macOS")
     if is_tcc and "#include <regex.h>" in c:
         raise RoyError("this program uses regex, which TinyCC cannot build",
                         "install gcc or clang, or run it with ROY_CC=cc")
@@ -14365,27 +15034,39 @@ def build(src, out_path, opt="-O2", html=False, base_dir=".", debug=False, src_n
             extra.append("-B" + tcc_lib)
     if "#pragma omp" in c and not is_tcc:
         extra.append("-fopenmp")
-    if "roy_tls_wrap" in c:
+    # Stage 10 B2: the old "roy_tls_wrap" check was true for every
+    # program (the panic stub is always emitted), so -lssl -lcrypto
+    # were added unconditionally; Stage 9 fixed this in build_llvm
+    # only. "SSL_CTX" appears only in the real TLS code. On Windows
+    # never add them at all: https is disabled there (E16).
+    if "SSL_CTX" in c and os.name != "nt":
         extra.extend(["-lssl", "-lcrypto"])
     if "sqlite3_open" in c:
-        for cand in ("/usr/lib/x86_64-linux-gnu/libsqlite3.so.0",
-                     "/usr/lib/aarch64-linux-gnu/libsqlite3.so.0",
-                     "/usr/lib/libsqlite3.so.0",
-                     "/usr/local/lib/libsqlite3.so.0"):
-            if os.path.exists(cand):
-                extra.append(cand)
-                break
+        if os.name == "nt":
+            # Stage 10 B2: compile the amalgamation in, as in build_llvm.
+            extra.extend(_sqlite_win_args(is_tcc))
         else:
-            extra.append("-lsqlite3")
+            for cand in ("/usr/lib/x86_64-linux-gnu/libsqlite3.so.0",
+                         "/usr/lib/aarch64-linux-gnu/libsqlite3.so.0",
+                         "/usr/lib/libsqlite3.so.0",
+                         "/usr/local/lib/libsqlite3.so.0"):
+                if os.path.exists(cand):
+                    extra.append(cand)
+                    break
+            else:
+                extra.append("-lsqlite3")
     if lto:
         extra.append("-flto")
     if pgo:
         # profile-guided: build once to gather counts, run it with the
         # program's own arguments, then build again with the profile.
+        # Stage 10 B2: the PGO links use link_libs (Windows: ws2_32,
+        # bcrypt); the training run below runs [out_path], which build()
+        # already named .exe on Windows at the top.
         profdir = os.path.join(tmpdir, "prof")
         os.makedirs(profdir, exist_ok=True)
         cmd = ([cc] + opt.split() + ["-std=c99", "-fwrapv", "-o", out_path,
-               c_path, "-lm", "-lpthread", "-fprofile-generate=" + profdir]
+               c_path] + link_libs + ["-fprofile-generate=" + profdir]
                + extra)
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
@@ -14396,18 +15077,19 @@ def build(src, out_path, opt="-O2", html=False, base_dir=".", debug=False, src_n
                             "profile to build with",
                             "run the program once by hand first")
         cmd = ([cc] + opt.split() + ["-std=c99", "-fwrapv", "-o", out_path,
-               c_path, "-lm", "-lpthread", "-fprofile-use=" + profdir,
+               c_path] + link_libs + ["-fprofile-use=" + profdir,
                "-fprofile-correction"] + extra)
         proc = subprocess.run(cmd, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RoyError("C compilation failed:\n" + proc.stderr)
         return c_path
+    # Stage 10 B2: the plain links use link_libs too.
     if is_tcc:
         cmd = [cc] + ["-std=c99", "-o", out_path,
-                      c_path, "-lm", "-lpthread"] + extra
+                      c_path] + link_libs + extra
     else:
         cmd = [cc] + opt.split() + ["-std=c99", "-fwrapv", "-o", out_path,
-                                      c_path, "-lm", "-lpthread"] + extra
+                                      c_path] + link_libs + extra
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0 and "-fwrapv" in cmd:
         # a compiler that does not know -fwrapv still gets a chance
@@ -14667,7 +15349,8 @@ RECORDS, LISTS AND JSON (no imports needed)
     from the local registry. `roy ci --matrix` runs the suite at every
     build level. `roy gdb prog.roy 5` and `roy lldb prog.roy 5` open the
     debugger and stop at Roy line 5, with every variable visible as
-    `b_<name>`. An arena frees memory before the program ends:
+    `b_<name>` under the C backend, or as its plain Roy name under
+    `--llvm`. An arena frees memory before the program ends:
     `arena_begin()` opens one, `arena_end()` frees everything made
     inside it all at once, and `memory_used()` drops back. A number made
     inside an arena is safe to keep, but text made inside one must be
@@ -15200,8 +15883,10 @@ Packages install from git as well as from the local registry:
 the suite at every build level. And when a program misbehaves, open it in
 a real debugger: `roy gdb prog.roy 5` or `roy lldb prog.roy 5` stops at
 Roy line 5, because the generated C carries `#line` directives back to
-the Roy source. A Roy name is `b_<name>` in the debugger, so
-`print b_total` in gdb or `frame variable b_total` in lldb shows it. A
+the Roy source. Under the C backend a Roy name is `b_<name>` in the
+debugger, so `print b_total` in gdb or `frame variable b_total` in
+lldb shows it; under `--llvm` the name is the plain Roy name, so
+`print total` or `frame variable total` shows it. A
 debug build is `-O0 -g`, so every variable is visible. With `--batch` the
 commands run without stopping, which is the form an agent drives.
 '''),
@@ -15712,7 +16397,7 @@ def _grade(path, cases):
     except OSError as e:
         return False, "compile", RoyError(
             f"cannot read {path!r}: {e.strerror}", "check the file name")
-    tmp = os.path.join(tempfile.mkdtemp(prefix="roy_practice_"), "prog")
+    tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_practice_"), "prog"))
     try:
         build(src, tmp, base_dir=os.path.dirname(os.path.abspath(path)))
     except RoyError as e:
@@ -15836,7 +16521,7 @@ def try_code(code):
         if not code.strip():
             print("nothing to run")
             return 1
-    tmp = os.path.join(tempfile.mkdtemp(prefix="roy_try_"), "prog")
+    tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_try_"), "prog"))
     build(code, tmp, base_dir=os.getcwd())
     return subprocess.run([tmp]).returncode
 
@@ -16105,7 +16790,13 @@ def new_script(name):
         fh.write(text)
     os.chmod(name, 0o755)
     print(f"created {name}")
-    print(f"run it:  ./{name}   (or: roy run {name})")
+    if os.name == "nt":
+        # Stage 10 B2: ./{name} does not work on Windows, and the
+        # shebang means nothing there; the file itself is unchanged,
+        # so a script written on Windows still runs on Linux.
+        print(f"run it:  roy run {name}")
+    else:
+        print(f"run it:  ./{name}   (or: roy run {name})")
     return 0
 
 
@@ -16676,7 +17367,7 @@ fills in, so `` `a {b} c` `` keeps its braces, exactly as in JavaScript.
     s = socket_connect(h, p)    socket_send, socket_recv, socket_close
     roy install <git address>  clone a package and install it
     roy ci --matrix            the suite at every build level
-    roy gdb prog.roy 5          gdb, stop at Roy line 5; a name is b_<name>
+    roy gdb prog.roy 5          gdb, stop at Roy line 5; a name is b_<name> (C) or plain (--llvm)
     roy lldb prog.roy 5         lldb, stop at Roy line 5
     arena_begin()               open a scratch arena; arena_end() frees all
                                   of it at once; memory_used() drops back
@@ -17462,6 +18153,10 @@ def keys_cmd(args):
     os.makedirs(keys_dir(), exist_ok=True)
     with open(path, "w") as fh:
         fh.write(seed.hex() + "\n")
+    # Stage 10 B2: on Windows 0o600 does not restrict who can read
+    # the file, so the key is readable by anyone on the machine; a
+    # Windows file-permissions fix is post v1 work, recorded in the
+    # Phase B2 notes. The chmod stays, harmless there.
     os.chmod(path, 0o600)
     pk = ed_publickey(seed)
     print(f"made an author key {key_fingerprint(pk.hex())}")
@@ -17735,6 +18430,12 @@ def install_cmd(target):
                         "`roy install https://github.com/user/hello.git`")
     if target.startswith(("http://", "https://", "git@", "file://")) or target.endswith(".git"):
         tmp = tempfile.mkdtemp(prefix="roy_pkg_")
+        # Stage 10 B2: Git is not on a plain Windows machine, so check
+        # for it before the clone, on every platform, instead of the
+        # generic "could not fetch" sentence.
+        if shutil.which("git") is None:
+            raise RoyError("installing a package from git needs Git installed",
+                            "install Git from https://git-scm.com, then run this again")
         clone = subprocess.run(["git", "clone", "--depth", "1", target, tmp],
                                capture_output=True, text=True)
         if clone.returncode != 0:
@@ -17761,6 +18462,12 @@ def install_cmd(target):
                                 "give a folder path or a git address, "
                                 "or add a remote registry that has it")
             tmp = tempfile.mkdtemp(prefix="roy_pkg_")
+            # Stage 10 B2: same git check as the direct-address clone
+            # above; a registry entry that carries a git URL needs Git
+            # installed too.
+            if shutil.which("git") is None:
+                raise RoyError("installing a package from git needs Git installed",
+                                "install Git from https://git-scm.com, then run this again")
             clone = subprocess.run(["git", "clone", "--depth", "1",
                                     git_url, tmp],
                                    capture_output=True, text=True)
@@ -17939,7 +18646,7 @@ def debug_cmd(src_path, trace=False, llvm=False):
                         "give a program to debug, like `roy debug main.roy`")
     with open(src_path) as fh:
         src = fh.read()
-    tmp = os.path.join(tempfile.mkdtemp(prefix="roy_dbg_"), "prog")
+    tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_dbg_"), "prog"))
     try:
         if llvm:
             build_llvm(src, tmp, debug=True,
@@ -17971,10 +18678,12 @@ def debugger_cmd(src_path, tool, breaks, batch_cmds, llvm=False):
     are Roy line numbers: `roy gdb main.roy 5 12` stops at lines 5 and 12
     of main.roy, because the generated C carries #line directives back to
     the Roy source, or -- with --llvm -- because the LLVM IR carries
-    DWARF debug info back to it. A Roy name is `b_<name>` in the
-    debugger, so `print b_total` in gdb or `frame variable b_total`
-    in lldb shows it. With --batch the commands run without stopping,
-    and the output is printed, which is the form an agent drives."""
+    DWARF debug info back to it. Under the C backend a Roy name is
+    `b_<name>` in the debugger, so `print b_total` in gdb or
+    `frame variable b_total` in lldb shows it; under --llvm the name
+    is the plain Roy name, `print total` or `frame variable total`.
+    With --batch the commands run without stopping, and the output
+    is printed, which is the form an agent drives."""
     if not src_path or not os.path.exists(src_path):
         raise RoyError(f"cannot find {src_path or ''}",
                         f"give a program to debug, like `roy {tool} main.roy`")
@@ -17985,7 +18694,7 @@ def debugger_cmd(src_path, tool, breaks, batch_cmds, llvm=False):
                         f"install {tool} first, then run `roy {tool} main.roy` again")
     with open(src_path) as fh:
         src = fh.read()
-    tmp = os.path.join(tempfile.mkdtemp(prefix="roy_dbg_"), "prog")
+    tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_dbg_"), "prog"))
     try:
         if llvm:
             build_llvm(src, tmp, debug=True,
@@ -18015,6 +18724,20 @@ def debugger_cmd(src_path, tool, breaks, batch_cmds, llvm=False):
         lines.extend(batch_cmds)
         if batch_cmds:
             lines.append("quit")
+    if tool == "lldb" and llvm:
+        # Stage 9, Phase B1: load the Roy pretty-printers first,
+        # so `frame variable` shows values, not pointers. Guarded
+        # by isfile: a failed `command script import` inside a
+        # -s script aborts the rest of it (no breakpoint, no run),
+        # so a missing printer must be omitted, not imported.
+        printer = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "lldb_roy.py")
+        if os.path.isfile(printer):
+            lines.insert(0, f"command script import {printer}")
+        else:
+            print(f"roy: note: lldb pretty-printers not found "
+                  f"({printer}); values will show as pointers",
+                  file=sys.stderr)
     with open(script, "w") as fh:
         fh.write("\n".join(lines) + "\n")
     if tool == "gdb":
@@ -18501,8 +19224,8 @@ def bench_cmd(llvm=False):
             src = os.path.join(bench_dir, name + ".nv")
         outputs = {}
         for mode in BENCH_MODES:
-            binary = os.path.join(out_dir,
-                                  f"{name}_{mode}" + ("_llvm" if llvm else ""))
+            binary = _exe_path(os.path.join(
+                out_dir, f"{name}_{mode}" + ("_llvm" if llvm else "")))
             opt = "-O3 -march=native" if mode in ("fast", "lto", "pgo") else "-O2"
             lto = mode == "lto"
             pgo = mode == "pgo"
@@ -18534,7 +19257,7 @@ def bench_cmd(llvm=False):
         src = os.path.join(bench_dir, name + ".roy")
         if not os.path.exists(src):  # TRANSITION (rename 30 Nov 2026): fall back to .nv if a bench file was not renamed
             src = os.path.join(bench_dir, name + ".nv")
-        binary = os.path.join(out_dir, name + ("_llvm" if llvm else ""))
+        binary = _exe_path(os.path.join(out_dir, name + ("_llvm" if llvm else "")))
         with open(src) as fh:
             src_text = fh.read()
         if llvm:
@@ -18594,7 +19317,7 @@ def doctor():
     try:
         src = 'print("hello from roy")\n'
         c = compile_to_c(src)
-        out = os.path.join(tempfile.mkdtemp(prefix="roy_doc_"), "t")
+        out = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_doc_"), "t"))
         with open(out + ".c", "w") as fh:
             fh.write(c)
         doc_flags = ["-DROY_THREAD="] if is_tcc else []
@@ -18604,11 +19327,18 @@ def doctor():
             # stddef.h on its own; the same -B build() passes. A system
             # tcc already knows its own lib path, so the check only
             # fires for the bundled copy.
+            # Stage 10 B2: on Windows the bundled tcc.exe finds
+            # include/ and lib/ beside itself, so no -B is needed
+            # there; the check below only fires for the Linux bundle.
             tcc_lib = os.path.join(os.path.dirname(cc), "lib", "tcc")
             if os.path.isfile(os.path.join(tcc_lib, "include", "stddef.h")):
                 doc_flags.append("-B" + tcc_lib)
+        # Stage 10 B2: the probe links the Windows libraries on
+        # Windows (Winsock and BCrypt, as in build()); -lm only elsewhere.
         proc = subprocess.run([cc or "cc", "-O2", "-std=c99", "-o", out,
-                               out + ".c", "-lm"] + doc_flags,
+                               out + ".c"] + (["-lws2_32", "-lbcrypt"]
+                                             if os.name == "nt" else ["-lm"])
+                              + doc_flags,
                               capture_output=True, text=True)
         if proc.returncode:
             print("c codegen  FAILED\n" + proc.stderr)
@@ -18641,7 +19371,7 @@ def doctor():
         ok = False
     def snippet(code):
         d = tempfile.mkdtemp(prefix="roy_safe_")
-        exe = os.path.join(d, "t")
+        exe = _exe_path(os.path.join(d, "t"))
         build(code, exe)
         return subprocess.run([exe], capture_output=True, text=True)
 
@@ -18660,7 +19390,7 @@ def doctor():
     try:
         c = compile_to_c('say link:javascript://x\n', html=True)
         d = tempfile.mkdtemp(prefix="roy_web_")
-        exe = os.path.join(d, "t")
+        exe = _exe_path(os.path.join(d, "t"))
         build('say "<b>hi</b>"\n', exe, html=True)
         page = subprocess.run([exe], capture_output=True, text=True)
         ok_link = 'href="javascript' not in c
@@ -18792,6 +19522,13 @@ def doctor():
         print("llvm     MISSING  (" + ", ".join(
               n for n, p in tools.items() if n in core and not p) +
               " not installed; the C backend is unaffected)")
+    if os.name == "nt":
+        # Stage 10 B2: plain-words Windows state, before the status
+        # line, so a Windows user sees it before hitting a limit by
+        # accident. doctor_rows() reads this as an info row.
+        print(f"windows  {'TinyCC' if is_tcc else 'MinGW gcc'} ({cc}); "
+              "Winsock and BCrypt linked; sqlite is bundled, no DLL "
+              "needed; https and regex are not available on Windows yet")
     print("status   " + ("ready" if ok else "incomplete"))
     return 0 if ok else EXIT_LANG
 
@@ -18865,7 +19602,7 @@ def repl():
             continue
 
         try:
-            tmp = os.path.join(tempfile.mkdtemp(prefix="roy_repl_"), "prog")
+            tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_repl_"), "prog"))
             build(src, tmp)
             proc = subprocess.run([tmp], capture_output=True, text=True,
                                   stdin=subprocess.DEVNULL)
@@ -18967,7 +19704,7 @@ def run_tests(target, as_json=False, opt="-O2", lto=False, pgo=False, llvm=False
         try:
             with open(path) as fh:
                 src = fh.read()
-            tmp = os.path.join(tempfile.mkdtemp(prefix="roy_test_"), "t")
+            tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_test_"), "t"))
             if llvm:
                 build_llvm(src, tmp, base_dir=os.path.dirname(os.path.abspath(path)),
                            opt=opt, lto=lto, pgo=pgo)
@@ -19313,7 +20050,7 @@ def agent_clip(text, limit=AGENT_CLIP):
 
 def agent_exec(src, base, req, stdin_default=""):
     """Compile to a temporary binary and run it with a time limit."""
-    exe = os.path.join(tempfile.mkdtemp(prefix="roy_agent_"), "prog")
+    exe = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_agent_"), "prog"))
     build(src, exe, base_dir=base, html=bool(req.get("html")))
     limit = req.get("timeout") or AGENT_TIMEOUT
     limit = min(max(float(limit), 0.1), AGENT_MAX_TIMEOUT)
@@ -19421,8 +20158,8 @@ def agent_dispatch(cmd, req):
         return {"ok": True, "js": text, "truncated": cut, "bytes": len(js)}
     if cmd == "build":
         src, base, _name = agent_source(req)
-        out = req.get("out") or os.path.join(
-            tempfile.mkdtemp(prefix="roy_agent_"), "app")
+        out = _exe_path(req.get("out") or os.path.join(
+            tempfile.mkdtemp(prefix="roy_agent_"), "app"))
         build(src, out, base_dir=base, html=bool(req.get("html")))
         return {"ok": True, "path": os.path.abspath(out)}
     if cmd == "run":
@@ -19803,6 +20540,9 @@ def main(argv):
     if cmd == "js":
         return js_cmd(argv[2:])
     if cmd == "build":
+        # Stage 10 B2: the binary on disk carries .exe on Windows, so
+        # the name printed and reported must match it.
+        out = _exe_path(out)
         try:
             if "--llvm" in argv:
                 build_llvm(src, out, opt=opt, html=html_flag,
@@ -19821,7 +20561,7 @@ def main(argv):
             print(f"built {out}")
         return
     if cmd == "run":
-        tmp = os.path.join(tempfile.mkdtemp(prefix="roy_bin_"), "prog")
+        tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_bin_"), "prog"))
         try:
             if "--llvm" in argv:
                 build_llvm(src, tmp, opt=opt, html=html_flag,
@@ -19849,7 +20589,7 @@ def main(argv):
                           truncated=(cut1 or cut2)))
         sys.exit(proc.returncode)
     if cmd == "html":
-        tmp = os.path.join(tempfile.mkdtemp(prefix="roy_bin_"), "prog")
+        tmp = _exe_path(os.path.join(tempfile.mkdtemp(prefix="roy_bin_"), "prog"))
         try:
             build(src, tmp, html=True, base_dir=base_dir)
         except RoyError as e:

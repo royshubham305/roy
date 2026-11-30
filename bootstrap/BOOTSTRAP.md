@@ -3863,3 +3863,174 @@ verification and are recorded, not fixed here:
   `bench_cmd`, not a doc edit. Bare `llvm-profdata show` prints only
   the profile summary; per-function counts need `--all-functions
   --counts`, which B3's note did not spell out.
+
+## Stage 9: lldb pretty-printers, and PGO actually faster (30 Nov 2026)
+
+Phase A is investigation and fix designs only, in
+`stage9-notes-phaseA.md`. Phase B1 ships the lldb pretty-printers,
+B2 makes `--llvm --pgo` faster starting with fib; their working
+records are `stage9-notes-phaseB1.md` and `stage9-notes-phaseB2.md`.
+Phase C is the independent re-verification below; its full record is
+`~/workspace/nova-project/stage9-notes-phaseC.md`. Version stays 0.38,
+`dist/` was not rebuilt, nothing was pushed to GitHub, and
+`~/workspace/roy-launch` was untouched. All Phase C commands ran from
+`~/workspace/nova-project/roy/` with `TMPDIR=../.tmp`, LLVM/clang
+18.1.3, gdb 15.1, lldb-18 18.1.3. Note: `/usr/bin/time` and `bc` are
+not installed in this VM, so Phase C suite wall times are derived
+from log-file mtimes, not from `time`.
+
+### What stage 9 changed
+
+- **B1 — lldb pretty-printers.** `_ll_dbg_type`
+  (`roy_llvm_gen.py`) no longer erases every non-scalar Roy type to
+  an anonymous `DIBasicType "ptr"`: each Roy type now gets a complete
+  named empty struct tag (`RoyStr`, `RoyIntArray`, `RoyFloatArray`,
+  `RoyStrArray`, `RoyBoolArray`, `RoyRecord` for dict, `RoyVal`,
+  plus `RoySet`/`RoyTuple`/`RoyStruct`), wrapped in a pointer type,
+  with the whole dependency closure listed in the `DICompileUnit`'s
+  `retainedTypes` (patched in `gen()` after the kept pass, not
+  predicted in `ll_reset`). New `roy/lldb_roy.py` registers a summary
+  and synthetic children per type, so `frame variable` under
+  `roy lldb ... --llvm` shows `name "Roy"`, `nums [10, 20, 30]
+  (len 3)`, `person {name = "Asha", age = 12}`, `v 42`, and `-P 1`
+  expands children. `debugger_cmd` auto-loads it with
+  `command script import` as the first line of `cmds.txt`, guarded
+  by an `isfile` check (a failed import aborts the rest of the
+  script); when the file is missing it prints a note to stderr and
+  the session still breaks and runs. `roy.spec` gains
+  `('roy/lldb_roy.py', '.')`. The `b_<name>` doc nit is fixed in
+  Python `roy.py` (debugger docstring, `AI_CARD`, `LEARN`,
+  `AGENTS_MD`), `roy/README.md` and `roy/SPEC.md` §12.8: the C
+  backend uses `b_<name>`, `--llvm` uses the plain Roy name.
+  Non-debug IR is byte-identical to before the change.
+- **B2 — PGO startup-tax fix.** `_llvm_build_pgo` adds
+  `-Wl,--as-needed` to both clang driver invocations (gen and use
+  steps), before the libraries it governs, and `build_llvm`
+  tightens the TLS link-extra check from `"roy_tls_wrap" in c_text`
+  (true for every program: the panic stub is always emitted) to
+  `"SSL_CTX" in c_text` (present only in the real TLS code, 4
+  times; 0 times in stub-only text). The plain `--llvm` path is
+  untouched and its binaries are byte-identical. The C backend's
+  identical-looking `"roy_tls_wrap" in c` check is untouched, by
+  design (gcc already drops the unused libs).
+
+### Phase C verification (all re-run fresh)
+
+- Full suite **44 passed, 0 failed** in all five configurations:
+  C Python (~47s), generation 2 `royc2` (~63s), `--llvm` (~66s),
+  `--llvm --lto` (~67s), `--llvm --pgo` (~130s). Logs
+  `.tmp/phase9c/suite_{c,gen2,llvm,llvm_lto,llvm_pgo}.log`.
+- Self-host compares at 0 failures: checkgen 159/0 (405s), jsgen
+  135/0 (151s), ktgen 136/0 (147s); drivers freshly compiled with
+  `royc2` this phase (55/64/74s). The six `llvm_*.roy` tests are
+  PASS in all three.
+- CLI matrix: **206 PASS, 13 DIFF, 27 XDIFF** (246 cases; stage 8
+  was 217/2/27). The XDIFF set is byte-identical to stage 8's.
+  The 2 known DIFFs are `gdb-no-debugger` / `lldb-no-debugger`
+  (real debuggers now installed; temp paths, PIDs, one trailing
+  newline). The 11 new DIFFs are one root cause, a stage 9
+  regression: B1's `b_<name>` doc fix was made in Python `roy.py`
+  only and never ported to the self-hosted Roy side, so
+  `roy/bootstrap/phaseb_data.roy` still carries the old wording
+  at lines 181 (LEARN/prompt), 521 (AGENTS_MD) and 1682
+  (debugger docstring text), and Python vs self-hosted output
+  differs by exactly that line on `prompt`, `prompt-json`,
+  `agents`, `agents-json`, `agents-out`, `agents-out-exists`,
+  `agents-out-force`, `project`, `project-json`, `agent-prompt`
+  (agent `{"cmd":"prompt"}`) and `agent-agents` (agent
+  `{"cmd":"agents"}`). Fix: apply the same wording to those
+  three sites in `phaseb_data.roy` and re-run the matrix.
+- Examples: 25 match, 4 differ, 0 timeout-both, same shape as
+  stage 8: `ccfweb.roy`, `roysite.roy`, `webapp.roy` (servers;
+  the C run timed out as a still-running server and its `prog`
+  grandchild kept the port bound, so the LLVM run failed to
+  bind) and `concurrency.roy` (wall-clock times). Leftover
+  listeners were killed by exact PID; ports 18080-18082 free.
+- Doctor: `status ready`, LLVM row `ok` in prose and JSON
+  (`llvm-profdata` present, LLVM 18.1.3). `roy check` clean on
+  every file touched by stage 9. GENLLVM block in `roy.py`
+  matches `roy_llvm_gen.py` after the sync cut (re-running
+  `sync_llvm_gen.py` changes nothing, md5 unchanged).
+- lldb (real sessions, auto-load, no manual import): `dbg_all.roy`
+  line 12 shows `name "Roy"`, `nums [10, 20, 30] (len 3)`,
+  `fs [1.5, 2.5] (len 2)`, `words list (len 2)`, `person {name =
+  "Asha", age = 12}`, `v 42`; `-P 1` expands children.
+  `dbg_arrays.roy` line 7 shows `ws ["Asha", "Ravi"] (len 2)`,
+  `bs [true, false] (len 2)`. `dbg_kinds.roy` line 7 shows `s set`,
+  `t tuple`, `d {x = 3}`, `pt struct Point`. `FindTypes` finds
+  each named type (1 each in `dbg_all.roy`; in `dbg_arrays.roy`
+  `RoyStr` is 1 even though no `str` variable exists, proving
+  the `retainedTypes` closure). Missing-printer case: note on
+  stderr, session still breaks and runs, values opaque named
+  pointers; printer restored. Plain `lldb-18` with a manual
+  `command script import` shows the same summaries. gdb still
+  works: breakpoint, `print name` is `(struct RoyStr *)`,
+  `ptype` shows the named empty struct, `info locals` lists
+  all six variables, program prints `Roy 10 1.5 Ravi 12`.
+- PGO readelf: all four bench `--llvm --pgo` binaries need
+  `libc.so.6` only (no libssl/libcrypto), same as the o2
+  binaries. A real https program under `--llvm --pgo` still
+  needs `libssl.so.3` and prints `200`; a sqlite program still
+  needs `libsqlite3.so.0` and prints `storage ok`. `--llvm
+  --lto --pgo` builds, needs libc only, prints `55` / `0 1 6765`.
+  PGO binary sizes unchanged by the fix (fib 128864 vs o2
+  128024, the +840 clang-driver `.got.plt` artifact).
+- PGO bench, interleaved 15-run timing (every run reported in
+  the Phase C notes, not just the best): fib32 PGO best 12.91
+  vs o2 13.23 ms, median 13.10 vs 13.38; fib38 (alternating
+  order) PGO best 205.25 vs 209.17 ms, median 208.27 vs 213.07;
+  loop PGO best 229.70 vs 245.29 ms, median 231.82 vs 247.48
+  (about -6%); sieve PGO best 50.45 vs 51.01, median 53.54 vs
+  56.59 (small, noisy win); mapbench flat (best 451.30 vs
+  454.02, median 478.60 vs 482.75, within noise). The trivial
+  program's PGO tax is gone (median 1.92 vs o2 2.05 ms; pre-fix
+  PGO doubled it). `roy bench --llvm` best-of-3 (3 runs) agrees
+  in direction but is too noisy at 13 ms to settle fib on its
+  own (fib PGO best in 1 of 3 runs, tied in 1, worst in 1).
+  SPEC §12.8's "PGO wins nowhere" sentence was therefore wrong
+  and was rewritten in Phase C to these measured numbers; the
+  README carries no such sentence, so it needed no change. The
+  LLVM-vs-C baseline gap stands (fib38 LLVM PGO ~205 ms vs C o2
+  ~129 ms): PGO no longer loses on fib, it does not close the
+  codegen gap.
+
+### Honest remaining gaps (stage 9)
+
+- **CLI matrix regression (new in stage 9, § above).** The
+  `b_<name>` doc fix was not ported to `phaseb_data.roy`
+  (lines 181, 521, 1682); 11 matrix cases DIFF until it is.
+- **gdb pretty-printer (still open).** gdb shows named pointers
+  (`(struct RoyStr *) 0x...`), not values. Needs its own Python
+  printer and the same guarded auto-load in `debugger_cmd`'s
+  gdb branch.
+- **PyInstaller onefile bundle lookup unproven.** `roy.spec`
+  lists the printer, but `dist/` was not rebuilt, so the
+  `_MEIPASS` lookup is unverified in the shipped binary.
+- **`frame variable ws[0]` indexing (still open).** Phase C
+  re-probed: it now shows `(RoyStrArray) ws[0] = {}` instead of
+  Phase A's "failed to use pointer as array", but still not the
+  element value `"Asha"`. Summary plus `-P 1` children remain
+  the working view.
+- **val holding a set/tuple/struct shows kind only.** No
+  children expand for kinds 7/8/9 by design; records and lists
+  do expand.
+- **mapbench flat, sieve noisy.** No PGO win is claimed on
+  either; mapbench bests tie and sieve swings 47-81 ms on both
+  binaries.
+- **Backup collision (recorded, not repaired).** The surviving
+  `*.bak0.38-stage9` pair is post-B2 (has `-Wl,--as-needed` x4
+  and the `SSL_CTX` check in both files) and pre-B1 (no DWARF
+  `RoyStr` names in `roy_llvm_gen.py.bak`); its md5s match B1's
+  record (`6fba823f…` / `5483fece…`), not B2's pre-edit pair
+  (`697d888a…` / `2e8618cdd…`), which B1 overwrote. The last
+  pre-stage-9 reference is the `*.bak0.38-stage8-phaseB3` pair
+  (`7b0f09aa…` / `34fb1cc5…`). No backup was deleted. Future
+  concurrent phases need distinct backup names.
+- Earlier gaps carry over unchanged: G4 parallel `for` serial
+  under LLVM, G5 self-hosted CLI keeps `--llvm` Python-only,
+  G6 `dist/nova` cannot carry the LLVM tools, G7 int/str `==`
+  segfault, G8 `roy_str_is_head` 16-byte pre-read, G9 LLVM 18
+  only tested. The hardcoded bench note in `roy.py` ("LTO and
+  PGO win on some and not on others", line ~18681) is shared
+  with the C table, so it was left alone; it now understates
+  the LLVM table slightly, since PGO does win on fib and loop.
