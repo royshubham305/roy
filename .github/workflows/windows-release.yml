@@ -1,0 +1,210 @@
+# Roy 0.38 Windows release. Manual run only, from the Actions tab.
+# It runs on a real Windows machine, windows-latest, because this
+# project cannot build a Windows exe on Linux. Nothing here pushes
+# a tag or makes a GitHub release. The installer is uploaded as a
+# workflow artifact only. A person downloads it from the run page.
+#
+# The order matters. The test suite runs before any packaging, so a
+# broken Windows port stops the run before an installer is built.
+# The TinyCC binaries and the sqlite amalgamation are fetched in the
+# run because they are not pushed to the repo. The push flow is text
+# files only, so binaries stay out of git.
+name: Roy Windows release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-installer:
+    name: Build the Roy 0.38 Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Pinned to the version that built the Linux exe, so the Windows
+      # build matches it. Confirmed in the project build venv.
+      - name: Install PyInstaller 6.22.3
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pyinstaller==6.22.3"
+          python -m PyInstaller --version
+
+      # MinGW gcc is the compiler the test suite uses on Windows. The
+      # bundled Windows TinyCC is the compiler users get, but the suite
+      # proves the port through gcc first, the same way the old CI
+      # generator did. Pinned to 16.1.0, the current Chocolatey mingw
+      # version when this file was written on 30 Nov 2026. That version
+      # is not yet proven with Roy. Stage 10 used the MinGW cross
+      # compiler in a Linux VM, and the old CI generator used an
+      # unpinned choco install mingw. If this pin fails, drop the
+      # version flag, record what installed instead, and prove the
+      # suite with that version. The folder layout below is the one
+      # the old CI generator assumed. The step searches for gcc.exe
+      # when that layout has moved, because a new package version can
+      # move it.
+      - name: Install MinGW and make gcc available as cc
+        run: |
+          choco install mingw --version=16.1.0 -y
+          $bin = "C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin"
+          if (-not (Test-Path "$bin\gcc.exe")) {
+            $found = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib\mingw" -Recurse -Filter "gcc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $found) { throw "gcc.exe was not found under the Chocolatey mingw folder after install." }
+            $bin = $found.DirectoryName
+          }
+          if (-not (Test-Path "$bin\cc.exe")) { Copy-Item "$bin\gcc.exe" "$bin\cc.exe" }
+          Add-Content $env:GITHUB_PATH $bin
+          & "$bin\gcc.exe" --version
+          & "$bin\cc.exe" --version
+
+      # This step gates the whole run. It proves the stage 10 Windows
+      # port on real Windows before any packaging starts. If it fails,
+      # the run stops here and no installer is built. The first runs
+      # may fail on known Windows gaps. The scripting test is written
+      # for a Linux shell, regex is refused on Windows by design, and
+      # https stops with an honest sentence on Windows. Those failures
+      # are the port checklist, not packaging failures.
+      - name: Run the test suite on Windows
+        run: python roy.py test tests
+
+      # The Windows TinyCC binaries are not in the repo, so they are
+      # fetched here. The zip is verified by size and by SHA-256, both
+      # measured in stage 10. The Savannah address redirects to a
+      # mirror, which is normal. If the mirror moves the file, this
+      # step fails loudly instead of packaging a wrong compiler.
+      # Only the binaries are copied into bin/win64. The .def files
+      # already in bin/win64/lib are merged stage 10 versions, kernel32
+      # and msvcrt with extra exports added, plus new ws2_32 and
+      # bcrypt files, and the zip originals must never replace them.
+      # So only .a files are copied into lib, never .def files. The
+      # 32 bit compiler, the docs and the examples stay in staging.
+      # They are never copied into the bundle. The Linux TinyCC in
+      # bin/tcc stays where it is. It rides along in the exe but the
+      # driver on Windows looks for bin/win64/tcc.exe.
+      - name: Fetch and place the Windows TinyCC binaries
+        run: |
+          $zipUrl = "https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27-win64-bin.zip"
+          $zipPath = Join-Path $env:RUNNER_TEMP "tcc-0.9.27-win64-bin.zip"
+          $stage = Join-Path $env:RUNNER_TEMP "tcc-dl"
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+          $zip = Get-Item $zipPath
+          if ($zip.Length -ne 489586) { throw "TinyCC zip is $($zip.Length) bytes, expected 489586. The mirror may have moved the file." }
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne "34a721949a2583fdff725312da092fa0f5f1f284b702e6f811c6954714faabb2") { throw "TinyCC zip hash does not match the value measured in stage 10." }
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          Expand-Archive -Path $zipPath -DestinationPath $stage
+          $src = Join-Path $stage "tcc"
+          New-Item -ItemType Directory -Force -Path "bin\win64\include" | Out-Null
+          New-Item -ItemType Directory -Force -Path "bin\win64\libtcc" | Out-Null
+          New-Item -ItemType Directory -Force -Path "bin\win64\lib" | Out-Null
+          Copy-Item (Join-Path $src "tcc.exe") "bin\win64\tcc.exe" -Force
+          Copy-Item (Join-Path $src "libtcc.dll") "bin\win64\libtcc.dll" -Force
+          Copy-Item (Join-Path $src "include\*") "bin\win64\include" -Recurse -Force
+          Copy-Item (Join-Path $src "libtcc\*") "bin\win64\libtcc" -Recurse -Force
+          Get-ChildItem (Join-Path $src "lib") -Filter "*.a" | ForEach-Object { Copy-Item $_.FullName "bin\win64\lib" -Force }
+          @("bin\win64\tcc.exe", "bin\win64\libtcc.dll", "bin\win64\lib\kernel32.def", "bin\win64\lib\msvcrt.def", "bin\win64\lib\ws2_32.def", "bin\win64\lib\bcrypt.def") | ForEach-Object {
+            if (-not (Test-Path $_)) { throw "Missing after the TinyCC copy: $_" }
+          }
+
+      # sqlite3.c is 9.2 MB and is not pushed, so it is fetched here.
+      # The version is 3.54.1, the one stage 10 used. The driver needs
+      # sqlite3.c and sqlite3.h at the repo root before the PyInstaller
+      # build, because the spec bundles them into the exe.
+      - name: Fetch the sqlite amalgamation
+        run: |
+          $zipUrl = "https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip"
+          $zipPath = Join-Path $env:RUNNER_TEMP "sqlite-amalgamation-3540100.zip"
+          $stage = Join-Path $env:RUNNER_TEMP "sqlite-dl"
+          Invoke-WebRequest -Uri $zipUrl -OutFile $zipPath
+          $zip = Get-Item $zipPath
+          if ($zip.Length -ne 2990966) { throw "sqlite zip is $($zip.Length) bytes, expected 2990966. The sqlite site may have moved the file." }
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          Expand-Archive -Path $zipPath -DestinationPath $stage
+          $amalgam = Get-ChildItem -Path $stage -Recurse -Filter "sqlite3.c" | Select-Object -First 1
+          if ($null -eq $amalgam) { throw "sqlite3.c was not found in the unpacked amalgamation." }
+          Copy-Item $amalgam.FullName "sqlite3.c" -Force
+          Copy-Item (Join-Path $amalgam.DirectoryName "sqlite3.h") "sqlite3.h" -Force
+          $c = Get-Item "sqlite3.c"
+          if ($c.Length -ne 9582521) { throw "sqlite3.c is $($c.Length) bytes, expected 9582521 for sqlite 3.54.1." }
+
+      # Windows Defender has flagged fresh PyInstaller one file builds
+      # before, so the workspace gets an exclusion first. This is a
+      # best effort step. If it fails, the run carries on and the smoke
+      # test below is the proof the exe survived.
+      - name: Exclude the workspace from Windows Defender
+        continue-on-error: true
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE
+
+      # roy.spec is written separately and must already be at the repo
+      # root. It must set upx off on Windows, because UPX is not on
+      # windows-latest by default and PyInstaller only warns and
+      # carries on without it, which hides a real difference from the
+      # Linux build. It must also bundle sqlite3.c, sqlite3.h and
+      # win32_tcc_shim.h, which the driver needs on Windows.
+      - name: Build the exe with PyInstaller
+        run: |
+          if (-not (Test-Path "roy.spec")) { throw "roy.spec is missing at the repo root. It is written separately and must be pushed first." }
+          python -m PyInstaller --noconfirm roy.spec
+
+      # This proves the packaged exe works before the installer is
+      # built. It runs the exe, not roy.py, so a missing bundled file
+      # fails here and not on a user machine. The database program
+      # proves the bundled sqlite amalgamation and the TinyCC shim
+      # work through the exe.
+      - name: Smoke test the built exe
+        run: |
+          if (-not (Test-Path "dist\roy.exe")) { throw "dist\roy.exe was not built. Check the PyInstaller output above." }
+          .\dist\roy.exe --version
+          .\dist\roy.exe run examples/hello.roy
+          .\dist\roy.exe run examples/database.roy
+
+      # Inno Setup is installed from Chocolatey. The version is pinned
+      # to 6.7.1, the current version when this file was written on
+      # 30 Nov 2026. If the pin fails, drop the version flag and record
+      # what installed instead. ISCC.exe is looked up in both standard
+      # install folders, because the 32 bit and 64 bit folders differ
+      # by machine. roy.iss is written separately and must already be
+      # at the repo root.
+      - name: Install Inno Setup
+        run: choco install innosetup --version=6.7.1 -y
+
+      # The installer adds the install folder to PATH. A PATH change
+      # only reaches a fresh terminal window, so anyone testing the
+      # installer must open a new terminal after install. That check
+      # belongs to a later installer test run, not this build.
+      - name: Compile the installer with ISCC.exe
+        run: |
+          if (-not (Test-Path "roy.iss")) { throw "roy.iss is missing at the repo root. It is written separately and must be pushed first." }
+          $iscc = @("C:\Program Files (x86)\Inno Setup 6\ISCC.exe", "C:\Program Files\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if ($null -eq $iscc) { throw "ISCC.exe was not found in either standard Inno Setup folder after install." }
+          & $iscc "roy.iss"
+          Get-ChildItem -Path "Output" -Filter "*.exe"
+
+      # The installer is an artifact, not a release asset. There is no
+      # tag and no GitHub release in this run. A person downloads it
+      # from the run page and tests it by hand. The Output folder is
+      # the default Inno Setup output folder. If roy.iss sets another
+      # OutputDir, change the path below to match.
+      # The installer is unsigned in v1, so Windows SmartScreen will
+      # say Windows protected your PC on first run. The user clicks
+      # More info, then Run anyway. The release notes must say this in
+      # plain words with those exact clicks.
+      - name: Upload the installer as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: roy-windows-installer-0.38
+          path: Output/*.exe
+          if-no-files-found: error
+          retention-days: 30
