@@ -1386,9 +1386,20 @@ class Parser:
         self.errors = []        # recovered problems, reported together
         self.stmt_lines = {}    # id(statement tuple) -> the line it starts on
         self._live = []         # keeps those tuples alive, so ids stay valid
+        self.website = None     # the website model, once a website line is seen
+        self.first_ws_line = None
+        self.first_normal_line = None
 
     def peek(self, k=0):
         return self.t[self.i + k]
+
+    def peek_or_eof(self, k=0):
+        # a lookahead that never runs past the end of the file: short files
+        # end with NEWLINE then EOF, so peek(3) is out of range there.
+        j = self.i + k
+        if j < len(self.t):
+            return self.t[j]
+        return self.t[-1]
 
     def at(self, kind, val=None):
         t = self.t[self.i]
@@ -1435,6 +1446,29 @@ class Parser:
             if self.at("EOF"):
                 break
             stmts.append(self.stmt_checked())
+        if self.website is not None:
+            last = self.t[-1].line if self.t else 1
+            if self.first_normal_line is not None:
+                bad = max(self.first_ws_line or 0, self.first_normal_line)
+                self.errors.append({
+                    "line": bad, "file": self.filename,
+                    "message": f"line {bad}: a website file holds website lines only",
+                    "hint": "put the website in its own .roy file, "
+                            "or remove the other lines"})
+            # the completeness checks only run on a file that parsed clean:
+            # when an earlier line failed, its recovery may have skipped a
+            # later line, so a missing page or start there is noise.
+            if not self.errors:
+                if not self.website["pages"]:
+                    self.errors.append({
+                        "line": last, "file": self.filename,
+                        "message": f"line {last}: the website has no page",
+                        "hint": "add a homepage first"})
+                if not self.website["started"]:
+                    self.errors.append({
+                        "line": last, "file": self.filename,
+                        "message": f"line {last}: the website never starts",
+                        "hint": "add `start the website` as the last line"})
         self.errors.sort(key=lambda d: (d.get("line") or 0))
         return stmts
 
@@ -1462,6 +1496,11 @@ class Parser:
         if isinstance(s, tuple):
             self.stmt_lines[id(s)] = (line, self.filename)
             self._live.append(s)
+            if s and isinstance(s[0], str) and s[0].startswith("ws_"):
+                if self.first_ws_line is None:
+                    self.first_ws_line = line
+            elif self.first_normal_line is None:
+                self.first_normal_line = line
         return s
 
     def stmt_checked(self):
@@ -1588,11 +1627,52 @@ class Parser:
 
     def statement(self):
         t = self.peek()
+        # -- website language: only exact website forms are taken here, so
+        # every old line (add 5 to total, make x be 5, open("file")) falls
+        # through to the normal rules untouched. This comes before the
+        # foreign word check, because `use` is also a foreign word.
+        if t.kind == "NAME" and t.val == "create" and \
+                self.peek_or_eof(1).val == "a" and \
+                self.peek_or_eof(2).val == "website":
+            return self.ws_create_stmt()
+        if t.kind == "NAME" and t.val == "add" and \
+                self.peek_or_eof(1).val == "a" and \
+                self.peek_or_eof(2).kind == "NAME" and \
+                (self.peek_or_eof(2).val in ("homepage", "heading",
+                                             "paragraph", "button", "page") or
+                 self.peek_or_eof(3).val in ("page", "button")):
+            return self.ws_add_stmt()
+        if t.kind == "NAME" and t.val == "make" and \
+                ((self.peek_or_eof(1).val == "the" and
+                  self.peek_or_eof(2).val == "heading") or
+                 (self.peek_or_eof(1).val == "it" and
+                  self.peek_or_eof(2).val in ("responsive", "work"))):
+            return self.ws_make_stmt()
+        if t.kind == "NAME" and t.val == "use" and \
+                self.peek_or_eof(1).val == "a" and \
+                self.peek_or_eof(2).val in ("dark", "modern"):
+            return self.ws_use_stmt()
+        if t.kind == "NAME" and t.val == "when" and \
+                self.peek_or_eof(1).val == "someone":
+            return self.ws_when_stmt()
+        if t.kind == "NAME" and t.val == "open" and \
+                self.peek_or_eof(1).val == "the" and \
+                self.peek_or_eof(2).kind == "NAME" and \
+                self.peek_or_eof(3).val == "page":
+            return self.ws_open_stmt()
+        if t.kind == "NAME" and t.val == "start" and \
+                self.peek_or_eof(1).val == "the" and \
+                self.peek_or_eof(2).val == "website":
+            return self.ws_start_stmt()
         if t.kind == "NAME" and t.val in FOREIGN_STMT:
             nxt = self.peek(1)
             if not (nxt.kind == "OP" and nxt.val == "="):
+                # not every foreign word has its own fix line in FOREIGN,
+                # so a missing one gets a plain answer instead of a crash.
                 raise RoyError(f"line {t.line}: {t.val!r} is not Roy",
-                                FOREIGN[t.val])
+                               FOREIGN.get(t.val, "that word is not Roy; "
+                                           "write the line in plain Roy "
+                                           "words, or see `roy prompt`"))
         if t.kind == "NAME" and t.val == "make" and self.peek(1).kind == "NAME":
             nxt = self.peek(2)
             if nxt.val in ("be", "=") or nxt.kind == "OP" and nxt.val == "=":
@@ -1675,6 +1755,297 @@ class Parser:
         if t.kind == "NAME" and self.looks_like_def():
             return self.short_def()
         return self.simple_stmt()
+
+    # -- website language: create a website, add pages and elements -------
+    # A website file is a small language inside Roy. The parser builds the
+    # website model as it reads the lines, so a wrong line fails here with
+    # a sentence and a fix, before anything is written. The model is the
+    # input to website_generate(); the ws_ nodes in the statement list are
+    # only a record of what was said, and never reach the type checker
+    # or any code generator.
+    def website_new(self, name, line):
+        return {"name": name, "pages": [], "theme": "light",
+                "modern": False, "responsive": False, "events": [],
+                "started": False, "line": line}
+
+    def website_need(self, line, what):
+        if self.website is None:
+            raise RoyError(
+                f"line {line}: {what} needs a website first",
+                "start with `create a website called MySite`")
+        if self.website["started"]:
+            raise RoyError(
+                f"line {line}: `start the website` goes last",
+                "move this line above `start the website`")
+
+    def website_page(self, name):
+        for p in self.website["pages"]:
+            if p["name"] == name:
+                return p
+        return None
+
+    def website_add_page(self, name, line):
+        if self.website_page(name) is not None:
+            raise RoyError(
+                f"line {line}: there is already a page called {name!r}",
+                "give the page another name, or drop this line")
+        self.website["pages"].append({"name": name, "label": name.capitalize(),
+                                      "elements": []})
+
+    def website_home_page(self, line, word):
+        # content always goes on the homepage, the first page. A later
+        # `add a X page` only declares another page to open, it never
+        # moves the content somewhere else.
+        if not self.website["pages"]:
+            raise RoyError(
+                f"line {line}: add a {word} needs a page first",
+                "add a homepage first, then add a " + word)
+        return self.website["pages"][0]
+
+    def website_button(self, key):
+        for p in self.website["pages"]:
+            for e in p["elements"]:
+                if e["kind"] == "button" and e["key"] == key:
+                    return e
+        return None
+
+    def ws_create_stmt(self):
+        line = self.take().line
+        self.expect("NAME", "a")
+        self.expect("NAME", "website")
+        self.expect("NAME", "called")
+        name_tok = self.expect("NAME")
+        name = name_tok.val
+        # every check runs before the newline is read, so a bad line is
+        # reported and the next line is not swallowed by recovery.
+        if self.website is not None:
+            raise RoyError(
+                f"line {line}: there is already a website called "
+                f"{self.website['name']!r}",
+                "one website per file; put a second website in its own "
+                ".roy file")
+        if not name[0].isalpha() or not name.replace("_", "").isalnum():
+            raise RoyError(
+                f"line {line}: {name!r} is not a website name",
+                "call it one word, letters and numbers only, "
+                "like MyPortfolio")
+        self.expect("NEWLINE")
+        self.website = self.website_new(name, line)
+        return ("ws_create", name, line)
+
+    def ws_add_stmt(self):
+        line = self.take().line
+        self.expect("NAME", "a")
+        self.website_need(line, "add a page or an element")
+        word = self.peek()
+        if word.kind == "NAME" and word.val == "homepage":
+            self.take()
+            self.website_add_page("home", line)
+            self.expect("NEWLINE")
+            return ("ws_page", "home", line)
+        if word.kind == "NAME" and word.val in ("heading", "paragraph"):
+            kind = self.take().val
+            text_tok = self.expect("STR")
+            page = self.website_home_page(line, kind)
+            page["elements"].append({"kind": kind, "text": text_tok.val,
+                                     "styles": []})
+            self.expect("NEWLINE")
+            return ("ws_" + kind, text_tok.val, line)
+        if word.kind == "NAME" and word.val == "button":
+            self.take()
+            text_tok = self.expect("STR")
+            page = self.website_home_page(line, "button")
+            page["elements"].append({"kind": "button",
+                                     "label": text_tok.val,
+                                     "key": text_tok.val.lower()})
+            self.expect("NEWLINE")
+            return ("ws_button", text_tok.val, line)
+        if word.kind == "NAME":
+            name = self.take().val
+            nxt = self.peek()
+            if nxt.kind == "NAME" and nxt.val == "page":
+                self.take()
+                self.website_add_page(name, line)
+                self.expect("NEWLINE")
+                return ("ws_page", name, line)
+            if nxt.kind == "NAME" and nxt.val == "button":
+                self.take()
+                page = self.website_home_page(line, "button")
+                page["elements"].append({"kind": "button",
+                                         "label": name.capitalize(),
+                                         "key": name.lower()})
+                self.expect("NEWLINE")
+                return ("ws_button", name, line)
+        bad = self.peek()
+        raise RoyError(
+            f"line {bad.line}: I do not know that add line",
+            "add a homepage, add a contact page, add a heading \"text\", "
+            "add a paragraph \"text\", or add a button \"text\"")
+
+    def ws_make_stmt(self):
+        line = self.take().line
+        self.website_need(line, "make a style or a layout change")
+        if self.at("NAME", "the"):
+            self.take()
+            self.expect("NAME", "heading")
+            style_tok = self.expect("NAME")
+            style = style_tok.val
+            if style not in ("blue", "italic"):
+                raise RoyError(
+                    f"line {line}: a heading can be blue or italic",
+                    "write `make the heading blue` or "
+                    "`make the heading italic`")
+            page = self.website_home_page(line, "heading")
+            headings = [e for e in page["elements"]
+                        if e["kind"] == "heading"]
+            if not headings:
+                raise RoyError(
+                    f"line {line}: there is no heading to style yet",
+                    "add a heading first, then make it blue or italic")
+            if style not in headings[-1]["styles"]:
+                headings[-1]["styles"].append(style)
+            self.expect("NEWLINE")
+            return ("ws_style_heading", style, line)
+        if self.at("NAME", "it"):
+            self.take()
+            if self.at("NAME", "responsive"):
+                self.take()
+                self.website["responsive"] = True
+                self.expect("NEWLINE")
+                return ("ws_responsive", line)
+            self.expect("NAME", "work")
+            self.expect("NAME", "on")
+            self.expect("NAME", "mobile")
+            self.expect("KW", "and")
+            self.expect("NAME", "desktop")
+            self.website["responsive"] = True
+            self.expect("NEWLINE")
+            return ("ws_responsive", line)
+        bad = self.peek()
+        raise RoyError(
+            f"line {bad.line}: I do not know that make line",
+            "make the heading blue, make the heading italic, "
+            "make it responsive, or make it work on mobile and desktop")
+
+    def ws_use_stmt(self):
+        line = self.take().line
+        self.expect("NAME", "a")
+        self.website_need(line, "use a design")
+        if self.at("NAME", "modern"):
+            self.take()
+            self.expect("NAME", "dark")
+            self.expect("NAME", "design")
+            self.website["theme"] = "dark"
+            self.website["modern"] = True
+            self.expect("NEWLINE")
+            return ("ws_theme", "modern dark", line)
+        self.expect("NAME", "dark")
+        self.expect("NAME", "design")
+        self.website["theme"] = "dark"
+        self.expect("NEWLINE")
+        return ("ws_theme", "dark", line)
+
+    def ws_open_line(self):
+        # one `open the X page` line inside a when body
+        line = self.peek().line
+        if not self.at("NAME", "open"):
+            bad = self.peek()
+            raise RoyError(
+                f"line {bad.line}: only `open the X page` goes inside a when",
+                "write `open the contact page` under the when line")
+        self.take()
+        self.expect("NAME", "the")
+        page_tok = self.expect("NAME")
+        # the page must exist already; checked before the newline so the
+        # next line is not swallowed by recovery.
+        if self.website is not None and \
+                self.website_page(page_tok.val) is None:
+            raise RoyError(
+                f"line {line}: there is no page called "
+                f"{page_tok.val!r} yet",
+                "add the page first, then open it from the button")
+        self.expect("NAME", "page")
+        self.expect("NEWLINE")
+        return (page_tok.val, line)
+
+    def ws_when_stmt(self):
+        line = self.take().line
+        self.expect("NAME", "someone")
+        self.expect("NAME", "clicks")
+        self.expect("NAME", "the")
+        label_tok = self.expect("NAME")
+        self.expect("NAME", "button")
+        if self.at("OP", ":"):
+            self.take()
+        # the body must be indented; checked before the newline is read,
+        # so a missing body is a clean error and the next line survives.
+        if self.peek(1).kind != "INDENT":
+            raise RoyError(
+                f"line {line}: a when rule needs an indented body",
+                "write `open the contact page` on the next line, "
+                "indented 4 spaces")
+        # the button must exist before the body is read, so a missing
+        # button is reported at this line and the body is skipped cleanly.
+        self.website_need(line, "a click rule")
+        key = label_tok.val.lower()
+        if not self.website_button(key):
+            raise RoyError(
+                f"line {line}: there is no button called "
+                f"{label_tok.val!r} yet",
+                "add the button first, then say what happens when it is "
+                "clicked")
+        self.expect("NEWLINE")
+        self.expect("INDENT")
+        try:
+            rules = []
+            while not self.at("DEDENT") and not self.at("EOF"):
+                self.skip_newlines()
+                if self.at("DEDENT") or self.at("EOF"):
+                    break
+                rules.append(self.ws_open_line())
+        except RoyError:
+            # a bad line inside the body: skip the rest of the block so
+            # the DEDENT does not leak into the next statement, then
+            # report the bad line.
+            while not self.at("DEDENT") and not self.at("EOF"):
+                self.i += 1
+            if self.at("DEDENT"):
+                self.take()
+            raise
+        if self.at("DEDENT"):
+            self.take()
+        if not rules:
+            raise RoyError(
+                f"line {line}: a when rule needs at least one open line",
+                "write `open the contact page` under the when line")
+        for target, tline in rules:
+            self.website["events"].append({"button": key, "page": target})
+        return ("ws_when", key, tuple(rules), line)
+
+    def ws_open_stmt(self):
+        # `open the X page` on its own line: it only means something
+        # inside a when body, so a top level one is a plain error.
+        line = self.take().line
+        self.expect("NAME", "the")
+        self.expect("NAME")
+        self.expect("NAME", "page")
+        # raised before the newline is read, so the next line survives.
+        raise RoyError(
+            f"line {line}: `open the X page` only goes inside a when",
+            "write it under `when someone clicks the X button`")
+
+    def ws_start_stmt(self):
+        line = self.take().line
+        self.expect("NAME", "the")
+        self.expect("NAME", "website")
+        if self.website is not None and self.website["started"]:
+            raise RoyError(
+                f"line {line}: the website already started",
+                "drop this line, `start the website` goes once at the end")
+        self.website_need(line, "start the website")
+        self.expect("NEWLINE")
+        self.website["started"] = True
+        return ("ws_start", line)
 
     # -- english arithmetic: add 5 to total, multiply n by 3 --------------
     def looks_like_math(self):
@@ -8111,6 +8482,7 @@ def compile_to_kt(src, base_dir=".", package="com.example.app"):
     if parser.errors:
         raise combine_errors(parser.errors,
                                   note="one error per line, in file order")
+    _reject_website(parser)
     ast = splice_imports(ast, base_dir, set(), parser.stmt_lines)
     top, defs = GenKt(ast, package).gen()
     lines = []
@@ -11637,6 +12009,7 @@ def compile_to_llvm(src, html=False, base_dir=".", debug=False,
     if parser.errors:
         raise combine_errors(parser.errors,
                              note="one error per line, in file order")
+    _reject_website(parser)
     ast = splice_imports(ast, base_dir, set(), parser.stmt_lines)
     return GenLLVM(ast, html=html, lines=parser.stmt_lines, debug=debug,
                    src_name=src_name).gen()
@@ -15034,8 +15407,190 @@ def compile_to_c(src, html=False, base_dir=".", debug=False, src_name="main.roy"
     if parser.errors:
         raise combine_errors(parser.errors,
                             note="one error per line, in file order")
+    _reject_website(parser)
     ast = splice_imports(ast, base_dir, set(), parser.stmt_lines)
     return Gen(ast, html=html, lines=parser.stmt_lines, debug=debug, src_name=src_name).gen()
+
+
+# --------------------------------------------------------------------------
+# website language: a website in plain words, built to three files
+# --------------------------------------------------------------------------
+
+def _reject_website(parser):
+    # a website file never reaches a code generator: the C, JavaScript,
+    # Kotlin and LLVM emitters know nothing about ws_ nodes, so they get
+    # a plain answer here instead of a crash on an unknown node.
+    if parser.website is not None:
+        raise RoyError("this is a website file, build it with `roy web`",
+                       "roy web <file> writes the website, "
+                       "roy run <file> serves it")
+
+
+def parse_website(src):
+    """Parse a file and give back its website model, or None for a normal
+    Roy program. A broken file raises the same RoyError the normal
+    compile path would raise, so the caller reports it the same way."""
+    errors = []
+    _SRC.clear()
+    remember_source(None, src)
+    toks = lex(src, errors)
+    parser = Parser(toks)
+    parser.errors = errors
+    parser.program()
+    if parser.errors:
+        raise combine_errors(parser.errors,
+                             note="one error per line, in file order")
+    return parser.website
+
+
+def website_escape(s):
+    return (s.replace("&", "&amp;").replace("<", "&lt;")
+             .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def website_button_target(model, key):
+    for ev in model["events"]:
+        if ev["button"] == key:
+            return ev["page"]
+    return None
+
+
+def website_html(model):
+    out = []
+    out.append("<!doctype html>")
+    out.append('<html lang="en">')
+    out.append("<head>")
+    out.append('<meta charset="utf-8">')
+    out.append('<meta name="viewport" content="width=device-width, '
+               'initial-scale=1">')
+    out.append(f"<title>{website_escape(model['name'])}</title>")
+    out.append('<link rel="stylesheet" href="style.css">')
+    out.append("</head>")
+    out.append("<body>")
+    for i, page in enumerate(model["pages"]):
+        hidden = "" if i == 0 else " hidden"
+        out.append(f'<section class="page" id="page-{page["name"]}"{hidden}>')
+        for el in page["elements"]:
+            if el["kind"] == "heading":
+                cls = " ".join(el["styles"])
+                attr = f' class="{cls}"' if cls else ""
+                out.append(f"<h1{attr}>{website_escape(el['text'])}</h1>")
+            elif el["kind"] == "paragraph":
+                out.append(f"<p>{website_escape(el['text'])}</p>")
+            elif el["kind"] == "button":
+                target = website_button_target(model, el["key"])
+                data = f' data-page="{target}"' if target else ""
+                out.append(f"<button{data}>"
+                           f"{website_escape(el['label'])}</button>")
+        out.append("</section>")
+    out.append('<script src="script.js"></script>')
+    out.append("</body>")
+    out.append("</html>")
+    return "\n".join(out) + "\n"
+
+
+def website_css(model):
+    out = []
+    out.append("body { font-family: system-ui, -apple-system, sans-serif; "
+               "margin: 0; padding: 2rem; line-height: 1.6; "
+               "color: #111827; background: #ffffff; }")
+    out.append(".page { max-width: 720px; margin: 0 auto; }")
+    out.append("h1 { font-size: 2rem; margin: 0 0 1rem; }")
+    out.append("p { margin: 0 0 1rem; }")
+    out.append("button { font: inherit; padding: 0.5rem 1rem; "
+               "border: 1px solid #111827; background: #ffffff; "
+               "color: #111827; cursor: pointer; }")
+    out.append("h1.blue { color: #2563eb; }")
+    out.append("h1.italic { font-style: italic; }")
+    if model["theme"] == "dark":
+        out.append("body { background: #111827; color: #f9fafb; }")
+        out.append("button { background: #1f2937; color: #f9fafb; "
+                   "border-color: #4b5563; }")
+    if model["modern"]:
+        out.append("body { padding: 3rem 2rem; }")
+        out.append("button { border-radius: 999px; padding: 0.6rem 1.4rem; }")
+    if model["responsive"]:
+        out.append("@media (max-width: 600px) {")
+        out.append("  body { padding: 1rem; }")
+        out.append("  h1 { font-size: 1.5rem; }")
+        out.append("}")
+    return "\n".join(out) + "\n"
+
+
+def website_js(model):
+    out = []
+    out.append("function showPage(name) {")
+    out.append('  document.querySelectorAll(".page").forEach(function (s) { '
+               "s.hidden = true; });")
+    out.append('  var el = document.getElementById("page-" + name);')
+    out.append("  if (el) { el.hidden = false; }")
+    out.append("}")
+    out.append('document.querySelectorAll("button[data-page]").forEach('
+               "function (b) {")
+    out.append('  b.addEventListener("click", function () { '
+               'showPage(b.getAttribute("data-page")); });')
+    out.append("});")
+    first = model["pages"][0]["name"] if model["pages"] else "home"
+    out.append(f'showPage("{first}");')
+    return "\n".join(out) + "\n"
+
+
+def website_generate(model, out_dir):
+    """Write index.html, style.css and script.js for a website model
+    into out_dir, and give back the three paths written."""
+    os.makedirs(out_dir, exist_ok=True)
+    files = {"index.html": website_html(model),
+             "style.css": website_css(model),
+             "script.js": website_js(model)}
+    paths = []
+    for name in ("index.html", "style.css", "script.js"):
+        path = os.path.join(out_dir, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(files[name])
+        paths.append(path)
+    return paths
+
+
+def website_explain(model):
+    """The plain-English outline of a website, for `roy explain`."""
+    out = [f"build a website called {model['name']}"]
+    for page in model["pages"]:
+        out.append(f"add a {page['label'].lower()} page")
+        for el in page["elements"]:
+            if el["kind"] == "heading":
+                line = f"add a heading that says {el['text']!r}"
+                if el["styles"]:
+                    line += ", made " + " and ".join(el["styles"])
+                out.append(line)
+            elif el["kind"] == "paragraph":
+                out.append(f"add a paragraph that says {el['text']!r}")
+            elif el["kind"] == "button":
+                out.append(f"add a button that says {el['label']!r}")
+    if model["theme"] == "dark":
+        out.append("use a modern dark design" if model["modern"]
+                   else "use a dark design")
+    if model["responsive"]:
+        out.append("make it work on mobile and desktop")
+    for ev in model["events"]:
+        out.append(f"when someone clicks the {ev['button']} button, "
+                   f"open the {ev['page']} page")
+    out.append("start the website")
+    return out
+
+
+def website_serve(out_dir, port=18080):
+    """Serve a generated website folder on localhost until stopped."""
+    import functools
+    import http.server
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler,
+                                directory=out_dir)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", port), handler) as httpd:
+        print(f"Serving {out_dir} at http://localhost:{port}/ "
+              "(Ctrl-C to stop)")
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print()
 
 
 def _compiler():
@@ -15242,7 +15797,7 @@ VERSION = "Roy 0.38 (roy toolchain)"
 
 # Every command the toolchain answers to. Kept here so `roy api`, `usage()`
 # and the argument parser all read one list.
-COMMANDS = {"run", "build", "emit", "llvm", "js", "html", "check", "prompt", "learn",
+COMMANDS = {"run", "build", "emit", "llvm", "js", "html", "web", "check", "prompt", "learn",
             "doctor", "repl", "test", "fmt", "fix", "version", "help",
             "new", "explain", "practice", "try", "lib", "project", "agent",
             "agents", "api", "install", "update", "debug", "publish",
@@ -15254,7 +15809,7 @@ COMMANDS = {"run", "build", "emit", "llvm", "js", "html", "check", "prompt", "le
 
 def usage(code=0):
     print(__doc__)
-    print("commands: run build emit html check api prompt learn explain practice "
+    print("commands: run build emit html web check api prompt learn explain practice "
           "try lib project agent agents doctor repl test fmt fix new version help "
           "publish install update list doc debug ci bench gdb lldb registry android "
           "keys verify untrust llvm")
@@ -15345,6 +15900,34 @@ LINK LITERALS
     print(link:google.com(button="Google"))   # custom text
     Only http, https and mailto become clickable; javascript:/data: are
     treated as plain web addresses.
+
+WEBSITES IN PLAIN WORDS
+    A website file holds website lines only, no other Roy. Build it with
+    roy web file.roy (writes index.html, style.css, script.js into a
+    folder named after the website, next to the file) or serve it with
+    roy run file.roy (http://localhost:18080/). roy check file.roy
+    checks it. roy explain file.roy reads it back in plain English.
+    create a website called MySite
+    add a homepage
+    add a contact page
+    add a heading "Welcome"
+    add a paragraph "I build things."
+    add a button "Send"
+    add a contact button
+    make the heading blue
+    make the heading italic
+    use a dark design
+    use a modern dark design
+    make it responsive
+    make it work on mobile and desktop
+    when someone clicks the contact button
+        open the contact page
+    start the website
+    Content (heading, paragraph, button) goes on the homepage. A page
+    added with add a X page is a place a button can open. A button opens
+    a page only through a when rule. The when body holds only open lines.
+    start the website goes last. A wrong line fails with a sentence and
+    a fix, before anything is written.
 
 BUILTINS
     print len ints floats ask ask_int ask_float ask_bool
@@ -16837,6 +17420,8 @@ def explain_lines(src):
     if parser.errors:
         raise combine_errors(parser.errors,
                              note="one error per line, in file order")
+    if parser.website is not None:
+        return website_explain(parser.website)
     out = []
     explain_stmts(stmts, 0, out, set())
     return out
@@ -19724,6 +20309,7 @@ def compile_to_js(src, base_dir="."):
     if parser.errors:
         raise combine_errors(parser.errors,
                              note="one error per line, in file order")
+    _reject_website(parser)
     ast = splice_imports(ast, base_dir, set(), parser.stmt_lines)
     return GenJS(ast).gen()
 
@@ -20627,6 +21213,47 @@ def main(argv):
         if a.startswith("-"):
             continue
         script_args.append(a)
+
+    # a website file never goes down the normal compile path: it is
+    # parsed once here, and routed to the website commands below. A
+    # normal file parses again in the compile step, which is cheap.
+    website = None
+    if cmd in ("check", "web", "run", "emit", "build", "js", "llvm", "html"):
+        try:
+            website = parse_website(src)
+        except RoyError as e:
+            compile_error(e, "compile")
+    if website is not None:
+        if cmd == "check":
+            if JSON_MODE:
+                json_out({"ok": True, "cmd": "check", "file": src_path,
+                          "line": None, "text": None, "message": "no errors",
+                          "hint": None})
+            else:
+                print(f"ok  {src_path}")
+            return
+        out_dir = os.path.join(base_dir, website["name"])
+        if cmd == "web":
+            paths = website_generate(website, out_dir)
+            if JSON_MODE:
+                json_out({"ok": True, "cmd": "web", "file": src_path,
+                          "folder": out_dir, "files": paths})
+            else:
+                print(f"wrote {out_dir}")
+                for p in paths:
+                    print(f"  {p}")
+            return
+        if cmd == "run":
+            website_generate(website, out_dir)
+            if JSON_MODE:
+                json_out({"ok": True, "cmd": "run", "file": src_path,
+                          "folder": out_dir,
+                          "url": "http://localhost:18080/"})
+            website_serve(out_dir)
+            return
+        raise RoyError("this is a website file, build it with `roy web`",
+                       "roy web <file> writes the website, "
+                       "roy run <file> serves it", code=EXIT_USAGE)
 
     if cmd == "check":
         # parse + typecheck only: no C compiler, no binary. This is the loop
