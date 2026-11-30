@@ -1,0 +1,11 @@
+create a website called MyPortfolio
+add a homepage
+add a contact page
+add a heading "Welcome to my portfolio"
+add a paragraph "I build software and applications"
+add a contact button
+when someone clicks the contact button
+    open the contact page
+use a modern dark design
+make it work on mobile and desktop
+start the website
