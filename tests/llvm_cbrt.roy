@@ -29,16 +29,33 @@ check(cbrt(r) == 2, "reassignment updates the constant")
 check(cbrt(late) == 0, "use before assignment reads the zero slot")
 late = 27
 
-# A recipe parameter keeps the runtime call: f(15) ==
-# 2.4662120743304703 is false, because libm gives 2.4662120743304699,
-# one ulp below the correctly-rounded fold. The argument is built at
-# run time so gcc cannot fold it either. 27 used to be the probe, but
-# the Windows C library correctly rounds cbrt(27) to exactly 3, so 27
-# cannot tell a fold from a runtime call there; 15 is inexact by one
-# ulp on both glibc and the Windows C library (checked 30 Nov 2026).
+# A recipe parameter keeps the runtime call. The parameter is named
+# n, the same name as the top level n = 27 above, so a constant map
+# that leaked across the recipe boundary would fold cbrt(n) to
+# cbrt(27), exactly 3. The argument is built at runtime, len(args())
+# + 15, so the true answer is cbrt(15), about 2.466 on every library,
+# never 3. The old check compared against the correctly rounded fold
+# of 15, 2.4662120743304703, and relied on the C library being one ulp
+# low. That cannot work on Windows: run 3 on real Windows still
+# failed with the 15 probe, because the Windows C library correctly
+# rounds cbrt(15) too, so the folded value and the runtime value are
+# the same number there. Microsoft documents the UCRT as within one
+# ulp of the correctly rounded result, with results that may vary by
+# CPU and OS version, so no single probe value can separate a fold
+# from a runtime call on every platform. Measured 30 Nov 2026: glibc
+# and libmingwex disagree on fold or inexact for 36 of the values
+# 2 to 60, and Wine's own ucrtbase is a third pattern again. Compare
+# against 3 instead, which only a leaked fold can produce. This still
+# guards the real bug, a constant leaking into a recipe parameter,
+# and it passes on any library whose cbrt(15) is within a ulp or two
+# of the true value, which is every library in play.
+# Stage 13 cbrt: recipe parameter check compares against 3, not the
+# correctly rounded fold of 15, because the UCRT correctly rounds
+# cbrt(15) and no probe value can separate a fold from a runtime
+# call on every platform.
 def cube_param(n: int) -> float:
     return cbrt(n)
-check(not (cube_param(len(args()) + 15) == 2.4662120743304703), "a recipe parameter keeps the runtime call")
+check(not (cube_param(len(args()) + 15) == 3), "a recipe parameter keeps the runtime call")
 
 # A loop variable is not the old constant.
 i = 27
