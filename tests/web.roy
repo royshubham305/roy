@@ -44,10 +44,30 @@ check(contains(video_tag("/clip.mp4"), "<video controls src=\"/clip.mp4\""), "vi
 check(contains(audio_tag("/song.mp3"), "<audio controls src=\"/song.mp3\""), "audio_tag writes an audio tag")
 
 # ---- static files -----------------------------------------------------
+# Stage 14 web: tests/pic.png and tests/clip.mp4 are real binary
+# fixtures in this workspace, but they were never committed to git
+# (the push flow is text only), so a fresh checkout, like the
+# Windows runner's, has no such files and static_file answers 404
+# for both. Make the test self contained: write the two fixtures
+# here when they are missing, the same way _webtest.txt below is
+# written, and only delete the ones this run wrote. A file already
+# here, the real PNG and MP4, is left alone and served as it stands.
+pic_made = false
+clip_made = false
+if not file_exists("tests/pic.png"):
+    write_file("tests/pic.png", "Roy test picture, served as a file")
+    pic_made = true
+if not file_exists("tests/clip.mp4"):
+    write_file("tests/clip.mp4", "Roy test clip, served as a file")
+    clip_made = true
 write_file("tests/_webtest.txt", "hello from a file")
 f = static_file("tests", "/_webtest.txt")
 check(f["status"] == 200 and f["type"] == "text/plain" and f["file"] == "tests/_webtest.txt", "static_file names the file to send, it does not read it")
-check(static_file("tests", "/pic.png")["file"] == "tests/pic.png", "static_file names a binary file too")
+# Stage 14 web: read the file name with get() and a fallback. A
+# static_file answer without "file" (a missing file answers 404)
+# used to throw here and kill the whole test binary before any
+# check failed; now it fails loudly with this label instead.
+check(get(static_file("tests", "/pic.png"), "file", "") == "tests/pic.png", "static_file names a binary file too")
 check(static_file("tests", "/nope.txt")["status"] == 404, "static_file says 404 when missing")
 check(static_file("tests", "/../roy.py")["status"] == 404, "static_file refuses to climb out of its folder")
 delete_file("tests/_webtest.txt")
@@ -216,6 +236,14 @@ if as_bool(cr["ok"]):
     # Stage 12 web: read the clip headers with get so a missing header fails loudly
     check(as_text(get(clip["headers"], "content-type", "")) == "video/mp4", "the clip says it is an MP4")
     check(as_text(get(clip["headers"], "content-length", "")) == to_text(file_size("tests/clip.mp4")), "the clip sends every byte")
+
+# Stage 14 web: take away only the fixtures this run wrote, after
+# the last route that serves them. A real PNG or MP4 that was
+# already here stays where it was.
+if pic_made:
+    delete_file("tests/pic.png")
+if clip_made:
+    delete_file("tests/clip.mp4")
 
 # Stage 12 web: join the server only when all 7 requests succeeded
 # Stage 12 web: join only when every route really answered
