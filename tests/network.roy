@@ -1,0 +1,35 @@
+# Raw sockets: open a TCP connection, send text, read the reply. The
+# server here is the same tiny server the concurrency suite uses, on a
+# local port, so the test needs no network.
+
+def hello(req: dict) -> val:
+    return "hello from " + as_text(req["path"])
+
+def serve_one(port: int):
+    serve(port, hello, 1)
+
+t = spawn(serve_one, 18096)
+sleep(1)
+s = socket_connect("127.0.0.1", 18096)
+socket_send(s, "GET /world HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+# a reply can arrive in more than one read, so keep reading until the
+# body is here or the server closes the socket
+reply = ""
+tries = 0
+while not contains(reply, "hello from /world") and tries < 10:
+    chunk = socket_recv(s)
+    if chunk == "":
+        break
+    reply = reply + chunk
+    tries = tries + 1
+check(starts_with(reply, "HTTP/1.1 200 OK"), "the server answers 200")
+check(contains(reply, "hello from /world"), "the reply carries the path")
+check(socket_close(s) == 1, "closing the socket says yes")
+check(wait(t) == 1, "the server thread finished")
+
+def bad_socket() -> val:
+    return box(socket_connect("127.0.0.1", 1))
+r = attempt(bad_socket)
+check(not as_bool(r["ok"]), "a refused connection stops with a sentence")
+
+say "network ok"

@@ -1,0 +1,90 @@
+# interp.roy - values written inside text, and how text reads back.
+
+# ---- a value between braces -------------------------------------------
+name = "Ada"
+n = 3
+price = 4.5
+flag = 2 > 1
+say "hello {name}"
+check("hello {name}" == "hello Ada", "a name")
+check("count {n}" == "count 3", "a whole number")
+check("price {price}" == "price 4.5", "a decimal")
+check("flag {flag}" == "flag true", "a yes/no answer says true")
+check("off {not flag}" == "off false", "and false")
+
+# ---- anything that is one expression works ----------------------------
+xs = list()
+push(xs, 10)
+push(xs, 20)
+d = dict()
+d["who"] = "Bo"
+d["n"] = 7
+check("sum {n + 2}" == "sum 5", "a sum")
+check("twice {n * 2}" == "twice 6", "a product")
+check("big {n > 2}" == "big true", "a comparison")
+check("who {d["who"]}" == "who Bo", "a record key")
+check("seven {d["n"] + 1}" == "seven 8", "a key used as a number")
+check("items {len(xs)}" == "items 2", "a call")
+check("first {xs[0]}" == "first 10", "an item")
+check("up {upper(name)}" == "up ADA", "a function on text")
+check("both {name} and {n}" == "both Ada and 3", "two of them")
+check("{n}" == "3", "text that is only a value")
+
+# ---- joins still work, and bools read as words ------------------------
+check("ready " + flag == "ready true", "joining a yes/no answer")
+check(to_text(flag) == "true", "to_text on a bool")
+check(to_text(not flag) == "false", "to_text on the other one")
+check("a" + n + flag == "a3true", "three parts joined")
+
+# ---- braces that are really braces ------------------------------------
+check("{{ and }}" == '{ and }', "double braces write one brace")
+check("map {{1, 2}}" == 'map {1, 2}', "doubled braces are not a swap")
+brace = "{" + "n" + "}"
+check('{n} stays' == brace + " stays", "single quotes never substitute")
+check("back \{name}" == 'back {name}', "a backslash brace is a brace")
+
+# ---- a text block keeps its braces too --------------------------------
+raw = '''{"title": "x", "list": [1, 2]}'''
+check(has(json_parse(raw), "title"), "a block still parses as JSON")
+check("see {raw}" == "see " + raw, "a block stays as typed")
+
+# ---- the shapes a Python or JavaScript writer types -------------------
+check(f"value {n}" == "value 3", "a Python f-string is the same text")
+check(f"{{n}}" == '{n}', "and its doubled braces still write one brace")
+check(`sum ${n * 2}` == "sum 6", "a JS template literal fills in too")
+check(`plain {x} text` == 'plain {x} text', "but a bare brace stays as typed")
+
+# ---- inside functions, loops and files --------------------------------
+def shout(who: str, count: int) -> str:
+    out = ""
+    i = 0
+    while i < count:
+        out = out + upper(who) + " "
+        i = i + 1
+    return out
+
+
+check("loud {shout("hi", 2)}" == "loud HI HI ", "a call inside text")
+
+row = dict()
+row["id"] = 9
+line = "id {row["id"]} ok"
+check(line == "id 9 ok", "built once, used twice")
+check(len(line) == 7, "and it has a real length")
+
+for i in 1..3:
+    if i is 2:
+        check("loop {i}" == "loop 2", "a loop counter inside text")
+
+# ---- numbers keep their shape ----------------------------------------
+check("big {1000000 * 1000000}" == "big 1000000000000", "64-bit maths in text")
+check("neg {-7}" == "neg -7", "a minus sign")
+check("div {7 / 2}" == "div 3.5", "floating division")
+check("whole {7 // 2}" == "whole 3", "integer division")
+
+# ---- text written to a file comes back the same ----------------------
+write_file("roy_interp.txt", "value {n + 100}\n")
+check(strip(read_file("roy_interp.txt")) == "value 103", "through a file")
+delete_file("roy_interp.txt")
+
+say "interpolation: all checks ran"

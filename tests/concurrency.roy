@@ -1,0 +1,89 @@
+# concurrency.roy - Phase 4 threads, channels, futures, and the network.
+# A thread runs a recipe that takes nothing, or one or two whole numbers,
+# like a channel or a mutex number. A value travels through a channel,
+# never by sharing a name, because the record and list runtime is not
+# locked. A thread that fails stops the whole program unless it uses
+# attempt() inside the thread.
+
+def work():
+    print("hello from a thread")
+
+def make_answer() -> val:
+    return box(6 * 7)
+
+def sender(c: int):
+    send(c, box(42))
+    send(c, box("done"))
+
+def hello(req: dict) -> val:
+    return "hello from " + as_text(req["path"])
+
+def serve_one(port: int):
+    serve(port, hello, 1)
+
+def try_get() -> val:
+    return http_get("http://127.0.0.1:18099/world")
+
+def try_https() -> val:
+    return http_get("https://example.com")
+
+# threads and futures
+t = spawn(work)
+check(wait(t) == 1, "spawn and wait")
+f = async(make_answer)
+check(as_int(await(f)) == 42, "async and await")
+
+# channels
+ch = channel()
+t2 = spawn(sender, ch)
+check(as_int(recv(ch)) == 42, "channel sends a number")
+check(recv(ch) == "done", "channel sends text")
+check(wait(t2) == 1, "the sender thread finished")
+
+# mutex
+m = mutex()
+lock(m)
+unlock(m)
+check(True, "mutex lock and unlock")
+
+# a local server and an HTTP client, with a retry for the startup race
+t3 = spawn(serve_one, 18099)
+r = attempt(try_get)
+tries = 0
+while not as_bool(r["ok"]) and tries < 5:
+    sleep(1)
+    r = attempt(try_get)
+    tries = tries + 1
+check(as_bool(r["ok"]), "http_get reaches the server")
+got = r["value"]
+check(got["status"] == 200, "the server answers 200")
+check(got["body"] == "hello from /world", "the server answers the path")
+check(wait(t3) == 1, "the server thread finished")
+
+# http_post reaches the same server
+def try_post() -> val:
+    return http_post("http://127.0.0.1:18098/post", "hello")
+
+t4 = spawn(serve_one, 18098)
+p = attempt(try_post)
+tries = 0
+while not as_bool(p["ok"]) and tries < 5:
+    sleep(1)
+    p = attempt(try_post)
+    tries = tries + 1
+check(as_bool(p["ok"]), "http_post reaches the server")
+posted = p["value"]
+check(posted["status"] == 200, "http_post answers 200")
+check(posted["body"] == "hello from /post", "http_post answers the path")
+check(wait(t4) == 1, "the second server thread finished")
+
+# https works: a secure fetch to example.com gives status 200. If there
+# is no network, the fetch fails with a connection sentence, never with
+# the old "not supported" message.
+h = attempt(try_https)
+if as_bool(h["ok"]):
+    got_https = h["value"]
+    check(got_https["status"] == 200, "https fetch gives 200")
+else:
+    check(not contains(as_text(h["error"]), "not supported"), "https is supported")
+say "concurrency ok"

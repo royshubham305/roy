@@ -1,0 +1,24 @@
+# The ui_ builtins: a real Android screen, previewed as text here.
+# On a computer there is no screen, so each call describes what it
+# would put on the screen, and ui_value() gives back an empty string,
+# because there is no input to read. On Android the same calls build
+# real Android views through RoyUI.
+
+def go():
+    ui_toast("Tapped.")
+
+check(ui_screen("Home") == 1, "ui_screen returns 1")
+check(ui_text("hello") == 1, "ui_text returns 1")
+check(ui_heading("Services") == 1, "ui_heading returns 1")
+check(ui_button("Go", go) == 1, "ui_button returns 1")
+check(ui_input("name", "Full name") == 1, "ui_input returns 1")
+opts = list()
+push(opts, "Web")
+push(opts, "SEO")
+check(ui_choice("service", opts) == 1, "ui_choice returns 1")
+check(ui_value("name") == "", "ui_value is empty in preview")
+check(ui_card("Web", "A website.", "from $20") == 1, "ui_card returns 1")
+check(ui_image("logo") == 1, "ui_image returns 1")
+check(ui_toast("Saved.") == 1, "ui_toast returns 1")
+check(ui_open("https://example.com") == 1, "ui_open returns 1")
+check(ui_show() == 1, "ui_show returns 1")

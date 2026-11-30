@@ -1,0 +1,90 @@
+# Power Down: a daily 5 by 5 lamp puzzle. Tap a lamp and it flips
+# itself and its neighbours up, down, left and right; turn every lamp
+# off to win. A puzzle is made by flipping random lamps on an empty
+# board, so reversing those flips always solves it. The board is one
+# line of 25 characters, "1" for a lamp that is on and "0" for one
+# that is off, read row by row. Rows and columns are 1 to 5, the way
+# a player counts them.
+
+def pd_new() -> str:
+    return "0000000000000000000000000"
+
+def pd_lamp(board: str, row: int, col: int) -> bool:
+    return char_at(board, (row - 1) * 5 + (col - 1)) == "1"
+
+def pd_flip(board: str, row: int, col: int) -> str:
+    out = ""
+    for i in range(25):
+        r = i // 5 + 1
+        c = i % 5 + 1
+        hit = (r == row and c == col) or (r == row - 1 and c == col) or (r == row + 1 and c == col) or (r == row and c == col - 1) or (r == row and c == col + 1)
+        lit = char_at(board, i) == "1"
+        if hit:
+            lit = not lit
+        if lit:
+            out = out + "1"
+        else:
+            out = out + "0"
+    return out
+
+def pd_solved(board: str) -> bool:
+    return board == pd_new()
+
+def pd_count_on(board: str) -> int:
+    n = 0
+    for i in range(25):
+        if char_at(board, i) == "1":
+            n = n + 1
+    return n
+
+def pd_board_text(board: str) -> str:
+    out = ""
+    for r in range(1, 6):
+        line = ""
+        for c in range(1, 6):
+            if pd_lamp(board, r, c):
+                line = line + "🟡"
+            else:
+                line = line + "⬛"
+            if c < 5:
+                line = line + " "
+        out = out + line
+        if r < 5:
+            out = out + "\n"
+    return out
+
+def pd_share_grid(board: str) -> str:
+    out = ""
+    for r in range(1, 6):
+        line = ""
+        for c in range(1, 6):
+            if pd_lamp(board, r, c):
+                line = line + "🟡"
+            else:
+                line = line + "⬛"
+        out = out + line
+        if r < 5:
+            out = out + "\n"
+    return out
+
+def pd_daily_seed(year: int, month: int, day: int) -> int:
+    return year * 10000 + month * 100 + day
+
+def pd_make_puzzle(seed: int, taps: int) -> dict:
+    seed(seed)
+    board = pd_new()
+    for i in range(taps):
+        row = rand_int(1, 5)
+        col = rand_int(1, 5)
+        board = pd_flip(board, row, col)
+    made = dict()
+    made["board"] = board
+    made["par"] = taps
+    return made
+
+def pd_time_text(seconds: int) -> str:
+    m = seconds // 60
+    s = seconds % 60
+    if s < 10:
+        return to_text(m) + ":0" + to_text(s)
+    return to_text(m) + ":" + to_text(s)

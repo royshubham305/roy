@@ -1,0 +1,8 @@
+#!/usr/bin/env roy
+# greet.roy - say hello to the name you pass on the command line.
+#   ./greet.roy Ada Lovelace
+
+name = arg(0)
+if name is "": name = "world"
+say "hello,", name
+say "you gave", arg_count(), "argument(s)"

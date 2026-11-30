@@ -1,0 +1,213 @@
+# web.roy - a small web framework on top of serve().
+# The handler takes a request record (method, path, body) and gives back
+# text, which serve answers as HTML, or a response record with status,
+# type, body and location. These helpers build those answers. A plain
+# string is a 200 page in HTML; use ok(), not_found(), redirect() or
+# json_out() when the answer needs a status, a type or a location.
+# static_file() serves any file (html, css, js, json, txt, svg, images,
+# video, audio) from a folder on disk, as binary, so a Roy website works
+# like a normal website. file_response() is the record behind it.
+
+def html_escape(s: str) -> str:
+    out = replace(s, "&", "&amp;")
+    out = replace(out, "<", "&lt;")
+    out = replace(out, ">", "&gt;")
+    out = replace(out, "\"", "&quot;")
+    return replace(out, "'", "&#39;")
+
+def page(title: str, body: str) -> str:
+    head = '<!doctype html><html><head><meta charset="utf-8"><title>' + title + '</title><style>body{font-family:sans-serif;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.5}input,button{font-size:16px;padding:8px}input{width:70%}ul{padding-left:20px}</style></head><body>'
+    return head + body + '</body></html>'
+
+def content_type(path: str) -> str:
+    ext = lower(path_ext(path))
+    if ext == ".html" or ext == ".htm":
+        return "text/html"
+    if ext == ".css":
+        return "text/css"
+    if ext == ".js":
+        return "text/javascript"
+    if ext == ".json":
+        return "application/json"
+    if ext == ".png":
+        return "image/png"
+    if ext == ".jpg" or ext == ".jpeg":
+        return "image/jpeg"
+    if ext == ".gif":
+        return "image/gif"
+    if ext == ".webp":
+        return "image/webp"
+    if ext == ".avif":
+        return "image/avif"
+    if ext == ".bmp":
+        return "image/bmp"
+    if ext == ".ico":
+        return "image/x-icon"
+    if ext == ".svg":
+        return "image/svg+xml"
+    if ext == ".mp4":
+        return "video/mp4"
+    if ext == ".webm":
+        return "video/webm"
+    if ext == ".mov":
+        return "video/quicktime"
+    if ext == ".mp3":
+        return "audio/mpeg"
+    if ext == ".wav":
+        return "audio/wav"
+    if ext == ".ogg":
+        return "audio/ogg"
+    if ext == ".pdf":
+        return "application/pdf"
+    if ext == ".txt":
+        return "text/plain"
+    return "application/octet-stream"
+
+def ok(body: str) -> dict:
+    r = dict()
+    r["status"] = 200
+    r["type"] = "text/html"
+    r["body"] = body
+    return r
+
+def ok_type(body: str, ctype: str) -> dict:
+    r = dict()
+    r["status"] = 200
+    r["type"] = ctype
+    r["body"] = body
+    return r
+
+def not_found() -> dict:
+    r = dict()
+    r["status"] = 404
+    r["type"] = "text/html"
+    r["body"] = page("Not found", "<h1>Not found</h1><p>That page is not here.</p>")
+    return r
+
+def redirect(url: str) -> dict:
+    r = dict()
+    r["status"] = 302
+    r["type"] = "text/html"
+    r["body"] = ""
+    r["location"] = url
+    return r
+
+def json_out(v: val) -> dict:
+    r = dict()
+    r["status"] = 200
+    r["type"] = "application/json"
+    r["body"] = json_text(v)
+    return r
+
+def path_only(path: str) -> str:
+    i = find(path, "?")
+    if i == -1:
+        return path
+    return substr(path, 0, i)
+
+def query_of(path: str) -> str:
+    i = find(path, "?")
+    if i == -1:
+        return ""
+    return substr(path, i + 1, len(path) - i - 1)
+
+def param_of(data: str, name: str) -> str:
+    parts = split(data, "&")
+    for part in parts:
+        p = as_text(part)
+        if starts_with(p, name + "="):
+            return url_decode(substr(p, len(name) + 1, len(p) - len(name) - 1))
+    return ""
+
+def query_param(path: str, name: str) -> str:
+    return param_of(query_of(path), name)
+
+def form_param(body: str, name: str) -> str:
+    return param_of(body, name)
+
+def file_response(path: str) -> dict:
+    r = dict()
+    r["status"] = 200
+    r["type"] = content_type(path)
+    r["body"] = ""
+    r["file"] = path
+    return r
+
+def img_tag(src: str, alt: str) -> str:
+    return "<img src=\"" + html_escape(src) + "\" alt=\"" + html_escape(alt) + "\" style=\"max-width:100%\">"
+
+def video_tag(src: str) -> str:
+    return "<video controls src=\"" + html_escape(src) + "\" style=\"max-width:100%\"></video>"
+
+def audio_tag(src: str) -> str:
+    return "<audio controls src=\"" + html_escape(src) + "\"></audio>"
+
+def static_file(root: str, path: str) -> dict:
+    if contains(path, ".."):
+        return not_found()
+    p = path_only(path)
+    if starts_with(p, "/"):
+        p = substr(p, 1, len(p) - 1)
+    full = path_join(root, p)
+    if not file_exists(full):
+        return not_found()
+    return file_response(full)
+
+def security_headers() -> dict:
+    h = dict()
+    h["X-Content-Type-Options"] = "nosniff"
+    h["X-Frame-Options"] = "DENY"
+    h["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    h["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    return h
+
+def secure(resp: dict) -> dict:
+    resp["headers"] = security_headers()
+    return resp
+
+def csrf_field(token: str) -> str:
+    return "<input type=\"hidden\" name=\"csrf\" value=\"" + html_escape(token) + "\">"
+
+def cookie_of(req: dict, name: str) -> str:
+    if has(req, "cookies"):
+        return get(req["cookies"], name, "")
+    return ""
+
+def set_cookie(name: str, value: str, max_age: int) -> str:
+    return name + "=" + value + "; Max-Age=" + to_text(max_age) + "; Path=/; HttpOnly"
+
+def login_user(req: dict, secret: str, max_age: int) -> str:
+    return session_user(cookie_of(req, "session"), secret, max_age)
+
+def client_ip(req: dict) -> str:
+    if has(req, "ip"):
+        return as_text(get(req, "ip", ""))
+    return ""
+
+def rate_limited(req: dict, max_requests: int, window_seconds: int) -> bool:
+    ip = client_ip(req)
+    if ip == "":
+        return False
+    if window_seconds <= 0:
+        window_seconds = 60
+    if max_requests <= 0:
+        max_requests = 1
+    bucket = to_int(now() / window_seconds)
+    key = "rl:" + ip + ":" + to_text(bucket)
+    seen = recall(key)
+    count = 0
+    if kind_of(seen) == "null":
+        count = 1
+    else:
+        count = to_int(as_text(seen)) + 1
+    store(key, count)
+    if count > max_requests:
+        return True
+    return False
+
+def too_many() -> dict:
+    r = dict()
+    r["status"] = 429
+    r["type"] = "text/html"
+    r["body"] = page("Too many requests", "<h1>Too many requests</h1><p>Slow down and try again in a little while.</p>")
+    return r

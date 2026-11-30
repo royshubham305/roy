@@ -1,0 +1,277 @@
+# `roy fix`: rewrite foreign-flavoured code into house Roy.
+# Recipes only, no top level code. A faithful port of fix_line,
+# fix_source and fix_file in roy.py, plus the `fix` branch of
+# main(): directory walk, per-file results, and the --json envelope.
+# One deliberate difference: a file that cannot be read reports the
+# operating system reason for the two cases Roy can tell apart
+# (missing, or a directory); Python also reports the strerror for a
+# permission failure, which Roy cannot read.
+import "cmd_json.roy"
+
+def phaseb_is_word_char(c: str) -> bool:
+    return is_alpha(c) or is_digit(c) or c == "_"
+
+def phaseb_fix_line(line: str, notes: val, lineno: int) -> str:
+    chars_list = chars(line)
+    n = len(chars_list)
+    out = list()
+    i = 0
+    in_str = ""
+    comment = ""
+    while i < n:
+        c = as_text(chars_list[i])
+        if in_str != "":
+            push(out, c)
+            if c == "\\" and i + 1 < n:
+                push(out, as_text(chars_list[i + 1]))
+                i = i + 2
+            elif c == in_str:
+                in_str = ""
+                i = i + 1
+            else:
+                i = i + 1
+        elif c == "`":
+            rest = substr(line, i + 1, n - (i + 1))
+            close = find(rest, "`")
+            if close < 0:
+                push(out, c)
+                i = i + 1
+            else:
+                body = substr(rest, 0, close)
+                body = replace(body, "${", "{")
+                body = replace(body, '"', '\\"')
+                push(out, '"' + body + '"')
+                push(notes, to_text(lineno) + ': `...${x}` became "...{x}"')
+                i = i + 1 + close + 1
+        elif (c == "f" or c == "F") and i + 1 < n and (as_text(chars_list[i + 1]) == '"' or as_text(chars_list[i + 1]) == "'"):
+            prev_ok = True
+            if i > 0:
+                prev = as_text(chars_list[i - 1])
+                if phaseb_is_word_char(prev) or prev == ".":
+                    prev_ok = False
+            if prev_ok:
+                push(notes, to_text(lineno) + ': f"..." became "..."')
+                i = i + 1
+            else:
+                push(out, c)
+                i = i + 1
+        elif c == '"' or c == "'":
+            in_str = c
+            push(out, c)
+            i = i + 1
+        elif c == "#":
+            comment = substr(line, i, n - i)
+            i = n
+        elif substr(line, i, 5) == "link:":
+            j = i + 5
+            while j < n and as_text(chars_list[j]) != " " and as_text(chars_list[j]) != "\t" and as_text(chars_list[j]) != "," and as_text(chars_list[j]) != "(" and as_text(chars_list[j]) != ")":
+                j = j + 1
+            push(out, substr(line, i, j - i))
+            i = j
+        elif substr(line, i, 2) == "&&" or substr(line, i, 2) == "||":
+            word = "and"
+            if c == "|":
+                word = "or"
+            if len(out) > 0 and as_text(out[len(out) - 1]) != " " and as_text(out[len(out) - 1]) != "(" and as_text(out[len(out) - 1]) != "[":
+                push(out, " ")
+            push(out, word)
+            if i + 2 < n and not is_space(as_text(chars_list[i + 2])) and as_text(chars_list[i + 2]) != ")" and as_text(chars_list[i + 2]) != "]" and as_text(chars_list[i + 2]) != ",":
+                push(out, " ")
+            push(notes, to_text(lineno) + ": `" + substr(line, i, 2) + "` -> `" + word + "`")
+            i = i + 2
+        elif c == "!" and substr(line, i, 2) != "!=":
+            prev_ok = True
+            if len(out) > 0:
+                last = as_text(out[len(out) - 1])
+                if phaseb_is_word_char(last) or last == ".":
+                    prev_ok = False
+            if prev_ok:
+                if len(out) > 0 and as_text(out[len(out) - 1]) != " " and as_text(out[len(out) - 1]) != "(" and as_text(out[len(out) - 1]) != "[":
+                    push(out, " ")
+                push(out, "not")
+                if i + 1 < n and not is_space(as_text(chars_list[i + 1])) and as_text(chars_list[i + 1]) != ")" and as_text(chars_list[i + 1]) != "]" and as_text(chars_list[i + 1]) != ",":
+                    push(out, " ")
+                push(notes, to_text(lineno) + ": `!` -> `not`")
+                i = i + 1
+            else:
+                push(out, c)
+                i = i + 1
+        elif phaseb_is_word_char(c):
+            j = i
+            while j < n and phaseb_is_word_char(as_text(chars_list[j])):
+                j = j + 1
+            w = substr(line, i, j - i)
+            if w == "else":
+                k = j
+                while k < n and as_text(chars_list[k]) == " ":
+                    k = k + 1
+                if substr(line, k, 2) == "if" and (k + 2 >= n or not phaseb_is_word_char(as_text(chars_list[k + 2]))):
+                    push(out, "elif")
+                    push(notes, to_text(lineno) + ": `else if` -> `elif`")
+                    i = k + 2
+                else:
+                    push(out, w)
+                    i = j
+            elif w == "true" or w == "false":
+                fixed = "True"
+                if w == "false":
+                    fixed = "False"
+                push(out, fixed)
+                push(notes, to_text(lineno) + ": `" + w + "` -> `" + fixed + "`")
+                i = j
+            else:
+                push(out, w)
+                i = j
+        else:
+            push(out, c)
+            i = i + 1
+    code = join(out, "")
+    done = False
+    while not done:
+        trimmed = trim_end(code)
+        if ends_with(trimmed, ";"):
+            code = substr(trimmed, 0, len(trimmed) - 1)
+            push(notes, to_text(lineno) + ": removed a trailing `;`")
+        else:
+            done = True
+    return code + comment
+
+def phaseb_fix_source(src: str) -> val:
+    notes = list()
+    fixed = list()
+    src_lines = lines(src)
+    idx = 0
+    while idx < len(src_lines):
+        push(fixed, phaseb_fix_line(as_text(src_lines[idx]), notes, idx + 1))
+        idx = idx + 1
+    out = join(fixed, "\n")
+    if ends_with(src, "\n"):
+        out = out + "\n"
+    return {"text": out, "notes": notes}
+
+def phaseb_fix_collect(dir: str, files: val) -> val:
+    entries = list_dir(dir)
+    subdirs = list()
+    names = list()
+    for e in entries:
+        name = as_text(e)
+        full = dir + "/" + name
+        if dir == "":
+            full = name
+        if is_dir(full):
+            if not starts_with(name, "."):
+                push(subdirs, full)
+        elif ends_with(name, ".roy"):
+            push(names, name)
+    sort(names)
+    for nm in names:
+        if dir == "":
+            push(files, as_text(nm))
+        else:
+            push(files, dir + "/" + as_text(nm))
+    for d in subdirs:
+        phaseb_fix_collect(as_text(d), files)
+    return ""
+
+def phaseb_fix_file(path: str, json_mode: bool) -> val:
+    if not file_exists(path):
+        return {"ok": False, "error": "cannot read '" + path + "': No such file or directory\n  fix: pass a readable .roy file", "code": 1, "rewritten": False}
+    if is_dir(path):
+        return {"ok": False, "error": "cannot read '" + path + "': Is a directory\n  fix: pass a readable .roy file", "code": 1, "rewritten": False}
+    src = read_file(path)
+    fixed = phaseb_fix_source(src)
+    changed = as_text(get(fixed, "text", "")) != src
+    notes = get(fixed, "notes", list())
+    if not changed:
+        if not json_mode:
+            print(path + ": already clean")
+        return {"ok": True, "error": "", "code": 0, "rewritten": False}
+    write_file(path, as_text(get(fixed, "text", "")))
+    if not json_mode:
+        print(path + ": " + to_text(len(notes)) + " change(s)")
+        shown = 0
+        for note in notes:
+            if shown < 10:
+                print("  " + as_text(note))
+            shown = shown + 1
+        if len(notes) > 10:
+            print("  ... and " + to_text(len(notes) - 10) + " more")
+    return {"ok": True, "error": "", "code": 0, "rewritten": True}
+
+def phaseb_fix(args: val, json_mode: bool) -> int:
+    targets = list()
+    for a in args:
+        s = as_text(a)
+        if not starts_with(s, "-"):
+            push(targets, s)
+    if len(targets) == 0:
+        if json_mode:
+            row = dict()
+            row["ok"] = False
+            row["file"] = phaseb_null()
+            row["line"] = phaseb_null()
+            row["text"] = phaseb_null()
+            row["message"] = "roy fix needs a file or a folder"
+            row["hint"] = "try: roy fix app.roy   or   roy fix ."
+            row["cmd"] = "fix"
+            row["code"] = 2
+            phaseb_json_out(row)
+        else:
+            warn("roy: error: roy fix needs a file or a folder\n  fix: try: roy fix app.roy   or   roy fix .")
+        return 2
+    files = list()
+    for t in targets:
+        name = as_text(t)
+        if is_dir(name):
+            phaseb_fix_collect(name, files)
+        elif ends_with(name, ".roy"):
+            push(files, name)
+        else:
+            if json_mode:
+                row = dict()
+                row["ok"] = False
+                row["file"] = phaseb_null()
+                row["line"] = phaseb_null()
+                row["text"] = phaseb_null()
+                row["message"] = "'" + name + "' is not a .roy file"
+                row["hint"] = "roy fix takes .roy files or a directory"
+                row["cmd"] = "fix"
+                row["code"] = 2
+                phaseb_json_out(row)
+            else:
+                warn("roy: error: '" + name + "' is not a .roy file\n  fix: roy fix takes .roy files or a directory")
+            return 2
+    rows = list()
+    changed = 0
+    for f in files:
+        hit = phaseb_fix_file(as_text(f), json_mode)
+        if not as_bool(get(hit, "ok", False)):
+            if json_mode:
+                row = dict()
+                row["ok"] = False
+                row["file"] = as_text(f)
+                row["line"] = phaseb_null()
+                row["text"] = phaseb_null()
+                row["message"] = as_text(get(hit, "error", ""))
+                row["hint"] = phaseb_null()
+                row["cmd"] = "fix"
+                row["code"] = as_int(get(hit, "code", 1))
+                phaseb_json_out(row)
+            else:
+                warn("roy: error: " + as_text(get(hit, "error", "")))
+            return as_int(get(hit, "code", 1))
+        row = dict()
+        row["file"] = as_text(f)
+        row["rewritten"] = as_bool(get(hit, "rewritten", False))
+        push(rows, row)
+        if as_bool(get(hit, "rewritten", False)):
+            changed = changed + 1
+    if json_mode:
+        data = dict()
+        data["files"] = rows
+        data["count"] = len(rows)
+        data["changed"] = changed
+        phaseb_json_out(phaseb_envelope("fix", data))
+    elif len(rows) > 1:
+        print(to_text(changed) + " of " + to_text(len(rows)) + " file(s) rewritten")
+    return 0

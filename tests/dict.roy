@@ -1,0 +1,142 @@
+# dict.roy - records, lists and JSON built into the language.
+
+# ---- a record stores anything under a text key ----------------------
+d = dict()
+d["name"] = "Roy"
+d["year"] = 2026
+d["score"] = 9.5
+d["ready"] = true
+check(d["name"] == "Roy", "text in, text out")
+check(d["year"] == 2026, "whole number")
+check(d["score"] == 9.5, "decimal")
+check(d["ready"] == true, "true or false")
+check(len(d) == 4, "four keys")
+check(has(d, "name"), "has finds a key")
+check(not has(d, "missing"), "has says no")
+check(get(d, "missing", "spare") == "spare", "get falls back")
+check(get(d, "name", "spare") == "Roy", "get finds it")
+check(as_int(d["year"]) == 2026, "as_int")
+check(as_float(d["score"]) == 9.5, "as_float")
+check(as_text(d["name"]) == "Roy", "as_text")
+check(as_bool(d["ready"]), "as_bool")
+d["year"] = 2027
+check(d["year"] == 2027, "a key can be replaced")
+check(del_key(d, "score"), "del_key removes one")
+check(not has(d, "score") and len(d) == 3, "it is really gone")
+
+# ---- keys in order --------------------------------------------------
+k = keys(d)
+check(len(k) == 3, "three keys left")
+check(key_at(d, 0) == "name", "first key")
+check(key_at(d, 1) == "year", "second key")
+check(key_at(d, 2) == "ready", "last key")
+seen = 0
+i = 0
+while i < len(d):
+    here = key_at(d, i)
+    if len(here) > 0:
+        seen = seen + 1
+    i = i + 1
+check(seen == 3, "walked every key")
+
+# ---- a list of mixed values -----------------------------------------
+xs = list()
+push(xs, 1)
+push(xs, "two")
+push(xs, 3.5)
+check(len(xs) == 3, "three items")
+check(xs[0] == 1, "first")
+check(xs[1] == "two", "second")
+check(xs[2] == 3.5, "third")
+xs[0] = 100
+check(xs[0] == 100, "a slot can be replaced")
+check(kind_of(xs) == "list", "kind of a list")
+check(kind_of(xs[1]) == "str", "kind of an item")
+
+# ---- same compares what is stored -----------------------------------
+p = json_parse("[1, 2, 3]")
+q = json_parse("[1, 2, 3]")
+r = json_parse("[1, 2, 4]")
+check(same(p, q), "same lists")
+check(not same(p, r), "different lists")
+check(p == q, "== works too")
+check(p != r, "!= works too")
+check(same(1, 1.0), "a number is itself")
+check(same("a", "a"), "text compares as text")
+
+raw = json_parse('{"id": 42, "tags": ["a", "b"], "who": {"on": true, "off": null}, "price": 1.25}')
+raw = json_parse("{\"id\": 42, \"tags\": [\"a\", \"b\"], \"who\": {\"on\": true, \"off\": null}, \"price\": 1.25}")
+check(raw["id"] == 42, "number field")
+check(raw["tags"][1] == "b", "nested list item")
+check(raw["who"]["on"] == true, "nested record")
+check(kind_of(raw["who"]["off"]) == "null", "null reads as null")
+check(raw["price"] > 1.2 and raw["price"] < 1.3, "decimal field")
+check(len(raw) == 4, "four fields")
+check(len(raw["tags"]) == 2, "two tags")
+check(json_ok('{"a": 1}'), "json_ok accepts good text")
+check(not json_ok('{"a": 1'), "json_ok catches a missing bracket")
+check(not json_ok("nope"), "json_ok catches plain words")
+
+# ---- JSON out -------------------------------------------------------
+out = dict()
+out["title"] = "say \"hi\""
+out["n"] = 7
+out["list"] = json_parse("[1, 2]")
+check(json_text(out) == '{"title":"say \\"hi\\"","n":7,"list":[1,2]}', "json_text quotes text")
+again = json_parse(json_text(out))
+check(same(again, out), "a round trip keeps everything")
+check(json_text(p) == "[1,2,3]", "a list prints as JSON")
+
+# ---- escapes and unicode --------------------------------------------
+u = json_parse('["tab\\tnew\\nline", "caf\\u00e9", "back\\\\slash"]')
+check(u[0] == "tab\tnew\nline", "tab and newline escapes")
+check(u[1] == "café", "unicode escape")
+check(u[2] == "back\\slash", "a real backslash")
+
+# ---- records inside functions ---------------------------------------
+def make_row(name: str, points: int) -> dict:
+    row = dict()
+    row["name"] = name
+    row["points"] = points
+    return row
+
+first = make_row("ada", 9)
+check(first["name"] == "ada" and first["points"] == 9, "a record can come back from a recipe")
+
+def sum_points(a: dict, b: dict) -> int:
+    return a["points"] + b["points"]
+
+check(sum_points(first, make_row("bob", 4)) == 13, "records go into recipes")
+
+# ---- text and values mix --------------------------------------------
+check("score: " + first["points"] == "score: 9", "text plus a stored number")
+check(first["points"] + 1 == 10, "a stored number adds")
+check(first["points"] * 2 == 18, "and multiplies")
+check(10 - first["points"] == 1, "and subtracts from the other side")
+check(first["points"] / 2 == 4.5, "a slash gives a decimal")
+check(first["points"] // 2 == 4, "a double slash stays whole")
+check(first["points"] % 4 == 1, "and % gives the remainder")
+if first["points"] > 5:
+    check(true, "a stored number can be tested")
+
+# ---- a block of text typed across lines ------------------------------
+big = '''{
+  "list": [1, 2, 3],
+  "note": "two words"
+}'''
+check(json_ok(big), "a text block holds JSON")
+deep = json_parse(big)
+check(deep["list"][2] == 3, "JSON read across lines")
+check(deep["note"] == "two words", "text inside the block")
+check(len(big) > 30, "the block kept its lines")
+
+# ---- not, and, or on a stored value (BUG 12) ---------------------------
+# A stored value is a pointer in C, so plain ! and && tested the pointer
+# and every stored value read as true. These must read the value itself.
+flags = {"ok": False, "go": True}
+check((not get(flags, "ok", False)) == True, "not a stored false is true")
+check((not get(flags, "go", False)) == False, "not a stored true is false")
+check((get(flags, "ok", False) and True) == False, "stored false and true is false")
+check((get(flags, "ok", False) or True) == True, "stored false or true is true")
+check((not "") == True, "not empty text is true")
+check((not "x") == False, "not nonempty text is false")

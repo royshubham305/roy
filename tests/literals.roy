@@ -1,0 +1,39 @@
+# List and dict literals, and text indexing: the easy way to write
+# collections, so a child writes ["Asha", "Ravi"] instead of list()
+# plus push(), and {"name": "Asha"} instead of dict() plus puts.
+friends = ["Asha", "Ravi"]
+check(len(friends) == 2, "list literal has two items")
+check(friends[0] == "Asha", "first item")
+check(friends[1] == "Ravi", "second item")
+push(friends, "Meera")
+check(len(friends) == 3, "push onto a literal list")
+check(friends[2] == "Meera", "pushed item")
+empty = []
+check(len(empty) == 0, "empty list")
+nums = [1, 2, 3]
+check(len(nums) == 3, "three numbers")
+check(nums[1] == 2, "number by index")
+check(nums[0] + nums[1] + nums[2] == 6, "numbers add up")
+mixed = [1, "two", True]
+check(len(mixed) == 3, "mixed values")
+check(mixed[1] == "two", "mixed text")
+check(mixed[2] == True, "mixed bool")
+grid = [["a", "b"], ["c", "d"]]
+check(grid[1][0] == "c", "nested lists")
+check(grid[0][1] == "b", "nested list other corner")
+trail = ["a", "b",]
+check(len(trail) == 2, "trailing comma is fine")
+person = {"name": "Asha", "age": 12}
+check(person["name"] == "Asha", "record key")
+check(person["age"] == 12, "record number")
+check(len(person) == 2, "record size")
+nobody = {}
+check(len(nobody) == 0, "empty record")
+key = "age"
+check(person[key] == 12, "record key from a name")
+name = "Asha"
+check(name[0] == "A", "first letter")
+check(name[3] == "a", "last letter")
+check(char_at(name, 1) == "s", "char_at still works")
+say friends
+say person

@@ -1,0 +1,60 @@
+# dates.roy - calendar helpers in Roy itself. A date is (year, month, day).
+# Import with:  import "lib/dates.roy"
+
+def is_leap(y: int) -> bool:
+    return y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)
+
+def days_in_month(y: int, m: int) -> int:
+    if m == 2:
+        if is_leap(y):
+            return 29
+        return 28
+    if m == 4 or m == 6 or m == 9 or m == 11:
+        return 30
+    return 31
+
+def days_in_year(y: int) -> int:
+    if is_leap(y):
+        return 366
+    return 365
+
+def day_of_year(y: int, m: int, d: int) -> int:
+    total = d
+    mm = 1
+    while mm < m:
+        total = total + days_in_month(y, mm)
+        mm = mm + 1
+    return total
+
+def day_of_week(y: int, m: int, d: int) -> int:
+    # 0 = Sunday, 6 = Saturday. Zeller's congruence, adapted for Roy.
+    yy = y
+    mm = m
+    if mm < 3:
+        mm = mm + 12
+        yy = yy - 1
+    k = yy % 100
+    j = yy // 100
+    h = (d + (13 * (mm + 1)) // 5 + k + k // 4 + j // 4 + 5 * j) % 7
+    return (h + 6) % 7
+
+def day_name(index: int) -> str:
+    if index == 0:
+        return "Sunday"
+    if index == 1:
+        return "Monday"
+    if index == 2:
+        return "Tuesday"
+    if index == 3:
+        return "Wednesday"
+    if index == 4:
+        return "Thursday"
+    if index == 5:
+        return "Friday"
+    if index == 6:
+        return "Saturday"
+    return ""
+
+def is_weekend(y: int, m: int, d: int) -> bool:
+    w = day_of_week(y, m, d)
+    return w == 0 or w == 6

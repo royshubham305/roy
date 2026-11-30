@@ -1,0 +1,26 @@
+# easy.roy - the short forms: one-line bodies, typed ask, word operators.
+
+def twice(x: int) -> int: return x * 2
+check(twice(4) is 8, "one-line def")
+
+if 1 is 1: check(True, "one-line if")
+otherwise: check(False, "one-line otherwise")
+
+check("hello" contains "ell", "infix contains")
+check(not ("hello" contains "zzz"), "infix contains false")
+check("hello" starts with "he", "infix starts with")
+check("hello" ends with "lo", "infix ends with")
+
+check(ask number "" is 0, "ask number at EOF")
+check(ask decimal "" is 0.0, "ask decimal at EOF")
+check(ask "" is "", "ask text at EOF")
+
+set total to 0
+for i in 1..4: add i to total
+check(total is 10, "one-line for")
+
+set n to 3
+while n > 0: decrease n by 1
+check(n is 0, "one-line while")
+
+print("easy ok")

@@ -1,0 +1,33 @@
+key = chacha_key()
+check(len(key) == 64, "key is 64 hex")
+check(key != chacha_key(), "two keys differ")
+
+data = chacha_encrypt(key, "hello roy")
+check(len(data) > 0, "encrypt gives a line")
+check(starts_with(data, "chacha20-poly1305$"), "line prefix")
+check(chacha_decrypt(key, data) == "hello roy", "round trip")
+
+wrong = chacha_key()
+check(chacha_decrypt(wrong, data) == "", "wrong key gives empty")
+check(chacha_decrypt(key, data + "x") == "", "tampered gives empty")
+check(chacha_decrypt(key, "garbage") == "", "garbage gives empty")
+check(chacha_decrypt(key, "") == "", "empty line gives empty")
+check(chacha_encrypt("short", "x") == "", "bad key gives empty")
+check(chacha_encrypt(key, "") == "" or chacha_decrypt(key, chacha_encrypt(key, "")) == "", "empty text round trip")
+
+# A fixed line made by Node/OpenSSL with a known key and nonce, so the
+# decrypt pins the implementation to the standard, not to itself.
+fixed_key = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+fixed = "chacha20-poly1305$070000004041424344454647$058d154b74324ca1f78d6d70131c39c3f084d8b918974cea6c009d40344fcd89b18fe505a94c65f93ad1b0881664db7b27b21b965c80f8d037ddcdb5aaf11e2c2e5498cf55993f819579df29f36d65ba81389c5b38744e8324b0866c9326bf0069d0c4cafd87effc2688a54e8165645fa8$bda0d6528570e60dd87593b538cb8cb3"
+check(chacha_decrypt(fixed_key, fixed) == "Ladies and Gentlemen of the class of 99: If I could offer you only one tip for the future, sunscreen would be it.", "OpenSSL line decrypts")
+tampered = "chacha20-poly1305$070000004041424344454647$058d154b74324ca1f78d6d70131c39c3f084d8b918974cea6c009d40344fcd89b18fe505a94c65f93ad1b0881664db7b27b21b965c80f8d037ddcdb5aaf11e2c2e5498cf55993f819579df29f36d65ba81389c5b38744e8324b0866c9326bf0069d0c4cafd87effc2688a54e8165645fa8$bda0d6528570e60dd87593b538cb8c4"
+check(chacha_decrypt(fixed_key, tampered) == "", "one changed tag byte fails")
+
+k2 = password_key("hunter2", "salt")
+check(len(k2) == 64, "password key is 64 hex")
+check(password_key("hunter2", "salt") == k2, "password key is steady")
+check(password_key("hunter2", "pepper") != k2, "salt changes the key")
+check(password_key("other", "salt") != k2, "password changes the key")
+data2 = chacha_encrypt(k2, "secret note")
+check(chacha_decrypt(k2, data2) == "secret note", "password key round trip")
+check(k2 == "26ebc9a74b04f968575737613acb5763bc47ab15e71b86359da358a4dab75614", "password key matches the C, JS and Kotlin runtimes")

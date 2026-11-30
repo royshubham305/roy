@@ -1,0 +1,44 @@
+# A small web app in Roy: notes on a web page, backed by sqlite.
+# Run it from the roy folder, then open http://127.0.0.1:18080/ in a
+# browser. It answers 50 requests and stops; pass 0 to serve() to run
+# until you stop it. The same app loads inside an Android WebView, so
+# one Roy program is a website, a web app and an Android app.
+import "../lib/web.roy"
+
+db = db_open("examples/_webapp.db")
+db_exec(db, "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT, created INT)")
+db_close(db)
+
+def handle(req: dict) -> val:
+    method = as_text(req["method"])
+    path = as_text(req["path"])
+    if method == "POST" and path_only(path) == "/add":
+        note = form_param(as_text(req["body"]), "note")
+        if len(note) > 0:
+            db = db_open("examples/_webapp.db")
+            vals = list()
+            push(vals, note)
+            push(vals, now())
+            db_param(db, "INSERT INTO notes (text, created) VALUES (?, ?)", vals)
+            db_close(db)
+        return secure(redirect("/"))
+    if path_only(path) == "/api/notes":
+        db = db_open("examples/_webapp.db")
+        rows = db_query(db, "SELECT id, text, created FROM notes ORDER BY id DESC")
+        db_close(db)
+        return secure(json_out(rows))
+    if path_only(path) == "/style.css":
+        return secure(static_file("examples/webapp", path))
+    if path_only(path) == "/":
+        db = db_open("examples/_webapp.db")
+        rows = db_query(db, "SELECT id, text, created FROM notes ORDER BY id DESC")
+        db_close(db)
+        items = ""
+        for row in rows:
+            items = items + "<li>" + html_escape(as_text(row["text"])) + "</li>"
+        body = "<h1>Notes</h1><form method=\"post\" action=\"/add\"><input name=\"note\" placeholder=\"Write a note\"><button>Add</button></form><ul>" + items + "</ul><p><a href=\"/api/notes\">See the notes as JSON</a></p>"
+        return secure(ok(page("Notes", body)))
+    return secure(not_found())
+print("Notes is running at http://127.0.0.1:18080/")
+serve(18080, handle, 50)
+print("Notes stopped after 50 requests")

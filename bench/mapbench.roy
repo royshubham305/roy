@@ -1,0 +1,11 @@
+# Map over a large array: the callback runs once per element, so this
+# measures the callback path, not the loop itself.
+def double_it(v: float) -> float:
+    return v * 2.0
+
+n = 20000000
+a = floats(n)
+for i in range(n):
+    a[i] = i * 0.5
+b = map(a, double_it)
+print(b[n - 1])

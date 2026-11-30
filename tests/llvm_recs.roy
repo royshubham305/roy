@@ -1,0 +1,33 @@
+# llvm_recs.roy - the LLVM backend: records, lists, tuples, sets, JSON.
+
+person = {"name": "Asha", "age": 12}
+check(person["name"] == "Asha", "a record reads text")
+check(person["age"] == 12, "a record reads a number")
+check(len(person) == 2, "a record counts its keys")
+check(get(person, "city", "Indore") == "Indore", "get falls back")
+
+friends = ["Asha", "Ravi"]
+push(friends, "Meera")
+check(len(friends) == 3, "push grows a list")
+check(friends[1] == "Ravi", "a list reads by number")
+check(join(friends, ", ") == "Asha, Ravi, Meera", "join writes a list")
+
+t = pair(1, "two")
+check(first(t) == 1, "first reads a tuple")
+check(second(t) == "two", "second reads a tuple")
+check(describe(t) == "a tuple with 2 items: the number 1, the text \"two\"", "describe explains a tuple")
+
+s = set()
+add(s, "ada")
+add(s, "ada")
+check(len(s) == 1, "a set keeps one copy")
+check(has(s, "ada"), "has tests a set")
+
+out = dict()
+out["title"] = "say \"hi\""
+out["n"] = 7
+out["list"] = [1, 2]
+check(json_text(out) == "{\"title\":\"say \\\"hi\\\"\",\"n\":7,\"list\":[1,2]}", "json_text quotes text")
+again = json_parse(json_text(out))
+check(again["n"] == 7, "a JSON round trip keeps numbers")
+print("recs ok")

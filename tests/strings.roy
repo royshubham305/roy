@@ -1,0 +1,61 @@
+# string library
+check(len("hello") is 5, "len")
+check(upper("hello") is "HELLO", "upper")
+check(lower("HELLO") is "hello", "lower")
+check(strip("  hi  ") is "hi", "strip")
+check(find("hello", "ll") is 2, "find")
+check(find("hello", "z") is -1, "find missing")
+check(contains("hello", "ell"), "contains")
+check(starts_with("hello", "he"), "starts_with")
+check(ends_with("hello", "lo"), "ends_with")
+check(str_repeat("ab", 3) is "ababab", "str_repeat")
+check(substr("hello", 1, 3) is "ell", "substr")
+check(char_at("hello", 1) is "e", "char_at")
+check(replace("a-b-c", "-", "+") is "a+b+c", "replace")
+check(to_text(42) is "42", "to_text int")
+check(to_int("42") is 42, "to_int")
+
+# A NUL byte inside a string is a real byte, not the end of it.
+nul = "a\0b"
+check(len(nul) is 3, "nul len")
+check(len("\0") is 1, "nul alone len")
+check(char_at(nul, 1) is "\0", "nul index")
+check(substr(nul, 1, 1) is "\0", "nul slice")
+check(nul == "a\0b", "nul equality")
+check("\0" == "\0", "nul equals nul")
+check("\0" != "", "nul differs from empty")
+check(nul + "c" is "a\0bc", "nul concat")
+check(len(nul + "c") is 4, "nul concat len")
+check(find(nul, "\0") is 1, "nul find")
+check(contains(nul, "\0"), "nul contains")
+check(starts_with("\0a", "\0"), "nul starts with")
+check(len(split(nul, "\0")) is 2, "nul split")
+check(len(join(["a", "\0", "b"], "-")) is 5, "nul join")
+check(len(replace(nul, "\0", "X")) is 3, "nul replace")
+check(len(upper("\0a")) is 2, "nul upper")
+check(len(trim_start(" \0 ")) is 2, "nul trim start")
+check(len(trim_end(" \0 ")) is 2, "nul trim end")
+check(count_sub("a\0a\0", "\0") is 2, "nul count sub")
+check(last_index_of("a\0b\0", "\0") is 3, "nul last index")
+check(len(pad_left("\0", 3)) is 3, "nul pad left")
+check(len(chars("\0")) is 1, "nul chars")
+check(len(lines("a\0b\nc")) is 2, "nul lines")
+check(not is_digit("\0"), "nul is not a digit")
+check(len("café") is 5, "len counts utf8 bytes")
+
+# JSON round trip and a file round trip for a string holding a NUL byte.
+check(json_text({"k": "\0"}) is '{"k":"\\u0000"}', "nul json text")
+check(json_parse('{"k":"\\u0000"}')["k"] == "\0", "nul json parse")
+nul_path = path_join(tmp_dir(), "nul_probe.txt")
+write_file(nul_path, nul)
+round_tripped = read_file(nul_path)
+check(round_tripped == nul, "nul file round trip")
+check(len(round_tripped) is 3, "nul file len")
+
+# A record key holding a NUL byte.
+d = dict()
+d["a\0b"] = 7
+check(d["a\0b"] is 7, "nul record key")
+check(len(keys(d)) is 1, "nul record key count")
+
+say "strings ok"

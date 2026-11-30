@@ -1,0 +1,29 @@
+# arrays.roy - calloc-backed typed arrays, indexing, in-place mutation
+def sieve(n: int) -> int:
+    flags = ints(n + 1)
+    count = 0
+    i = 2
+    while i <= n:
+        if flags[i] == 0:
+            count = count + 1
+            j = i * i
+            while j <= n:
+                flags[j] = 1
+                j = j + i
+        i = i + 1
+    return count
+
+def dot(a: [float], b: [float], n: int) -> float:
+    s = 0.0
+    for i in range(n):
+        s = s + a[i] * b[i]
+    return s
+
+print("primes below 100 =", sieve(100))
+
+xs = floats(5)
+ys = floats(5)
+for i in range(5):
+    xs[i] = i + 1.0
+    ys[i] = (i + 1.0) * 2.0
+print("dot product 1..5 with 2,4,..,10 =", dot(xs, ys, 5))

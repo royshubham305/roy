@@ -1,0 +1,104 @@
+# num.roy - integer helpers written in Roy itself.
+# Import with:  import "lib/num.roy"
+
+def gcd(a: int, b: int) -> int:
+    x = a
+    y = b
+    if x < 0:
+        x = -x
+    if y < 0:
+        y = -y
+    while y != 0:
+        t = y
+        y = x % y
+        x = t
+    return x
+
+def lcm(a: int, b: int) -> int:
+    if a == 0 or b == 0:
+        return 0
+    return (a // gcd(a, b)) * b
+
+def clamp(x: int, lo: int, hi: int) -> int:
+    if x < lo:
+        return lo
+    if x > hi:
+        return hi
+    return x
+
+def is_even(x: int) -> bool:
+    return x % 2 == 0
+
+def is_odd(x: int) -> bool:
+    return x % 2 != 0
+
+def is_prime(n: int) -> bool:
+    if n < 2:
+        return False
+    if n % 2 == 0:
+        return n == 2
+    d = 3
+    while d * d <= n:
+        if n % d == 0:
+            return False
+        d = d + 2
+    return True
+
+def digit_sum(n: int) -> int:
+    x = n
+    if x < 0:
+        x = -x
+    total = 0
+    while x > 0:
+        total = total + x % 10
+        x = x // 10
+    return total
+
+def digit_count(n: int) -> int:
+    x = n
+    if x < 0:
+        x = -x
+    if x == 0:
+        return 1
+    d = 0
+    while x > 0:
+        d = d + 1
+        x = x // 10
+    return d
+
+def power(base: int, exp: int) -> int:
+    result = 1
+    i = 0
+    while i < exp:
+        result = result * base
+        i = i + 1
+    return result
+
+def reverse_int(n: int) -> int:
+    x = n
+    sign = 1
+    if x < 0:
+        sign = -1
+        x = -x
+    out = 0
+    while x > 0:
+        out = out * 10 + x % 10
+        x = x // 10
+    return out * sign
+
+def max_of3(a: int, b: int, c: int) -> int:
+    return max(a, max(b, c))
+
+def min_of3(a: int, b: int, c: int) -> int:
+    return min(a, min(b, c))
+
+def collatz_steps(n: int) -> int:
+    x = n
+    steps = 0
+    while x != 1:
+        if x % 2 == 0:
+            x = x // 2
+        else:
+            x = 3 * x + 1
+        steps = steps + 1
+    return steps

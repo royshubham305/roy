@@ -1,0 +1,38 @@
+# Structured values: a sales sheet, read as a table, priced and sorted.
+# Run it:  roy run examples/structured.roy
+import "../lib/tables.roy"
+
+sheet = "item,price,day\nChai,120,Monday\nSamosa,40,Saturday\nCake,350,Sunday\nChai,120,Saturday"
+rows = csv_parse(sheet)
+sales = csv_dicts(rows)
+
+print(describe(sales))
+print("total sales:", format(sum_column(sales, "price"), "money"))
+print("total sales in rupees:", format(sum_column(sales, "price"), "rupees"))
+
+for sale in sales:
+    name = sale["item"]
+    price = as_float(sale["price"])
+    day = sale["day"]
+    match day:
+        case "Saturday", "Sunday":
+            print(name, "sold on a weekend for", format(price, "money"))
+        otherwise:
+            print(name, "sold on a work day for", format(price, "money"))
+
+pair = pair("Chai", 120)
+print("a pair:", pair, "first:", first(pair), "second:", second(pair))
+
+fields = list()
+f1 = list()
+push(f1, "name")
+push(f1, "Ada")
+f2 = list()
+push(f2, "city")
+push(f2, "Indore")
+push(fields, f1)
+push(fields, f2)
+person = struct("Customer", fields)
+print(person, "is a", struct_name(person))
+print("as a table again:")
+print(table_text(sales))

@@ -1,0 +1,59 @@
+# Generic arrays: [str] and [bool] hold text and true/false, with the
+# same shape as [int] and [float]. A wrong value in a slot is a compile
+# error, not a silent wrong answer.
+
+def shout(w: str) -> str:
+    return upper(w)
+def long_word(w: str) -> bool:
+    return len(w) > 5
+def join_up(a: str, b: str) -> str:
+    return a + " " + b
+def flip(b: bool) -> bool:
+    return not b
+def either(a: bool, b: bool) -> bool:
+    return a or b
+
+words = strs(3)
+words[0] = "banana"
+words[1] = "apple"
+words[2] = "cherry"
+check(len(words) == 3, "a [str] array has a length")
+check(words[1] == "apple", "a [str] slot reads back")
+sort(words)
+check(words[0] == "apple", "sort orders text")
+check(words[2] == "cherry", "sort puts the last word last")
+check(index_of(words, "cherry") == 2, "index_of finds text")
+check(contains_item(words, "apple"), "contains_item finds text")
+check(not contains_item(words, "mango"), "contains_item says no")
+check(min_of(words) == "apple", "min_of gives the first word")
+check(max_of(words) == "cherry", "max_of gives the last word")
+reverse(words)
+check(words[0] == "cherry", "reverse turns text around")
+check(map(words, shout)[0] == "CHERRY", "map works over [str]")
+check(len(filter(words, long_word)) == 2, "filter works over [str]")
+check(reduce(words, join_up, "") == " cherry banana apple", "reduce works over [str]")
+check(any(words, long_word), "any works over [str]")
+check(not all(words, long_word), "all works over [str]")
+sort_by(words, shout)
+check(words[0] == "apple", "sort_by orders by the callback")
+seen = ""
+for w in words:
+    seen = seen + w + " "
+check(seen == "apple banana cherry ", "a for loop walks [str]")
+
+flags = bools(3)
+flags[0] = true
+flags[1] = false
+flags[2] = true
+check(len(flags) == 3, "a [bool] array has a length")
+check(flags[0] == true, "a [bool] slot reads back")
+check(min_of(flags) == false, "min_of a [bool] is false when one is false")
+check(max_of(flags) == true, "max_of a [bool] is true when one is true")
+check(map(flags, flip)[0] == false, "map works over [bool]")
+check(reduce(flags, either, false) == true, "reduce works over [bool]")
+check(any(flags, x => x), "any works over [bool] with a lambda")
+check(not all(flags, x => x), "all works over [bool] with a lambda")
+sort(flags)
+check(flags[0] == false, "sort puts false first")
+
+say "generic ok"

@@ -1,0 +1,13 @@
+# math and conversions
+check(abs(-5) is 5, "abs int")
+check(abs(-2.5) is 2.5, "abs float")
+check(min(3, 7) is 3, "min")
+check(max(3, 7) is 7, "max")
+check(round(2.6) is 3, "round")
+check(floor(2.9) is 2, "floor")
+check(ceil(2.1) is 3, "ceil")
+check(sign(-9) is -1, "sign")
+check(pow(2.0, 10.0) is 1024.0, "pow")
+check(to_float("1.5") is 1.5, "to_float")
+check(sqrt(81.0) is 9.0, "sqrt")
+say "math ok"

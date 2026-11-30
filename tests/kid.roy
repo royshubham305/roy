@@ -1,0 +1,17 @@
+# kid.roy - the forms a beginner meets first.
+
+check((random from 1 to 6) is at least 1, "random low")
+check((random from 1 to 6) is at most 6, "random high")
+check(ask yes or no "" is False, "yes/no is False at EOF")
+check(ask "" is "", "ask is empty at EOF")
+
+repeat 3 times: check(True, "repeat one-liner")
+
+for i in 1..3: check(i is at least 1, "range one-liner")
+
+total = 0
+add 2 to total
+add 3 to total
+check(total is 5, "add to")
+
+say "kid ok"

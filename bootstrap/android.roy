@@ -1,0 +1,230 @@
+# The android command, stage 5 phase A: Kotlin generation only.
+# Recipes only, no top level code, so importing it runs nothing.
+# Entry recipe: android_cmd(args: val) -> int, where args holds the
+# arguments after the word android, name first, exactly as Python
+# android_cmd takes argv[2:]. The coordinator wires dispatch into
+# cli.roy at integration time; this file is not imported by cli.roy
+# in this phase. It imports ktgen.roy only, which is the proven
+# Kotlin port, and never checkgen.roy, so there is no duplicate
+# definition clash: ktgen.roy uses k_ prefixed helpers, checkgen.roy
+# uses plain sort_pairs and pad_num.
+#
+# Scope, decided from the size of the Python implementation:
+# this phase covers the native --ui path, MainActivity text only,
+# generated through ktgen.roy and written to the same relative
+# path Python uses,
+# app/src/main/java/<pkg path>/MainActivity.kt. The other project
+# files stay Python only: settings.gradle, build.gradle,
+# gradle.properties, README.md, app/build.gradle,
+# app/proguard-rules.pro, app/src/main/AndroidManifest.xml,
+# app/src/main/java/<pkg>/RoyRuntime.kt, res/values/strings.xml,
+# res/values/themes.xml, and any image assets in res/drawable.
+# The --url WebView form is deferred with the same deferred error
+# shape cli.roy uses for other Python only commands. The full port
+# is blocked on binary asset copying: Roy has no binary file
+# read or write, read_file gives back text and the C target drops
+# NUL bytes, so copying a .jpg or .png through Roy would corrupt
+# it. Argument parsing and validation mirror Python android_cmd
+# exactly, in the same order, so a bad name, package, option or
+# folder errors the same way before anything is written.
+import "ktgen.roy"
+
+def android_repr(s: str) -> str:
+    out = replace(s, "\\", "\\\\")
+    out = replace(out, "\n", "\\n")
+    return "'" + out + "'"
+
+def android_is_word_char(c: str) -> bool:
+    if c == "_":
+        return True
+    if is_alpha(c):
+        return True
+    if is_digit(c):
+        return True
+    return False
+
+def android_good_name(name: str) -> bool:
+    if name == "":
+        return False
+    if not is_alpha(name[0]):
+        return False
+    for c in chars(name):
+        if not android_is_word_char(as_text(c)):
+            return False
+    return True
+
+def android_good_package(pkg: str) -> bool:
+    parts = split(pkg, ".")
+    if len(parts) < 2:
+        return False
+    for p in parts:
+        part = as_text(p)
+        if part == "":
+            return False
+        if not is_alpha(part[0]):
+            return False
+        for c in chars(part):
+            if not android_is_word_char(as_text(c)):
+                return False
+    return True
+
+def android_fail(msg: str, hint: str) -> int:
+    if hint == "":
+        warn("roy: error: " + msg)
+    else:
+        warn("roy: error: " + msg + "\n  fix: " + hint)
+    return 1
+
+def android_error_text(problems: val, note: str) -> str:
+    parts = list()
+    for p in problems:
+        line = as_int(get(p, "line", 0))
+        msg = as_text(get(p, "message", ""))
+        if line != 0 and not starts_with(msg, "line "):
+            msg = "line " + to_text(line) + ": " + msg
+        f = as_text(get(p, "file", ""))
+        if f != "":
+            msg = msg + "  (in " + f + ")"
+        push(parts, msg)
+        hint = as_text(get(p, "hint", ""))
+        if hint != "":
+            push(parts, "  fix: " + hint)
+    if len(problems) > 1:
+        tail = to_text(len(problems)) + " problems to fix"
+        if note != "":
+            tail = tail + " - " + note
+        push(parts, tail)
+    return join(parts, "\n")
+
+def android_join(dir: str, name: str) -> str:
+    if dir == "":
+        return name
+    if ends_with(dir, "/"):
+        return dir + name
+    return dir + "/" + name
+
+def android_ensure_dir(dir: str) -> val:
+    cur = ""
+    for p in split(dir, "/"):
+        piece = as_text(p)
+        if piece == "":
+            if cur == "":
+                cur = "/"
+            continue
+        if cur == "":
+            cur = piece
+        elif cur == "/":
+            cur = "/" + piece
+        else:
+            cur = cur + "/" + piece
+        make_dir(cur)
+    return ""
+
+def android_kt(src: str, ui_path: str, package: str, base_dir: str) -> val:
+    lexed = lex_roy(src)
+    parsed = parse_tokens(get(lexed, "toks", list()))
+    probs = list()
+    for lp in get(lexed, "problems", list()):
+        push(probs, lp)
+    for pe in get(parsed, "errors", list()):
+        push(probs, pe)
+    if len(probs) > 0:
+        st = new_kt_state(list(), package)
+        diags = k_combine_list(st, probs)
+        return {"kt": "", "problems": diags, "single": False, "note": "one error per line, in file order"}
+    st = new_kt_state(get(parsed, "stmts", list()), package)
+    store("roy_kt_state", st)
+    store("roy_kt_splice_stmts", get(parsed, "stmts", list()))
+    store("roy_kt_splice_path", ui_path)
+    store("roy_kt_splice_basedir", base_dir)
+    r = attempt(kt_splice_run)
+    if not as_bool(get(r, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            return {"kt": "", "problems": diags, "single": False, "note": ""}
+        prob = {"line": as_int(get(st, "last_line", 0)), "file": as_text(get(st, "file", "")), "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"kt": "", "problems": [prob], "single": True, "note": ""}
+    result = gen_roy_kt(get(r, "value", list()), package)
+    probs2 = get(result, "problems", list())
+    if len(probs2) > 0:
+        return {"kt": "", "problems": probs2, "single": True, "note": ""}
+    return {"kt": as_text(get(result, "kt", "")), "problems": list(), "single": False, "note": ""}
+
+def android_cmd(args: val) -> int:
+    name = ""
+    url = ""
+    ui = ""
+    assets = ""
+    package = ""
+    out = ""
+    i = 0
+    while i < len(args):
+        a = as_text(args[i])
+        if a == "--url" and i + 1 < len(args):
+            url = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--ui" and i + 1 < len(args):
+            ui = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--assets" and i + 1 < len(args):
+            assets = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--package" and i + 1 < len(args):
+            package = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--out" and i + 1 < len(args):
+            out = as_text(args[i + 1])
+            i = i + 2
+        elif starts_with(a, "--"):
+            return android_fail("unknown option " + android_repr(a) + " for roy android", "use --url, --ui, --assets, --package or --out")
+        elif name == "":
+            name = a
+            i = i + 1
+        else:
+            return android_fail("roy android takes one name, got " + android_repr(a) + " too", "run: roy android <name> --url <url>")
+    if name == "":
+        return android_fail("roy android needs a name", "run: roy android <name> --url <url>")
+    if not android_good_name(name):
+        return android_fail(android_repr(name) + " is not a good app name", "start with a letter, then letters, digits or _")
+    if ui != "" and url != "":
+        return android_fail("roy android takes --url or --ui, not both", "a WebView app loads a web address, a native app is built from a .roy file")
+    if ui == "" and url == "":
+        return android_fail("roy android needs a web address or a UI file", "run: roy android <name> --url http://127.0.0.1:18080/ or: roy android <name> --ui app.roy")
+    if url != "" and not starts_with(url, "http://") and not starts_with(url, "https://"):
+        return android_fail(android_repr(url) + " is not a web address", "start it with http:// or https://")
+    if package == "":
+        package = "com.example." + lower(name)
+    if not android_good_package(package):
+        return android_fail(android_repr(package) + " is not a good package name", "use a dotted name like com.example.notes")
+    if out == "":
+        out = name
+    if is_dir(out) and len(list_dir(out)) > 0:
+        return android_fail("the folder " + out + " already has files in it", "pick an empty folder with --out, or move it first")
+    if url != "":
+        warn("roy: error: '--url' is not in the self-hosted CLI yet\n  fix: use the Python toolchain for android --url")
+        return 2
+    if not file_exists(ui) or is_dir(ui):
+        return android_fail("could not read " + ui, "check the path and try again")
+    base_dir = path_dir(path_abs(ui))
+    src = read_file(ui)
+    made = android_kt(src, ui, package, base_dir)
+    probs = get(made, "problems", list())
+    if len(probs) > 0:
+        if as_bool(get(made, "single", False)):
+            first = probs[0]
+            return android_fail(as_text(get(first, "message", "")), as_text(get(first, "hint", "")))
+        return android_fail(android_error_text(probs, as_text(get(made, "note", ""))), "")
+    img_dir = assets
+    if img_dir == "":
+        img_dir = base_dir
+    if not is_dir(img_dir):
+        return android_fail("no folder " + img_dir + " for the app images", "give a folder with --assets, or put the images beside the .roy file")
+    pkg_path = replace(package, ".", "/")
+    dest = android_join(out, "app/src/main/java/" + pkg_path + "/MainActivity.kt")
+    android_ensure_dir(path_dir(dest))
+    if write_file(dest, as_text(get(made, "kt", ""))) != 1:
+        return android_fail("could not write " + dest, "check the folder and try again")
+    print("wrote 1 file into " + out + "/")
+    print("a native UI app: real Android views, no WebView")
+    print("MainActivity.kt only: the other project files stay in the Python toolchain")
+    return 0

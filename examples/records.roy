@@ -1,0 +1,62 @@
+# records.roy - dict() and JSON, with nothing to import.
+#   roy run examples/records.roy
+
+raw = '''{
+  "shop": "Corner Books",
+  "open": true,
+  "totals": [12.5, 4, 9],
+  "staff": [
+    {"name": "Ada",  "hours": 20},
+    {"name": "Bo",   "hours": 32},
+    {"name": "Cy",   "hours": 8}
+  ]
+}'''
+
+if not json_ok(raw):
+    warn("that text is not JSON")
+    exit(1)
+
+shop = json_parse(raw)
+say shop["shop"], "is open:", shop["open"]
+
+rows = shop["staff"]
+i = 0
+whole = 0
+while i < len(rows):
+    one = rows[i]
+    say "  ", one["name"], "works", one["hours"], "hours"
+    whole = whole + one["hours"]
+    i = i + 1
+say "hours in total:", whole
+
+first = shop["totals"][0]
+say "first total:", first, kind_of(first), as_float(first) + 0.5
+
+best = dict()
+best["who"] = ""
+best["hours"] = 0
+i = 0
+while i < len(rows):
+    if rows[i]["hours"] > best["hours"]:
+        best["who"] = rows[i]["name"]
+        best["hours"] = rows[i]["hours"]
+    i = i + 1
+say "most hours:", best["who"], best["hours"]
+say json_text(best)
+
+notes = list()
+push(notes, "one")
+push(notes, 2)
+push(notes, same(notes[0], "one"))
+say notes, len(notes), kind_of(notes)
+
+say "keys of best:", key_at(best, 0), "and", key_at(best, 1)
+
+if has(best, "who"):
+    say "the best is", best["who"]
+
+names = keys(best)
+i = 0
+while i < len(names):
+    say "  key number", i, "is", names[i]
+    i = i + 1

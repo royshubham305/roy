@@ -1,0 +1,42 @@
+# english2.roy - more of the plain-English surface syntax
+let light be "green"
+if light is "green":
+    say "drive"
+otherwise:
+    say "wait"
+
+set flag to 5 is equal to 5
+say "five equals five:", flag
+say "three is not four:", 3 is not 4
+say "two is at least two:", 2 is at least 2
+
+define average taking a as decimal and b as decimal:
+    give back (a + b) / 2
+
+say "average of 2 and 5:", average(2.0, 5.0)
+
+define total with values as numbers and n:
+    set s to 0
+    for each i from 0 to n:
+        set s to s + values[i]
+    give back s
+
+set values to ints(6)
+for each i from 0 to 5:
+    set values[i] to i
+
+say "total of 0..5:", total(values, 5)
+
+set found to False
+for each i from 1 to 10:
+    if i is not 5:
+        skip
+    set found to True
+say "found five:", found
+
+set n to 0
+while True:
+    set n to n plus 1
+    if n is at least 3:
+        stop
+say "n stopped at", n

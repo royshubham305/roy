@@ -1,0 +1,28 @@
+# simple.roy - the least-ceremony Roy
+fib(n):
+    if n is less than 2:
+        give back n
+    give back fib(n - 1) + fib(n - 2)
+
+say "fib of 10 is", fib 10
+
+greet(who: text):
+    say "hello,", who
+
+greet "Ada"
+
+double(x):
+    give back x * 2
+
+say "double 21 is", double 21
+
+sum = 0
+for i in 1..100:
+    sum = sum + i
+say "1 to 100 sums to", sum
+
+for i in 1..15:
+    if i is at most 3:
+        say "small", i
+    otherwise:
+        say i

@@ -1,0 +1,14 @@
+# links.roy - print text and hyperlinks
+say "hello world"
+
+say "a bare link:"
+say link:google.com
+
+say "a named link:"
+say link:google.com(button="Google")
+say link:https://example.com/docs(button="Example docs")
+
+set home to link:example.com(button="home page")
+say "go back to the", home
+
+say "special characters are safe: 1 < 2 & 3 > 2"

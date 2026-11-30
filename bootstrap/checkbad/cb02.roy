@@ -1,0 +1,4 @@
+def f(a: int):
+    x = 1
+    x = "two"
+    return x

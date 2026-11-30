@@ -1,0 +1,27 @@
+# Generic arrays: [str] and [bool] hold text and true/false, with the
+# same shape as [int] and [float]. A wrong value in a slot is a compile
+# error, not a silent wrong answer.
+#
+#   roy run examples/generic.roy
+
+def shout(w: str) -> str:
+    return upper(w)
+
+words = strs(4)
+words[0] = "delta"
+words[1] = "alpha"
+words[2] = "charlie"
+words[3] = "bravo"
+sort(words)
+print(words)
+print(map(words, shout))
+print(filter(words, w => len(w) > 5))
+
+flags = bools(4)
+flags[0] = true
+flags[1] = false
+flags[2] = true
+flags[3] = false
+print(flags)
+print(any(flags, x => x))
+print(all(flags, x => x))

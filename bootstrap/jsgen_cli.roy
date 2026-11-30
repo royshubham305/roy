@@ -1,0 +1,618 @@
+# The JavaScript codegen for the self hosted CLI dispatcher.
+# A verbatim copy of jsgen.roy except for two renames: sort_pairs is
+# j_sort_pairs and pad_num is j_pad_num here. Both names are also
+# defined in checkgen.roy, so a program that imports both generators,
+# as the dispatcher does, fails with duplicate function errors on
+# the original names. Nothing else in this file differs from
+# jsgen.roy; the compare in test_jsgen_cli.sh proves it gives the
+# same JavaScript. If jsgen.roy changes, copy it again and reapply
+# the two renames.
+# The JavaScript codegen, written in Roy. This is stage 4 of the
+# bootstrap: the Roy port of the GenJS class in roy_js_gen.py. It
+# reads the same AST the Roy parser makes, and it must give the same
+# answers as the Python GenJS: the same problems, and byte for byte
+# the same JavaScript. The builtin table comes from js_tables.roy and
+# the string and float helpers from jsonstr.roy, both shared with the
+# Kotlin port. Unlike the C port, this generator does no type
+# checking at all: it accepts programs the C checker would reject,
+# exactly as the Python GenJS does.
+import "lexer.roy"
+import "parser.roy"
+import "js_tables.roy"
+import "jsonstr.roy"
+
+# -- small helpers, copied from the stage 3 port ------------------------
+
+def j_char_rank(c: str) -> int:
+    alpha = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    rank_at = find(alpha, c)
+    if rank_at >= 0:
+        return rank_at
+    return 1000
+
+def j_str_less(a: str, b: str) -> bool:
+    if a == b:
+        return False
+    ca = chars(a)
+    cb = chars(b)
+    i = 0
+    while i < len(ca) and i < len(cb):
+        x = as_text(ca[i])
+        y = as_text(cb[i])
+        if x != y:
+            return j_char_rank(x) < j_char_rank(y)
+        i = i + 1
+    return len(ca) < len(cb)
+
+def j_parse_line(msg: str) -> int:
+    if not starts_with(msg, "line "):
+        return 0
+    rest = substr(msg, 5, len(msg) - 5)
+    digits = ""
+    for c in chars(rest):
+        if is_digit(as_text(c)):
+            digits = digits + as_text(c)
+        else:
+            break
+    if digits == "":
+        return 0
+    return to_int(digits)
+
+def j_fail(st: val, msg: str, hint: str) -> val:
+    line = j_parse_line(msg)
+    if line == 0:
+        line = as_int(get(st, "line", 0))
+    st["last_line"] = line
+    st["last_hint"] = hint
+    fail(msg)
+    return ""
+
+def j_note(st: val, err_text: str) -> val:
+    diags = get(st, "last_diagnostics", list())
+    if len(diags) > 0:
+        errs = get(st, "errors", list())
+        for d in diags:
+            push(errs, d)
+        return ""
+    line = j_parse_line(err_text)
+    if line == 0:
+        line = as_int(get(st, "last_line", 0))
+    hint = as_text(get(st, "last_hint", ""))
+    errs = get(st, "errors", list())
+    push(errs, {"line": line, "file": as_text(get(st, "file", "")), "message": err_text, "hint": hint})
+    return ""
+
+def j_emit(st: val, code: str) -> val:
+    out = get(st, "out", list())
+    push(out, str_repeat("    ", as_int(get(st, "ind", 0))) + code)
+    return ""
+
+def j_sort_pairs(rows: val) -> val:
+    n = len(rows)
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n:
+            if j_str_less(as_text(rows[j][0]), as_text(rows[i][0])):
+                tmp = rows[i]
+                rows[i] = rows[j]
+                rows[j] = tmp
+            j = j + 1
+        i = i + 1
+    return ""
+
+def j_pad_num(n: int) -> str:
+    s = to_text(n)
+    while len(s) < 12:
+        s = "0" + s
+    return s
+
+def j_combine_list(st: val, errs: val) -> val:
+    items = list()
+    spots = set()
+    order = list()
+    pos = 0
+    for d in errs:
+        if as_text(get(d, "message", "")) == "":
+            continue
+        push(order, [as_text(get(d, "file", "")) + "|" + j_pad_num(as_int(get(d, "line", 0))) + "|" + j_pad_num(pos), d])
+        pos = pos + 1
+    j_sort_pairs(order)
+    for pair in order:
+        d = pair[1]
+        spot = as_text(get(d, "file", "")) + "|" + to_text(as_int(get(d, "line", 0)))
+        if has(spots, spot):
+            continue
+        add(spots, spot)
+        push(items, {"line": as_int(get(d, "line", 0)), "file": as_text(get(d, "file", "")), "message": as_text(get(d, "message", "")), "hint": as_text(get(d, "hint", ""))})
+        if len(items) >= 12:
+            break
+    return items
+
+def j_combine(st: val, errs: val) -> val:
+    items = j_combine_list(st, errs)
+    st["last_diagnostics"] = items
+    if len(items) == 0:
+        return j_fail(st, "unknown error", "")
+    first = items[0]
+    return j_fail(st, as_text(get(first, "message", "")), as_text(get(first, "hint", "")))
+
+def j_join_path(base: str, p: str) -> str:
+    if starts_with(p, "/"):
+        return p
+    if base == "":
+        return p
+    return base + "/" + p
+
+def j_normpath(p: str) -> str:
+    absolute = starts_with(p, "/")
+    parts = list()
+    for piece in split(p, "/"):
+        if piece == "" or piece == ".":
+            continue
+        if piece == "..":
+            if len(parts) > 0 and as_text(parts[len(parts) - 1]) != "..":
+                pop(parts)
+            else:
+                if not absolute:
+                    push(parts, "..")
+            continue
+        push(parts, piece)
+    out = join(parts, "/")
+    if absolute:
+        out = "/" + out
+    if out == "":
+        out = "."
+    return out
+
+# -- the GenJS state ------------------------------------------------------
+# One record, kept in the store so the zero argument recipes that
+# attempt() needs can reach it. The shape mirrors GenJS.__init__:
+# the output lines, the indent, the names declared with let in the
+# current scope, the user function names, and the tables.
+
+def new_js_state(stmts: val) -> val:
+    st = dict()
+    st["ast"] = stmts
+    st["out"] = list()
+    st["ind"] = 0
+    st["declared"] = dict()
+    st["funcs"] = dict()
+    st["line"] = 0
+    st["file"] = ""
+    st["last_line"] = 0
+    st["last_hint"] = ""
+    st["last_diagnostics"] = list()
+    st["errors"] = list()
+    st["js_table"] = builtin_js_table()
+    st["byte_table"] = byte_table()
+    funcs = dict()
+    for s in stmts:
+        if kind_of(s) == "list" and len(s) > 1 and as_text(s[0]) == "def":
+            funcs[as_text(s[1])] = 1
+    st["funcs"] = funcs
+    return st
+
+def j_state() -> val:
+    return recall("roy_js_state")
+
+# -- the splice -----------------------------------------------------------
+# Statements only, no line numbers: the JavaScript path needs the
+# spliced statements and nothing else. The error behaviour mirrors
+# the Python splice_imports exactly. A lex problem in an imported
+# file stops at once with that one problem, unstamped, the way the
+# Python lexer raises it. Parse problems in an imported file are
+# combined, each stamped with the resolved path. A missing file
+# fails with the [Errno 2] sentence.
+
+def j_splice_expand(st: val, stmts: val, src_file: str, base_dir: str, seen: set, pkg_root: str, out: val) -> val:
+    for s in stmts:
+        if kind_of(s) == "list" and len(s) > 1 and as_text(s[0]) == "import":
+            path = as_text(s[1])
+            if starts_with(path, "pkg:"):
+                resolved = j_normpath(j_join_path(j_join_path(pkg_root, "roy_packages"), substr(path, 4, len(path) - 4) + "/main.roy"))
+            else:
+                resolved = j_normpath(j_join_path(base_dir, path))
+            if has(seen, resolved):
+                continue
+            add(seen, resolved)
+            if not file_exists(resolved):
+                return j_fail(st, "cannot import '" + path + "': [Errno 2] No such file or directory: '" + resolved + "'", "")
+            sub_src = read_file(resolved)
+            sub_lex = lex_roy(sub_src)
+            sub_probs = get(sub_lex, "problems", list())
+            if len(sub_probs) > 0:
+                first = sub_probs[0]
+                return j_fail(st, as_text(get(first, "message", "")), as_text(get(first, "hint", "")))
+            sub_parse = parse_tokens(get(sub_lex, "toks", list()))
+            sub_errs = list()
+            for pe in get(sub_parse, "errors", list()):
+                pe["file"] = resolved
+                push(sub_errs, pe)
+            if len(sub_errs) > 0:
+                return j_combine(st, sub_errs)
+            j_splice_expand(st, get(sub_parse, "stmts", list()), resolved, path_dir(resolved), seen, pkg_root, out)
+        else:
+            push(out, s)
+    return ""
+
+def js_splice_run() -> val:
+    st = j_state()
+    stmts = recall("roy_js_splice_stmts")
+    path = as_text(recall("roy_js_splice_path"))
+    base_dir = as_text(recall("roy_js_splice_basedir"))
+    seen = set()
+    out = list()
+    j_splice_expand(st, stmts, path, base_dir, seen, base_dir, out)
+    return out
+
+# -- defer ----------------------------------------------------------------
+# A faithful port of GenJS._uses_defer, including its blind spot: a
+# defer in an if branch body or a match case body is NOT seen, because
+# the Python walk only looks at statement lists that hang directly
+# off a statement, and a branch body hangs off a branch pair. A defer
+# in a while, for, foreach or def body, or in an if or match else
+# body, is seen. The recursion into a list item in the Python code
+# never fires on a parser made AST, so it is left out on purpose.
+
+def j_uses_defer(st: val, stmts: val) -> bool:
+    for s in stmts:
+        if kind_of(s) != "list" or len(s) == 0:
+            continue
+        if as_text(s[0]) == "expr":
+            e = s[1]
+            if kind_of(e) == "list" and len(e) > 2 and as_text(e[0]) == "call" and as_text(e[1]) == "defer":
+                return True
+        i = 1
+        while i < len(s):
+            part = s[i]
+            if kind_of(part) == "list":
+                for item in part:
+                    if kind_of(item) == "list" and len(item) > 1 and kind_of(item[0]) == "str" and as_text(item[0]) == "expr":
+                        ie = item[1]
+                        if kind_of(ie) == "list" and len(ie) > 2 and as_text(ie[0]) == "call" and as_text(ie[1]) == "defer":
+                            return True
+            if kind_of(part) == "list" and len(part) > 1 and kind_of(part[0]) == "str" and as_text(part[0]) == "expr":
+                pe = part[1]
+                if kind_of(pe) == "list" and len(pe) > 2 and as_text(pe[0]) == "call" and as_text(pe[1]) == "defer":
+                    return True
+            i = i + 1
+    return False
+
+# -- statements -----------------------------------------------------------
+
+def j_range_args(st: val, args: val) -> val:
+    if len(args) == 1:
+        return ["0", j_expr(st, args[0]), "1"]
+    if len(args) == 2:
+        return [j_expr(st, args[0]), j_expr(st, args[1]), "1"]
+    return [j_expr(st, args[0]), j_expr(st, args[1]), j_expr(st, args[2])]
+
+def j_stmt(st: val, s: val) -> val:
+    if kind_of(s) != "list" or len(s) == 0:
+        return ""
+    tag = as_text(s[0])
+    if tag == "expr":
+        e = s[1]
+        if kind_of(e) == "list" and len(e) > 2 and as_text(e[0]) == "call" and as_text(e[1]) == "defer":
+            fn = j_expr(st, e[2][0])
+            j_emit(st, "__deferred.push(" + fn + ");")
+            return ""
+    if tag == "assign":
+        name = as_text(s[1])
+        js = j_expr(st, s[2])
+        declared = get(st, "declared", dict())
+        if has(declared, name):
+            j_emit(st, name + " = " + js + ";")
+        else:
+            declared[name] = 1
+            j_emit(st, "let " + name + " = " + js + ";")
+        return ""
+    if tag == "setindex":
+        tgt = j_expr(st, s[1])
+        idx = j_expr(st, s[2])
+        val = j_expr(st, s[3])
+        j_emit(st, "Roy.set_at(" + tgt + ", " + idx + ", " + val + ");")
+        return ""
+    if tag == "return":
+        if j_is_none(s[1]):
+            j_emit(st, "return;")
+        else:
+            j_emit(st, "return " + j_expr(st, s[1]) + ";")
+        return ""
+    if tag == "pass":
+        j_emit(st, ";")
+        return ""
+    if tag == "break":
+        j_emit(st, "break;")
+        return ""
+    if tag == "continue":
+        j_emit(st, "continue;")
+        return ""
+    if tag == "expr":
+        j_emit(st, j_expr(st, s[1]) + ";")
+        return ""
+    if tag == "def":
+        name = as_text(s[1])
+        ps = s[2]
+        body = s[4]
+        parts = list()
+        for p in ps:
+            push(parts, as_text(p[0]))
+        params = join(parts, ", ")
+        j_emit(st, 'function ' + name + '(' + params + ') {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        saved = get(st, "declared", dict())
+        new_decl = dict()
+        for p in ps:
+            new_decl[as_text(p[0])] = 1
+        st["declared"] = new_decl
+        uses_defer = j_uses_defer(st, body)
+        if uses_defer:
+            j_emit(st, "const __deferred = [];")
+            j_emit(st, 'try {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            j_stmt(st, b)
+        if uses_defer:
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            j_emit(st, '} finally {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            j_emit(st, "while (__deferred.length) __deferred.pop()();")
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            j_emit(st, '}')
+        st["declared"] = saved
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        j_emit(st, '}')
+        return ""
+    if tag == "if":
+        branches = s[1]
+        else_body = s[2]
+        i = 0
+        for branch in branches:
+            cond = branch[0]
+            body = branch[1]
+            if i == 0:
+                j_emit(st, 'if (' + j_expr(st, cond) + ') {')
+            else:
+                j_emit(st, '} else if (' + j_expr(st, cond) + ') {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in body:
+                j_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            i = i + 1
+        if not j_is_none(else_body):
+            j_emit(st, '} else {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in else_body:
+                j_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            j_emit(st, '}')
+        else:
+            j_emit(st, '}')
+        return ""
+    if tag == "while":
+        cond = s[1]
+        body = s[2]
+        j_emit(st, 'while (' + j_expr(st, cond) + ') {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            j_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        j_emit(st, '}')
+        return ""
+    if tag == "for":
+        var = as_text(s[1])
+        args = s[2]
+        body = s[3]
+        rng = j_range_args(st, args)
+        j_emit(st, 'for (let ' + var + ' = ' + as_text(rng[0]) + '; ' + var + ' < ' + as_text(rng[1]) + '; ' + var + ' += ' + as_text(rng[2]) + ') {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            j_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        j_emit(st, '}')
+        return ""
+    if tag == "pfor":
+        var = as_text(s[1])
+        args = s[2]
+        body = s[3]
+        rng = j_range_args(st, args)
+        j_emit(st, 'for (let ' + var + ' = ' + as_text(rng[0]) + '; ' + var + ' < ' + as_text(rng[1]) + '; ' + var + ' += ' + as_text(rng[2]) + ') {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            j_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        j_emit(st, '}')
+        return ""
+    if tag == "foreach":
+        var = as_text(s[1])
+        it = s[2]
+        body = s[3]
+        j_emit(st, 'for (const ' + var + ' of Roy.iter(' + j_expr(st, it) + ')) {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            j_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        j_emit(st, '}')
+        return ""
+    if tag == "match":
+        subject = s[1]
+        cases = s[2]
+        else_body = s[3]
+        subj = j_expr(st, subject)
+        first = True
+        for case in cases:
+            patterns = case[0]
+            body = case[1]
+            conds = list()
+            for p in patterns:
+                push(conds, subj + " === " + j_expr(st, p))
+            if first:
+                kw = "if"
+            else:
+                kw = "else if"
+            first = False
+            j_emit(st, kw + ' (' + join(conds, ' || ') + ') {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in body:
+                j_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            j_emit(st, '}')
+        if not j_is_none(else_body) and len(else_body) > 0:
+            j_emit(st, 'else {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in else_body:
+                j_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            j_emit(st, '}')
+        return ""
+    if tag == "import":
+        return ""
+    return j_fail(st, "JavaScript cannot do '" + tag + "' yet", "that statement has no JavaScript form yet")
+
+# -- expressions ----------------------------------------------------------
+
+def j_arg_parts(st: val, args: val) -> str:
+    parts = list()
+    for a in args:
+        push(parts, j_expr(st, a))
+    return join(parts, ", ")
+
+def j_expr(st: val, e: val) -> str:
+    tag = as_text(e[0])
+    if tag == "name":
+        return as_text(e[1])
+    if tag == "int":
+        return to_text(as_int(e[1]))
+    if tag == "float":
+        return j_float_repr(as_float(e[1]))
+    if tag == "str":
+        return j_json_str(as_text(e[1]), get(st, "byte_table", dict()))
+    if tag == "bool":
+        if as_bool(e[1]):
+            return "true"
+        return "false"
+    if tag == "nothing":
+        return "null"
+    if tag == "bin":
+        return j_binop(st, e)
+    if tag == "un":
+        op = as_text(e[1])
+        sub = j_expr(st, e[2])
+        if op == "not":
+            return "(!" + sub + ")"
+        if op == "-":
+            return "(-" + sub + ")"
+        return "(" + op + sub + ")"
+    if tag == "call":
+        return j_call(st, e)
+    if tag == "index":
+        return "Roy.at(" + j_expr(st, e[1]) + ", " + j_expr(st, e[2]) + ")"
+    if tag == "lambda":
+        names = e[1]
+        parts = list()
+        for nm in names:
+            push(parts, as_text(nm))
+        return "(" + join(parts, ", ") + ") => " + j_expr(st, e[2])
+    if tag == "interp":
+        return j_interp(st, e)
+    if tag == "list":
+        parts = list()
+        for x in e[1]:
+            push(parts, j_expr(st, x))
+        return "[" + join(parts, ", ") + "]"
+    if tag == "dictlit":
+        parts = list()
+        for pair in e[1]:
+            kk = pair[0]
+            vv = pair[1]
+            if as_text(kk[0]) == "str":
+                key = j_json_str(as_text(kk[1]), get(st, "byte_table", dict()))
+            else:
+                key = "[" + j_expr(st, kk) + "]"
+            push(parts, key + ": " + j_expr(st, vv))
+        return '{' + join(parts, ', ') + '}'
+    return j_fail(st, "JavaScript cannot do '" + tag + "' yet", "that expression has no JavaScript form yet")
+
+def j_binop(st: val, e: val) -> str:
+    op = as_text(e[1])
+    left = j_expr(st, e[2])
+    right = j_expr(st, e[3])
+    if op == "and":
+        return "(" + left + " && " + right + ")"
+    if op == "or":
+        return "(" + left + " || " + right + ")"
+    if op == "//":
+        return "Roy.idiv(" + left + ", " + right + ")"
+    if op == "%":
+        return "Roy.mod(" + left + ", " + right + ")"
+    if op == "/":
+        return "Roy.div(" + left + ", " + right + ")"
+    if op == "==":
+        return "(" + left + " === " + right + ")"
+    if op == "!=":
+        return "(" + left + " !== " + right + ")"
+    if op == "is":
+        return "(" + left + " === " + right + ")"
+    if op == "is not":
+        return "(" + left + " !== " + right + ")"
+    if op == "+" or op == "-" or op == "*" or op == "/" or op == "<" or op == ">" or op == "<=" or op == ">=":
+        return "(" + left + " " + op + " " + right + ")"
+    if op == "in":
+        return "(" + right + ".includes(" + left + "))"
+    return j_fail(st, "JavaScript cannot do '" + op + "' yet", "that operator has no JavaScript form yet")
+
+def j_call(st: val, e: val) -> str:
+    name = as_text(e[1])
+    args = e[2]
+    if name == "print":
+        return "Roy.print(" + j_arg_parts(st, args) + ")"
+    if name == "say":
+        return "Roy.say(" + j_arg_parts(st, args) + ")"
+    table = get(st, "js_table", dict())
+    rt = as_text(get(table, name, ""))
+    if rt != "":
+        return rt + "(" + j_arg_parts(st, args) + ")"
+    funcs = get(st, "funcs", dict())
+    if has(funcs, name):
+        return name + "(" + j_arg_parts(st, args) + ")"
+    return j_fail(st, "JavaScript cannot do " + name + "() yet", "that builtin has no JavaScript form yet")
+
+def j_interp(st: val, e: val) -> str:
+    out = '`'
+    for part in e[1]:
+        if as_text(part[0]) == "str":
+            s = as_text(part[1])
+            s = replace(s, '\\', '\\\\')
+            s = replace(s, '`', '\\`')
+            s = replace(s, '${', '\\${')
+            out = out + s
+        else:
+            out = out + '${' + j_expr(st, part[1]) + '}'
+    out = out + '`'
+    return out
+
+# -- entry point ----------------------------------------------------------
+
+def j_gen(st: val) -> str:
+    stmts = get(st, "ast", list())
+    for s in stmts:
+        j_stmt(st, s)
+    return join(get(st, "out", list()), "\n") + "\n"
+
+def js_gen_run() -> val:
+    st = j_state()
+    return j_gen(st)
+
+def gen_roy_js(stmts: val) -> val:
+    st = new_js_state(stmts)
+    store("roy_js_state", st)
+    r = attempt(js_gen_run)
+    if not as_bool(get(r, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            return {"js": "", "problems": diags}
+        prob = {"line": as_int(get(st, "last_line", 0)), "file": "", "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"js": "", "problems": [prob]}
+    return {"js": as_text(get(r, "value", "")), "problems": list()}

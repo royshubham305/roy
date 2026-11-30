@@ -1,0 +1,122 @@
+# Power Down as a native Android app, built in Roy.
+# No WebView anywhere: the board and the buttons are real Android views.
+# Run it on a computer to see the preview:
+#     roy run examples/powerdown_ui.roy
+# Build the app:
+#     roy android powerdown --ui examples/powerdown_ui.roy --package dev.powerdown
+#     build_apk.sh powerdown app-debug.apk
+# The game state lives in the store, because a button handler cannot
+# see a top level name: store("board", board) keeps the board, and
+# recall("board") reads it back. The daily puzzle is seeded by the
+# date, so it is the same board all day, and a fresh start gives the
+# same puzzle back.
+
+import "../lib/powerdown.roy"
+
+def two_digits(n: int) -> str:
+    if n < 10:
+        return "0" + to_text(n)
+    return to_text(n)
+
+def today_text() -> str:
+    t = time_parts(now())
+    return to_text(as_int(t["year"])) + "-" + two_digits(as_int(t["month"])) + "-" + two_digits(as_int(t["day"]))
+
+def today_seed() -> int:
+    t = time_parts(now())
+    return pd_daily_seed(as_int(t["year"]), as_int(t["month"]), as_int(t["day"]))
+
+def five() -> val:
+    xs = list()
+    push(xs, "1")
+    push(xs, "2")
+    push(xs, "3")
+    push(xs, "4")
+    push(xs, "5")
+    return xs
+
+def start_daily():
+    made = pd_make_puzzle(today_seed(), 10)
+    store("board", as_text(get(made, "board", "")))
+    store("start", as_text(get(made, "board", "")))
+    store("par", as_int(get(made, "par", 0)))
+    store("moves", 0)
+    store("started", to_int(now()))
+    store("mode", "daily")
+    store("date", today_text())
+    show_game()
+
+def start_practice():
+    made = pd_make_puzzle(to_int(now()), 10)
+    store("board", as_text(get(made, "board", "")))
+    store("start", as_text(get(made, "board", "")))
+    store("par", as_int(get(made, "par", 0)))
+    store("moves", 0)
+    store("started", to_int(now()))
+    store("mode", "practice")
+    store("date", "Practice")
+    show_game()
+
+def show_game():
+    board = as_text(recall("board"))
+    moves = as_int(recall("moves"))
+    par = as_int(recall("par"))
+    date = as_text(recall("date"))
+    ui_screen("Power Down")
+    ui_heading("Power Down")
+    ui_text("Tap a lamp to flip it and its neighbours. Turn every lamp off.")
+    ui_text(pd_board_text(board))
+    ui_text(to_text(pd_count_on(board)) + " lamps lit, " + to_text(moves) + " moves, par " + to_text(par) + "  ·  " + date)
+    ui_choice("row", five())
+    ui_choice("col", five())
+    ui_button("Flip lamp", flip_lamp)
+    ui_button("Restart puzzle", restart_puzzle)
+    ui_button("Practice", start_practice)
+    ui_show()
+
+def flip_lamp():
+    r = ui_value("row")
+    c = ui_value("col")
+    if len(r) == 0:
+        r = "1"
+    if len(c) == 0:
+        c = "1"
+    board = pd_flip(as_text(recall("board")), to_int(r), to_int(c))
+    store("board", board)
+    store("moves", as_int(recall("moves")) + 1)
+    if pd_solved(board):
+        show_win()
+    else:
+        show_game()
+
+def restart_puzzle():
+    store("board", as_text(recall("start")))
+    store("moves", 0)
+    store("started", to_int(now()))
+    show_game()
+
+def show_win():
+    moves = as_int(recall("moves"))
+    par = as_int(recall("par"))
+    date = as_text(recall("date"))
+    mode = as_text(recall("mode"))
+    start = as_text(recall("start"))
+    spent = to_int(now()) - as_int(recall("started"))
+    ui_screen("All lamps off!")
+    ui_heading("All lamps off!")
+    ui_text("Power Down  ·  " + date)
+    ui_text(pd_share_grid(start))
+    ui_text(to_text(moves) + " moves, par " + to_text(par) + ", " + pd_time_text(spent))
+    if mode == "daily":
+        ui_text("Come back tomorrow for a new puzzle.")
+        ui_button("Play again", start_daily)
+    else:
+        ui_text("That was a practice puzzle.")
+        ui_button("Play again", start_practice)
+    ui_button("Practice", start_practice)
+    ui_show()
+
+if kind_of(recall("board")) == "null":
+    start_daily()
+else:
+    show_game()

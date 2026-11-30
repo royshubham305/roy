@@ -1,0 +1,6 @@
+def cleanup():
+    say "done"
+
+def f():
+    defer(cleanup)
+    say "hi"

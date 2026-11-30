@@ -1,0 +1,15 @@
+# The self hosted CLI entry point. Top level only: build the argument
+# list from arg_count() and arg(i), call the dispatcher, exit with the
+# code it gives back. Compile this file to make the `royc` binary.
+# It is never imported, so the top level code running here is the
+# program itself. Run it through the Python toolchain while the
+# binary does not exist yet:
+#   python3 roy/roy.py run bootstrap/royc_main.roy <command> [args]
+import "cli.roy"
+
+args = list()
+i = 0
+while i < arg_count():
+    push(args, arg(i))
+    i = i + 1
+exit(cli_main(args))

@@ -1,0 +1,45 @@
+# A small web service and two jobs running at the same time.
+# The server answers with the time, the client fetches it, and two
+# futures add up numbers while the server is running.
+
+def hello(req: dict) -> val:
+    return "hello from " + as_text(req["path"]) + " at " + format(now(), "time")
+
+def serve_one(port: int):
+    serve(port, hello, 2)
+
+def add_up(n: int) -> val:
+    total = 0
+    i = 1
+    while i <= n:
+        total = total + i
+        i = i + 1
+    return box(total)
+
+def try_get() -> val:
+    return http_get("http://127.0.0.1:18097/")
+
+def try_post() -> val:
+    return http_post("http://127.0.0.1:18097/note", "a short note")
+
+t = spawn(serve_one, 18097)
+sleep(1)
+
+f1 = async(add_up, 100)
+f2 = async(add_up, 200)
+
+r = attempt(try_get)
+if as_bool(r["ok"]):
+    got = r["value"]
+    print(got["status"], got["body"])
+else:
+    print("the server did not answer:", r["error"])
+
+p = attempt(try_post)
+if as_bool(p["ok"]):
+    posted = p["value"]
+    print(posted["status"], posted["body"])
+
+print("1 to 100 is", as_int(await(f1)))
+print("1 to 200 is", as_int(await(f2)))
+print(wait(t))

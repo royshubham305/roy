@@ -1,0 +1,76 @@
+# Dump a parsed file as S-expressions, one statement per line, then the
+# recovered errors, so the Roy parser can be diffed against the Python
+# parser, node for node. Usage: roy run parsedump.roy <file.roy>
+import "lexer.roy"
+import "parser.roy"
+
+def esc_str(s: str) -> str:
+    out = ""
+    for c in chars(s):
+        if c == "\\":
+            out = out + "\\\\"
+        elif c == '"':
+            out = out + "\\\""
+        elif c == "\n":
+            out = out + "\\n"
+        elif c == "\t":
+            out = out + "\\t"
+        elif c == "\r":
+            out = out + "\\r"
+        else:
+            out = out + c
+    return out
+
+def esc_dump(s: str) -> str:
+    out = ""
+    for c in chars(s):
+        if c == "\\":
+            out = out + "\\\\"
+        elif c == "\n":
+            out = out + "\\n"
+        elif c == "\r":
+            out = out + "\\r"
+        elif c == "\t":
+            out = out + "\\t"
+        elif c == "|":
+            out = out + "\\p"
+        else:
+            out = out + c
+    return out
+
+def dump_val(v: val) -> str:
+    k = kind_of(v)
+    if k == "list":
+        if len(v) == 1 and as_text(v[0]) == "__none__":
+            return "none"
+        parts = ""
+        first = True
+        for x in v:
+            if first:
+                first = False
+            else:
+                parts = parts + " "
+            parts = parts + dump_val(x)
+        return "(" + parts + ")"
+    if k == "str":
+        return '"' + esc_str(as_text(v)) + '"'
+    if k == "int":
+        return to_text(as_int(v))
+    if k == "float":
+        return to_text(as_float(v))
+    if k == "bool":
+        if as_bool(v):
+            return "true"
+        return "false"
+    return "nothing"
+
+path = arg(0)
+src = read_file(path)
+out = lex_roy(src)
+for p in get(out, "problems", list()):
+    say "LEXERR|" + to_text(as_int(get(p, "line", 0))) + "|" + esc_dump(as_text(get(p, "message", ""))) + "|" + esc_dump(as_text(get(p, "hint", "")))
+res = parse_tokens(get(out, "toks", list()))
+for s in get(res, "stmts", list()):
+    say dump_val(s)
+for e in get(res, "errors", list()):
+    say "ERR|" + to_text(as_int(get(e, "line", 0))) + "|" + esc_dump(as_text(get(e, "message", ""))) + "|" + esc_dump(as_text(get(e, "hint", "")))

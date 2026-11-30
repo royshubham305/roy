@@ -1,0 +1,76 @@
+# tests/ratelimit.roy - rate limiting in serve().
+# The request record carries the client IP, and lib/web.roy counts
+# requests per IP in fixed windows. The first max_requests in a
+# window pass, the next one is limited, another IP is not limited,
+# and a new window starts fresh. The live part hammers a real
+# server: three requests answer 200 and the next three answer 429.
+import "../lib/web.roy"
+
+def fake_req(ip: str) -> dict:
+    r = dict()
+    r["method"] = "GET"
+    r["path"] = "/"
+    r["body"] = ""
+    r["ip"] = ip
+    return r
+
+a = fake_req("10.0.0.1")
+check(rate_limited(a, 3, 3600) == False, "the first request passes")
+check(rate_limited(a, 3, 3600) == False, "the second request passes")
+check(rate_limited(a, 3, 3600) == False, "the third request passes")
+check(rate_limited(a, 3, 3600) == True, "the fourth request is limited")
+check(rate_limited(a, 3, 3600) == True, "the limit stays on")
+b = fake_req("10.0.0.2")
+check(rate_limited(b, 3, 3600) == False, "another IP has its own count")
+check(client_ip(a) == "10.0.0.1", "client_ip reads the request record")
+check(client_ip(dict()) == "", "a request with no IP gives an empty string")
+c = fake_req("10.0.0.3")
+check(rate_limited(c, 1, 1) == False, "a one second window passes once")
+sleep(2)
+check(rate_limited(c, 1, 1) == False, "a new window starts fresh")
+check(rate_limited(a, 0, 0) == False, "a zero max clamps to one and passes once")
+check(rate_limited(a, 0, 0) == True, "a zero max limits the second request")
+tm = too_many()
+check(tm["status"] == 429, "too_many answers 429")
+check(contains(as_text(tm["body"]), "Too many requests"), "too_many says why")
+
+def limited_handle(req: dict) -> val:
+    if rate_limited(req, 3, 60):
+        return too_many()
+    return ok("<p>hi</p>")
+
+def serve_limited(port: int):
+    serve(port, limited_handle, 6)
+
+def try_limited() -> val:
+    return http_get("http://127.0.0.1:18092/")
+
+t = spawn(serve_limited, 18092)
+sleep(1)
+
+first = box(0)
+tries = 0
+while tries < 5:
+    r = attempt(try_limited)
+    if as_bool(r["ok"]):
+        first = r["value"]
+        break
+    tries = tries + 1
+    sleep(1)
+check(first["status"] == 200, "the first live request answers 200")
+sr = attempt(try_limited)
+second = sr["value"]
+check(second["status"] == 200, "the second live request answers 200")
+tr = attempt(try_limited)
+third = tr["value"]
+check(third["status"] == 200, "the third live request answers 200")
+fr = attempt(try_limited)
+fourth = fr["value"]
+check(fourth["status"] == 429, "the fourth live request answers 429")
+check(contains(as_text(fourth["body"]), "Too many requests"), "the 429 page says why")
+vr = attempt(try_limited)
+fifth = vr["value"]
+check(fifth["status"] == 429, "the limit stays on live")
+xr = attempt(try_limited)
+sixth = xr["value"]
+check(sixth["status"] == 429, "the sixth live request answers 429")

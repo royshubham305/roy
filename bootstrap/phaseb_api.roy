@@ -1,0 +1,2778 @@
+# Generated from roy.py by gen_phaseb.py. Do not edit by hand.
+# The shipped API surface for `roy api` and `roy agent api`:
+# the API table in definition order, plus the word tables.
+
+def phaseb_api_entries() -> val:
+    out = list()
+    r = dict()
+    r["name"] = 'print'
+    r["call"] = 'print(a, b, ...)'
+    r["returns"] = 'nothing'
+    r["group"] = 'output'
+    r["means"] = 'write one line; each comma-separated part is spaced out'
+    r["english"] = 'say a, b   /   show a, b'
+    push(out, r)
+    r = dict()
+    r["name"] = 'len'
+    r["call"] = 'len(x)'
+    r["returns"] = 'int'
+    r["group"] = 'counting'
+    r["means"] = 'characters in text, items in a list or array, keys in a record'
+    r["english"] = 'how long is x'
+    push(out, r)
+    r = dict()
+    r["name"] = 'ints'
+    r["call"] = 'ints(n)'
+    r["returns"] = '[int]'
+    r["group"] = 'counting'
+    r["means"] = 'a new array of n whole numbers, every one 0'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'floats'
+    r["call"] = 'floats(n)'
+    r["returns"] = '[float]'
+    r["group"] = 'counting'
+    r["means"] = 'a new array of n decimals, every one 0'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'strs'
+    r["call"] = 'strs(n)'
+    r["returns"] = '[str]'
+    r["group"] = 'counting'
+    r["means"] = 'a new array of n text values, every one empty'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'bools'
+    r["call"] = 'bools(n)'
+    r["returns"] = '[bool]'
+    r["group"] = 'counting'
+    r["means"] = 'a new array of n true/false values, every one false'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_open'
+    r["call"] = 'db_open(path)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'open a sqlite database file, gives back its number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_exec'
+    r["call"] = 'db_exec(db, sql)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'run a statement that changes the database, 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_query'
+    r["call"] = 'db_query(db, sql)'
+    r["returns"] = 'val'
+    r["group"] = 'files'
+    r["means"] = 'run a SELECT and give back a list of records, one per row'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_close'
+    r["call"] = 'db_close(db)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'close a database, 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'socket_connect'
+    r["call"] = 'socket_connect(host, port)'
+    r["returns"] = 'int'
+    r["group"] = 'network'
+    r["means"] = 'open a plain TCP socket, gives back its number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'socket_send'
+    r["call"] = 'socket_send(sock, text)'
+    r["returns"] = 'int'
+    r["group"] = 'network'
+    r["means"] = 'send text on a socket, gives back how many bytes went'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'socket_recv'
+    r["call"] = 'socket_recv(sock)'
+    r["returns"] = 'str'
+    r["group"] = 'network'
+    r["means"] = 'read up to 4096 bytes from a socket, empty means closed'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'socket_close'
+    r["call"] = 'socket_close(sock)'
+    r["returns"] = 'int'
+    r["group"] = 'network'
+    r["means"] = 'close a socket, 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sqrt'
+    r["call"] = 'sqrt(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'square root'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sin'
+    r["call"] = 'sin(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'sine, radians'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'cos'
+    r["call"] = 'cos(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'cosine, radians'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'tan'
+    r["call"] = 'tan(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'tangent, radians'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'exp'
+    r["call"] = 'exp(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'e raised to x'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log'
+    r["call"] = 'log(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'natural logarithm'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log10'
+    r["call"] = 'log10(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'logarithm base 10'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'pow'
+    r["call"] = 'pow(a, b)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'a raised to the power b'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'abs'
+    r["call"] = 'abs(x)'
+    r["returns"] = 'same as x'
+    r["group"] = 'maths'
+    r["means"] = 'distance from zero'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'min'
+    r["call"] = 'min(a, b)'
+    r["returns"] = 'same as its inputs'
+    r["group"] = 'maths'
+    r["means"] = 'the smaller one'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'max'
+    r["call"] = 'max(a, b)'
+    r["returns"] = 'same as its inputs'
+    r["group"] = 'maths'
+    r["means"] = 'the bigger one'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'round'
+    r["call"] = 'round(x)'
+    r["returns"] = 'int'
+    r["group"] = 'maths'
+    r["means"] = 'nearest whole number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'floor'
+    r["call"] = 'floor(x)'
+    r["returns"] = 'int'
+    r["group"] = 'maths'
+    r["means"] = 'rounded down'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ceil'
+    r["call"] = 'ceil(x)'
+    r["returns"] = 'int'
+    r["group"] = 'maths'
+    r["means"] = 'rounded up'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sign'
+    r["call"] = 'sign(x)'
+    r["returns"] = 'int'
+    r["group"] = 'maths'
+    r["means"] = '-1, 0 or 1'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'asin'
+    r["call"] = 'asin(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'inverse sine, radians'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'acos'
+    r["call"] = 'acos(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'inverse cosine, radians'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'atan'
+    r["call"] = 'atan(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'inverse tangent, radians'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'atan2'
+    r["call"] = 'atan2(y, x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'angle from the x axis, radians'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sinh'
+    r["call"] = 'sinh(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'hyperbolic sine'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'cosh'
+    r["call"] = 'cosh(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'hyperbolic cosine'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'tanh'
+    r["call"] = 'tanh(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'hyperbolic tangent'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log2'
+    r["call"] = 'log2(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'logarithm base 2'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'trunc'
+    r["call"] = 'trunc(x)'
+    r["returns"] = 'int'
+    r["group"] = 'maths'
+    r["means"] = 'cut towards zero'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'cbrt'
+    r["call"] = 'cbrt(x)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'cube root'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'hypot'
+    r["call"] = 'hypot(a, b)'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = 'straight line distance'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'clamp'
+    r["call"] = 'clamp(x, low, high)'
+    r["returns"] = 'same as x'
+    r["group"] = 'maths'
+    r["means"] = 'x kept between low and high'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'gcd'
+    r["call"] = 'gcd(a, b)'
+    r["returns"] = 'int'
+    r["group"] = 'maths'
+    r["means"] = 'greatest common divisor'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'lcm'
+    r["call"] = 'lcm(a, b)'
+    r["returns"] = 'int'
+    r["group"] = 'maths'
+    r["means"] = 'least common multiple'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'is_nan'
+    r["call"] = 'is_nan(x)'
+    r["returns"] = 'bool'
+    r["group"] = 'maths'
+    r["means"] = 'true when x is not a number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'is_inf'
+    r["call"] = 'is_inf(x)'
+    r["returns"] = 'bool'
+    r["group"] = 'maths'
+    r["means"] = 'true when x is infinite'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'pi'
+    r["call"] = 'pi()'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = '3.14159, the circle constant'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'e'
+    r["call"] = 'e()'
+    r["returns"] = 'float'
+    r["group"] = 'maths'
+    r["means"] = '2.71828, the natural base'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'upper'
+    r["call"] = 'upper(s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'every letter capitalised'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'lower'
+    r["call"] = 'lower(s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'every letter small'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'strip'
+    r["call"] = 'strip(s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'space removed from both ends'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'contains'
+    r["call"] = 'contains(s, x)'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'is x somewhere inside s'
+    r["english"] = 's contains "x"'
+    push(out, r)
+    r = dict()
+    r["name"] = 'starts_with'
+    r["call"] = 'starts_with(s, x)'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'does s open with x'
+    r["english"] = 's starts with "x"'
+    push(out, r)
+    r = dict()
+    r["name"] = 'ends_with'
+    r["call"] = 'ends_with(s, x)'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'does s finish with x'
+    r["english"] = 's ends with "x"'
+    push(out, r)
+    r = dict()
+    r["name"] = 'find'
+    r["call"] = 'find(s, x)'
+    r["returns"] = 'int'
+    r["group"] = 'text'
+    r["means"] = 'where x first appears in s, or -1'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'replace'
+    r["call"] = 'replace(s, from, with)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'every match swapped, not just the first'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'str_repeat'
+    r["call"] = 'str_repeat(s, n)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 's written n times'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'substr'
+    r["call"] = 'substr(s, at, count)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'count characters starting at position at'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'char_at'
+    r["call"] = 'char_at(s, i)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'one character by position'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'trim_start'
+    r["call"] = 'trim_start(s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'space removed from the start'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'trim_end'
+    r["call"] = 'trim_end(s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'space removed from the end'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'replace_all'
+    r["call"] = 'replace_all(s, from, with)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'every match swapped'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'last_index_of'
+    r["call"] = 'last_index_of(s, x)'
+    r["returns"] = 'int'
+    r["group"] = 'text'
+    r["means"] = 'where x last appears in s, or -1'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'pad_left'
+    r["call"] = 'pad_left(s, width)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'spaces added on the left to reach width'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'pad_right'
+    r["call"] = 'pad_right(s, width)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'spaces added on the right to reach width'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'count_sub'
+    r["call"] = 'count_sub(s, x)'
+    r["returns"] = 'int'
+    r["group"] = 'text'
+    r["means"] = 'how many times x appears in s'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'is_digit'
+    r["call"] = 'is_digit(s)'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'true when every character is a digit'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'is_alpha'
+    r["call"] = 'is_alpha(s)'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'true when every character is a letter'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'is_space'
+    r["call"] = 'is_space(s)'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'true when every character is space'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_upper_first'
+    r["call"] = 'to_upper_first(s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'the first letter capitalised'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'lines'
+    r["call"] = 'lines(s)'
+    r["returns"] = 'val'
+    r["group"] = 'text'
+    r["means"] = 'one item per line'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'chars'
+    r["call"] = 'chars(s)'
+    r["returns"] = 'val'
+    r["group"] = 'text'
+    r["means"] = 'one item per character'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_text'
+    r["call"] = 'to_text(x)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'any value as readable text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_int'
+    r["call"] = 'to_int(s)'
+    r["returns"] = 'int'
+    r["group"] = 'text'
+    r["means"] = 'the whole number in text, 0 when there is none'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_float'
+    r["call"] = 'to_float(s)'
+    r["returns"] = 'float'
+    r["group"] = 'text'
+    r["means"] = 'the number in text, 0 when there is none'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ask'
+    r["call"] = 'ask(prompt)'
+    r["returns"] = 'str'
+    r["group"] = 'asking'
+    r["means"] = 'write the prompt, read back one line'
+    r["english"] = 'name = ask "your name? "'
+    push(out, r)
+    r = dict()
+    r["name"] = 'ask_int'
+    r["call"] = 'ask_int(prompt)'
+    r["returns"] = 'int'
+    r["group"] = 'asking'
+    r["means"] = 'one line, read as a whole number'
+    r["english"] = 'age = ask number "age? "'
+    push(out, r)
+    r = dict()
+    r["name"] = 'ask_float'
+    r["call"] = 'ask_float(prompt)'
+    r["returns"] = 'float'
+    r["group"] = 'asking'
+    r["means"] = 'one line, read as a decimal'
+    r["english"] = 'price = ask decimal "price? "'
+    push(out, r)
+    r = dict()
+    r["name"] = 'ask_bool'
+    r["call"] = 'ask_bool(prompt)'
+    r["returns"] = 'bool'
+    r["group"] = 'asking'
+    r["means"] = 'one line, yes for y / yes / 1'
+    r["english"] = 'again = ask yes or no "again? "'
+    push(out, r)
+    r = dict()
+    r["name"] = 'read_line'
+    r["call"] = 'read_line()'
+    r["returns"] = 'str'
+    r["group"] = 'asking'
+    r["means"] = 'the next line of input, empty at the end'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'read_stdin'
+    r["call"] = 'read_stdin()'
+    r["returns"] = 'str'
+    r["group"] = 'asking'
+    r["means"] = 'all of stdin at once'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'arg'
+    r["call"] = 'arg(i)'
+    r["returns"] = 'str'
+    r["group"] = 'asking'
+    r["means"] = 'command line argument number i'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'arg_count'
+    r["call"] = 'arg_count()'
+    r["returns"] = 'int'
+    r["group"] = 'asking'
+    r["means"] = 'how many arguments were typed'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'read_file'
+    r["call"] = 'read_file(path)'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'the whole file as text; stops with a sentence if it is missing'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'write_file'
+    r["call"] = 'write_file(path, text)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'replace the file with text; 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'write_append'
+    r["call"] = 'write_append(path, text)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'add text to the end of a file'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'file_exists'
+    r["call"] = 'file_exists(path)'
+    r["returns"] = 'bool'
+    r["group"] = 'files'
+    r["means"] = 'is that path there'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'delete_file'
+    r["call"] = 'delete_file(path)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'remove a file; 1 means it went'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'file_size'
+    r["call"] = 'file_size(path)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'bytes in a file'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'line_count'
+    r["call"] = 'line_count(path)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'lines in a file'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'line_at'
+    r["call"] = 'line_at(path, i)'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'line number i without reading the whole file'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'env_var'
+    r["call"] = 'env_var(name)'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'an environment variable, empty when unset'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'run_command'
+    r["call"] = 'run_command(cmd)'
+    r["returns"] = 'dict'
+    r["group"] = 'system'
+    r["means"] = 'run a shell command; gives back a record with code, out and err'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'now'
+    r["call"] = 'now()'
+    r["returns"] = 'float'
+    r["group"] = 'system'
+    r["means"] = 'seconds since 1970'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sleep'
+    r["call"] = 'sleep(seconds)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'pause'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'seed'
+    r["call"] = 'seed(n)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'start the random numbers at a known point'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'rand_float'
+    r["call"] = 'rand_float()'
+    r["returns"] = 'float'
+    r["group"] = 'system'
+    r["means"] = 'a decimal from 0 to 1'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'rand_int'
+    r["call"] = 'rand_int(low, high)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'a whole number with both ends possible'
+    r["english"] = 'die = random from 1 to 6'
+    push(out, r)
+    r = dict()
+    r["name"] = 'choice'
+    r["call"] = 'choice(xs)'
+    r["returns"] = 'val'
+    r["group"] = 'system'
+    r["means"] = 'one item picked at random'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'shuffle'
+    r["call"] = 'shuffle(xs)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'the list mixed up in place'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sample'
+    r["call"] = 'sample(xs, k)'
+    r["returns"] = 'val'
+    r["group"] = 'system'
+    r["means"] = 'k items picked at random, no repeats'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'rand_bool'
+    r["call"] = 'rand_bool()'
+    r["returns"] = 'bool'
+    r["group"] = 'system'
+    r["means"] = 'true or false at random'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'uuid'
+    r["call"] = 'uuid()'
+    r["returns"] = 'str'
+    r["group"] = 'system'
+    r["means"] = 'a random id, like 550e8400-e29b-41d4-a716-446655440000'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sha256'
+    r["call"] = 'sha256(s)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the SHA-256 digest of text, as 64 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'hmac_sha256'
+    r["call"] = 'hmac_sha256(key, msg)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the HMAC-SHA256 of a message under a key, as 64 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'password_hash'
+    r["call"] = 'password_hash(pw)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'a salted PBKDF2 hash of a password, to store, never the password itself'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'password_check'
+    r["call"] = 'password_check(pw, stored)'
+    r["returns"] = 'bool'
+    r["group"] = 'security'
+    r["means"] = 'true when the password matches the stored hash'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csrf_token'
+    r["call"] = 'csrf_token(secret, session)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'a signed token for a form, bound to one session, like v1$1700000000$abc$0123'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csrf_check'
+    r["call"] = 'csrf_check(token, secret, session, max_age)'
+    r["returns"] = 'bool'
+    r["group"] = 'security'
+    r["means"] = 'true when the form token is signed for this session and fresh'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'session_new'
+    r["call"] = 'session_new(secret, user)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'a signed session token for a user, like v1$1700000000$shubham$0123'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'session_user'
+    r["call"] = 'session_user(token, secret, max_age)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the user id inside a session token, or an empty string when it is not valid'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'session_valid'
+    r["call"] = 'session_valid(token, secret, max_age)'
+    r["returns"] = 'bool'
+    r["group"] = 'security'
+    r["means"] = 'true when the session token is signed and fresh'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'chacha_key'
+    r["call"] = 'chacha_key()'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'a fresh random 256 bit key, as 64 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'chacha_encrypt'
+    r["call"] = 'chacha_encrypt(key, text)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the text encrypted with ChaCha20-Poly1305, as one line, or an empty string when the key is not shaped right'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'chacha_decrypt'
+    r["call"] = 'chacha_decrypt(key, data)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the text back from chacha_encrypt, or an empty string when the key is wrong or the data was changed'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'password_key'
+    r["call"] = 'password_key(pw, salt)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'a 256 bit key drawn from a password and a salt with PBKDF2, as 64 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sha512'
+    r["call"] = 'sha512(s)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the SHA-512 digest of text, as 128 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sha256_file'
+    r["call"] = 'sha256_file(path)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the SHA-256 digest of a file\'s raw bytes, as 64 hex characters, or an empty string when the file cannot be read'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ed25519_new_seed'
+    r["call"] = 'ed25519_new_seed()'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'a fresh 32 byte seed from the operating system, as 64 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ed25519_publickey'
+    r["call"] = 'ed25519_publickey(seed)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the 32 byte public key for a 32 byte seed, as 64 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ed25519_sign'
+    r["call"] = 'ed25519_sign(seed, message)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the 64 byte signature of a message under a seed, as 128 hex characters'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ed25519_verify'
+    r["call"] = 'ed25519_verify(public, message, signature)'
+    r["returns"] = 'bool'
+    r["group"] = 'security'
+    r["means"] = 'true when the signature is valid for the message under the public key'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ed25519_fingerprint'
+    r["call"] = 'ed25519_fingerprint(public)'
+    r["returns"] = 'str'
+    r["group"] = 'security'
+    r["means"] = 'the first 12 hex characters of the SHA-256 of the public key bytes'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'store'
+    r["call"] = 'store(key, value)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'keep a value under a name for the life of the program, 1 when it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'recall'
+    r["call"] = 'recall(key)'
+    r["returns"] = 'val'
+    r["group"] = 'system'
+    r["means"] = 'the value stored under a name, or nothing when nothing was stored'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'monotonic'
+    r["call"] = 'monotonic()'
+    r["returns"] = 'float'
+    r["group"] = 'system'
+    r["means"] = 'seconds since the machine started, never goes backwards'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'time_parts'
+    r["call"] = 'time_parts(t)'
+    r["returns"] = 'dict'
+    r["group"] = 'system'
+    r["means"] = 'year, month, day, hour, minute, second and weekday of a timestamp'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'year'
+    r["call"] = 'year(t)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'the year of a timestamp'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'month'
+    r["call"] = 'month(t)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'the month of a timestamp, 1 to 12'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'day'
+    r["call"] = 'day(t)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'the day of the month of a timestamp'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'hour'
+    r["call"] = 'hour(t)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'the hour of a timestamp, 0 to 23'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'minute'
+    r["call"] = 'minute(t)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'the minute of a timestamp, 0 to 59'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'add_seconds'
+    r["call"] = 'add_seconds(t, n)'
+    r["returns"] = 'float'
+    r["group"] = 'system'
+    r["means"] = 'a timestamp moved forward by n seconds'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'diff_seconds'
+    r["call"] = 'diff_seconds(a, b)'
+    r["returns"] = 'float'
+    r["group"] = 'system'
+    r["means"] = 'how many seconds between two timestamps'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'date_today'
+    r["call"] = 'date_today()'
+    r["returns"] = 'str'
+    r["group"] = 'system'
+    r["means"] = 'today as 2026-11-28'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'weekday'
+    r["call"] = 'weekday(t)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'the day of the week, 0 is Sunday, 6 is Saturday'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'iso'
+    r["call"] = 'iso(t)'
+    r["returns"] = 'str'
+    r["group"] = 'system'
+    r["means"] = 'a timestamp as 2026-11-28T17:30:00'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'from_iso'
+    r["call"] = 'from_iso(s)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'a date like 2026-11-28 back to a timestamp'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'format_time'
+    r["call"] = 'format_time(t, fmt)'
+    r["returns"] = 'str'
+    r["group"] = 'system'
+    r["means"] = 'a timestamp written with %Y %m %d %H %M %S'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'parse_time'
+    r["call"] = 'parse_time(s, fmt)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'text read back to a timestamp with the same pattern'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'args'
+    r["call"] = 'args()'
+    r["returns"] = 'val'
+    r["group"] = 'system'
+    r["means"] = 'every argument typed after the program name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'json_pretty'
+    r["call"] = 'json_pretty(v)'
+    r["returns"] = 'str'
+    r["group"] = 'json'
+    r["means"] = 'JSON text with line breaks and two-space indents'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'url_encode'
+    r["call"] = 'url_encode(s)'
+    r["returns"] = 'str'
+    r["group"] = 'network'
+    r["means"] = 'text safe for a web address'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'url_decode'
+    r["call"] = 'url_decode(s)'
+    r["returns"] = 'str'
+    r["group"] = 'network'
+    r["means"] = 'a web address back to plain text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'http_status'
+    r["call"] = 'http_status(url)'
+    r["returns"] = 'int'
+    r["group"] = 'network'
+    r["means"] = 'the status code of a web address, like 200'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'http_headers'
+    r["call"] = 'http_headers(url)'
+    r["returns"] = 'dict'
+    r["group"] = 'network'
+    r["means"] = 'the reply headers of a web address, names in lower case'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'resolve'
+    r["call"] = 'resolve(host)'
+    r["returns"] = 'str'
+    r["group"] = 'network'
+    r["means"] = 'a host name to its address, like 93.184.216.34'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_param'
+    r["call"] = 'db_param(db, sql, args)'
+    r["returns"] = 'val'
+    r["group"] = 'files'
+    r["means"] = 'a statement with ? slots filled from a list, rows for a SELECT, 1 when it changed the database'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_begin'
+    r["call"] = 'db_begin(db)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'start a change that either all lands or none of it does'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_commit'
+    r["call"] = 'db_commit(db)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'keep the changes since db_begin'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'db_rollback'
+    r["call"] = 'db_rollback(db)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'throw away the changes since db_begin'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log_debug'
+    r["call"] = 'log_debug(msg)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'a fine detail line, shown when the level is debug'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log_info'
+    r["call"] = 'log_info(msg)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'a normal progress line'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log_warn'
+    r["call"] = 'log_warn(msg)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'a warning line'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log_error'
+    r["call"] = 'log_error(msg)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'an error line'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log_set_level'
+    r["call"] = 'log_set_level(n)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = '0 shows everything, 3 shows only errors'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'log_to_file'
+    r["call"] = 'log_to_file(path)'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'send log lines to a file instead of stderr'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 're_match'
+    r["call"] = 're_match(pattern, s)'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'true when the pattern is found in the text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 're_find'
+    r["call"] = 're_find(pattern, s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'the first match, or empty text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 're_find_all'
+    r["call"] = 're_find_all(pattern, s)'
+    r["returns"] = 'val'
+    r["group"] = 'text'
+    r["means"] = 'every match as a list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 're_replace'
+    r["call"] = 're_replace(pattern, with, s)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'every match swapped, \\1 to \\9 name a group'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 're_split'
+    r["call"] = 're_split(pattern, s)'
+    r["returns"] = 'val'
+    r["group"] = 'text'
+    r["means"] = 'the text cut at every match'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 're_groups'
+    r["call"] = 're_groups(pattern, s)'
+    r["returns"] = 'val'
+    r["group"] = 'text'
+    r["means"] = 'the captured groups of the first match'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'assert_eq'
+    r["call"] = 'assert_eq(a, b, msg)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'one test line, fails unless a and b are the same'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'assert_true'
+    r["call"] = 'assert_true(x, msg)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'one test line, fails unless x is true'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'assert_throws'
+    r["call"] = 'assert_throws(fn, msg)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'one test line, fails unless fn stops with a sentence'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'test_summary'
+    r["call"] = 'test_summary()'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'print how many checks passed and failed'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'group_by'
+    r["call"] = 'group_by(xs, key_of)'
+    r["returns"] = 'dict'
+    r["group"] = 'lists'
+    r["means"] = 'items sorted into buckets by what key_of gives back, the bucket name is the key as text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_screen'
+    r["call"] = 'ui_screen("Home")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'start a new screen and clear the last one'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_text'
+    r["call"] = 'ui_text("hello")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'a line of text on the screen'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_heading'
+    r["call"] = 'ui_heading("Services")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'a big bold heading on the screen'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_button'
+    r["call"] = 'ui_button("Send", send_it)'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'a button that runs a recipe when tapped'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_input'
+    r["call"] = 'ui_input("name", "Full name")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'a text field, kept under a name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_choice'
+    r["call"] = 'ui_choice("service", names)'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'a dropdown, kept under a name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_value'
+    r["call"] = 'ui_value("name")'
+    r["returns"] = 'str'
+    r["group"] = 'ui'
+    r["means"] = 'what the named field holds right now'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_card'
+    r["call"] = 'ui_card("Web", "...", "from $20")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'a card with a title, a line and a price'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_image'
+    r["call"] = 'ui_image("logo")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'an image from the app, by its drawable name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_toast'
+    r["call"] = 'ui_toast("Saved.")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'a short popup message'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_open'
+    r["call"] = 'ui_open("https://example.com")'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'open a link in the browser'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'ui_show'
+    r["call"] = 'ui_show()'
+    r["returns"] = 'int'
+    r["group"] = 'ui'
+    r["means"] = 'show the screen as built'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'check'
+    r["call"] = 'check(answer, name)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'one test line; counts failures for `roy test`'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'warn'
+    r["call"] = 'warn(text)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'one line to stderr'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'exit'
+    r["call"] = 'exit(code)'
+    r["returns"] = 'nothing'
+    r["group"] = 'system'
+    r["means"] = 'stop the program now'
+    r["english"] = 'stop with code 1'
+    push(out, r)
+    r = dict()
+    r["name"] = 'dict'
+    r["call"] = 'dict()'
+    r["returns"] = 'dict'
+    r["group"] = 'records'
+    r["means"] = 'an empty record'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'list'
+    r["call"] = 'list()'
+    r["returns"] = 'val'
+    r["group"] = 'records'
+    r["means"] = 'an empty list that grows'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'push'
+    r["call"] = 'push(xs, value)'
+    r["returns"] = 'nothing'
+    r["group"] = 'records'
+    r["means"] = 'add one item at the end of a list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'has'
+    r["call"] = 'has(d, key)'
+    r["returns"] = 'bool'
+    r["group"] = 'records'
+    r["means"] = 'is that key stored here'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'get'
+    r["call"] = 'get(d, key, spare)'
+    r["returns"] = 'val'
+    r["group"] = 'records'
+    r["means"] = 'the stored value, or spare when the key is missing'
+    r["english"] = 'the value under a key, or a spare one'
+    push(out, r)
+    r = dict()
+    r["name"] = 'del_key'
+    r["call"] = 'del_key(d, key)'
+    r["returns"] = 'bool'
+    r["group"] = 'records'
+    r["means"] = 'remove a key; yes means it was there'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'keys'
+    r["call"] = 'keys(d)'
+    r["returns"] = 'val'
+    r["group"] = 'records'
+    r["means"] = 'the keys of a record, in the order they went in'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'key_at'
+    r["call"] = 'key_at(d, i)'
+    r["returns"] = 'str'
+    r["group"] = 'records'
+    r["means"] = 'key number i'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'same'
+    r["call"] = 'same(a, b)'
+    r["returns"] = 'bool'
+    r["group"] = 'records'
+    r["means"] = 'deep compare: lists and records match by contents'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'kind_of'
+    r["call"] = 'kind_of(v)'
+    r["returns"] = 'str'
+    r["group"] = 'records'
+    r["means"] = 'int float str bool list dict or null'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'as_int'
+    r["call"] = 'as_int(v)'
+    r["returns"] = 'int'
+    r["group"] = 'records'
+    r["means"] = 'a stored value as a whole number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'as_float'
+    r["call"] = 'as_float(v)'
+    r["returns"] = 'float'
+    r["group"] = 'records'
+    r["means"] = 'a stored value as a decimal'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'as_text'
+    r["call"] = 'as_text(v)'
+    r["returns"] = 'str'
+    r["group"] = 'records'
+    r["means"] = 'a stored value as text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'as_bool'
+    r["call"] = 'as_bool(v)'
+    r["returns"] = 'bool'
+    r["group"] = 'records'
+    r["means"] = 'a stored value as yes or no'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'json_parse'
+    r["call"] = 'json_parse(text)'
+    r["returns"] = 'val'
+    r["group"] = 'json'
+    r["means"] = 'JSON in, as a record or list you can index into'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'json_ok'
+    r["call"] = 'json_ok(text)'
+    r["returns"] = 'bool'
+    r["group"] = 'json'
+    r["means"] = 'is this valid JSON, without stopping the program'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'json_text'
+    r["call"] = 'json_text(value)'
+    r["returns"] = 'str'
+    r["group"] = 'json'
+    r["means"] = 'any value written back out as JSON'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'pop'
+    r["call"] = 'pop(xs)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'take the last item off a list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'insert'
+    r["call"] = 'insert(xs, i, value)'
+    r["returns"] = 'nothing'
+    r["group"] = 'lists'
+    r["means"] = 'put a value into a list at position i'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'remove'
+    r["call"] = 'remove(xs, i)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'take the item at position i out of a list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'clear'
+    r["call"] = 'clear(xs)'
+    r["returns"] = 'nothing'
+    r["group"] = 'lists'
+    r["means"] = 'empty a list or a set'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'slice'
+    r["call"] = 'slice(xs, lo, hi)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'a new list with items lo up to, not including, hi'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'concat'
+    r["call"] = 'concat(a, b)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'one list with a then b'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'index_of'
+    r["call"] = 'index_of(xs, value)'
+    r["returns"] = 'int'
+    r["group"] = 'lists'
+    r["means"] = 'first position of a value, or -1'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'contains_item'
+    r["call"] = 'contains_item(xs, value)'
+    r["returns"] = 'bool'
+    r["group"] = 'lists'
+    r["means"] = 'is that value in the list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'reverse'
+    r["call"] = 'reverse(xs)'
+    r["returns"] = 'nothing'
+    r["group"] = 'lists'
+    r["means"] = 'turn a list or an array around in place'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'min_of'
+    r["call"] = 'min_of(xs)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'the smallest item'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'max_of'
+    r["call"] = 'max_of(xs)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'the biggest item'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sum'
+    r["call"] = 'sum(xs)'
+    r["returns"] = 'float'
+    r["group"] = 'lists'
+    r["means"] = 'all the numbers added up'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sort'
+    r["call"] = 'sort(xs)'
+    r["returns"] = 'nothing'
+    r["group"] = 'lists'
+    r["means"] = 'sort a list or an array in place, smallest first'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'values'
+    r["call"] = 'values(d)'
+    r["returns"] = 'val'
+    r["group"] = 'records'
+    r["means"] = 'the values of a record, in the order they went in'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'items'
+    r["call"] = 'items(d)'
+    r["returns"] = 'val'
+    r["group"] = 'records'
+    r["means"] = 'the [key, value] pairs of a record, in order'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'merge'
+    r["call"] = 'merge(d, other)'
+    r["returns"] = 'nothing'
+    r["group"] = 'records'
+    r["means"] = 'copy every key of other into d'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'from_pairs'
+    r["call"] = 'from_pairs(pairs)'
+    r["returns"] = 'dict'
+    r["group"] = 'records'
+    r["means"] = 'a record built from [key, value] pairs'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_pairs'
+    r["call"] = 'to_pairs(d)'
+    r["returns"] = 'val'
+    r["group"] = 'records'
+    r["means"] = 'a record as [key, value] pairs'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'set'
+    r["call"] = 'set()'
+    r["returns"] = 'set'
+    r["group"] = 'sets'
+    r["means"] = 'an empty set: unique members only'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'add'
+    r["call"] = 'add(s, value)'
+    r["returns"] = 'nothing'
+    r["group"] = 'sets'
+    r["means"] = 'put a value into a set; a second copy changes nothing'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'discard'
+    r["call"] = 'discard(s, value)'
+    r["returns"] = 'bool'
+    r["group"] = 'sets'
+    r["means"] = 'take a value out of a set; yes means it was there'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'union'
+    r["call"] = 'union(a, b)'
+    r["returns"] = 'set'
+    r["group"] = 'sets'
+    r["means"] = 'members of a or b'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'intersect'
+    r["call"] = 'intersect(a, b)'
+    r["returns"] = 'set'
+    r["group"] = 'sets'
+    r["means"] = 'members of a and b'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'diff'
+    r["call"] = 'diff(a, b)'
+    r["returns"] = 'set'
+    r["group"] = 'sets'
+    r["means"] = 'members of a that are not in b'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_list'
+    r["call"] = 'to_list(s)'
+    r["returns"] = 'val'
+    r["group"] = 'sets'
+    r["means"] = 'the members of a set as a list, in insertion order'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'pair'
+    r["call"] = 'pair(a, b)'
+    r["returns"] = 'tuple'
+    r["group"] = 'tuples'
+    r["means"] = 'two values together, in order, that cannot be changed'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'triple'
+    r["call"] = 'triple(a, b, c)'
+    r["returns"] = 'tuple'
+    r["group"] = 'tuples'
+    r["means"] = 'three values together, in order, that cannot be changed'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_tuple'
+    r["call"] = 'to_tuple(xs)'
+    r["returns"] = 'tuple'
+    r["group"] = 'tuples'
+    r["means"] = 'a list turned into a tuple, in the same order'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'first'
+    r["call"] = 'first(t)'
+    r["returns"] = 'val'
+    r["group"] = 'tuples'
+    r["means"] = 'the first item of a tuple or a list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'second'
+    r["call"] = 'second(t)'
+    r["returns"] = 'val'
+    r["group"] = 'tuples'
+    r["means"] = 'the second item of a tuple or a list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'third'
+    r["call"] = 'third(t)'
+    r["returns"] = 'val'
+    r["group"] = 'tuples'
+    r["means"] = 'the third item of a tuple or a list'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'struct'
+    r["call"] = 'struct("Name", pairs)'
+    r["returns"] = 'struct'
+    r["group"] = 'structs'
+    r["means"] = 'a record with a name, built from [key, value] pairs'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'as_struct'
+    r["call"] = 'as_struct(d, "Name")'
+    r["returns"] = 'struct'
+    r["group"] = 'structs'
+    r["means"] = 'give a record a name, so it reads as that kind of thing'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'struct_name'
+    r["call"] = 'struct_name(s)'
+    r["returns"] = 'str'
+    r["group"] = 'structs'
+    r["means"] = 'the name of a struct, or nothing for a plain record'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'to_dict'
+    r["call"] = 'to_dict(s)'
+    r["returns"] = 'dict'
+    r["group"] = 'structs'
+    r["means"] = 'a struct as a plain record, without its name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'format'
+    r["call"] = 'format(1234.5, "money")'
+    r["returns"] = 'str'
+    r["group"] = 'format'
+    r["means"] = 'a number as text: "money", "rupees", "percent", "commas", "2 decimals", or a C pattern like "%.2f"'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_parse'
+    r["call"] = 'csv_parse(text)'
+    r["returns"] = 'val'
+    r["group"] = 'csv'
+    r["means"] = 'a whole CSV table as a list of rows, each a list of text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_parse_line'
+    r["call"] = 'csv_parse_line(line)'
+    r["returns"] = 'val'
+    r["group"] = 'csv'
+    r["means"] = 'one CSV line as a list of text'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_text'
+    r["call"] = 'csv_text(rows)'
+    r["returns"] = 'str'
+    r["group"] = 'csv'
+    r["means"] = 'rows as CSV text, quoting fields that need it'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_quote'
+    r["call"] = 'csv_quote(field)'
+    r["returns"] = 'str'
+    r["group"] = 'csv'
+    r["means"] = 'one field as CSV text, quoted when it needs it'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_read'
+    r["call"] = 'csv_read("sheet.csv")'
+    r["returns"] = 'val'
+    r["group"] = 'csv'
+    r["means"] = 'read a CSV file as a list of rows'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_write'
+    r["call"] = 'csv_write("out.csv", rows)'
+    r["returns"] = 'int'
+    r["group"] = 'csv'
+    r["means"] = 'write rows as a CSV file; 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_dicts'
+    r["call"] = 'csv_dicts(rows)'
+    r["returns"] = 'val'
+    r["group"] = 'csv'
+    r["means"] = 'rows as a list of records, using the first row as headers'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'csv_from_dicts'
+    r["call"] = 'csv_from_dicts(dicts)'
+    r["returns"] = 'val'
+    r["group"] = 'csv'
+    r["means"] = 'a list of records as rows, headers first'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'describe'
+    r["call"] = 'describe(v)'
+    r["returns"] = 'str'
+    r["group"] = 'values'
+    r["means"] = 'a value explained in plain words, for a person reading it'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'attempt'
+    r["call"] = 'attempt(f)'
+    r["returns"] = 'dict'
+    r["group"] = 'errors'
+    r["means"] = 'run f and get back a record: ok, value, error; nothing stops'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'fail'
+    r["call"] = 'fail("that file is not there")'
+    r["returns"] = 'nothing'
+    r["group"] = 'errors'
+    r["means"] = 'stop with that sentence; attempt() can catch it'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'defer'
+    r["call"] = 'defer(clean_up)'
+    r["returns"] = 'nothing'
+    r["group"] = 'errors'
+    r["means"] = 'run clean_up when this recipe returns, or when an error unwinds it'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'parse_int'
+    r["call"] = 'parse_int("42")'
+    r["returns"] = 'int'
+    r["group"] = 'text'
+    r["means"] = 'the whole number in text; stops when the text is not a number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'parse_float'
+    r["call"] = 'parse_float("3.5")'
+    r["returns"] = 'float'
+    r["group"] = 'text'
+    r["means"] = 'the number in text; stops when the text is not a number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'is_number'
+    r["call"] = 'is_number("42")'
+    r["returns"] = 'bool'
+    r["group"] = 'text'
+    r["means"] = 'true when the text reads as a number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'memory_used'
+    r["call"] = 'memory_used()'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'bytes asked for so far, so a growing loop can be seen'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'arena_begin'
+    r["call"] = 'arena_begin()'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'open a scratch arena; everything made inside it is freed at once by arena_end()'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'arena_end'
+    r["call"] = 'arena_end()'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'free everything made since arena_begin(); 1 when it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'copy'
+    r["call"] = 'copy(v)'
+    r["returns"] = 'val'
+    r["group"] = 'values'
+    r["means"] = 'a deep copy of a stored value, so the original stays as it was'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'read_lines'
+    r["call"] = 'read_lines("log.txt")'
+    r["returns"] = 'val'
+    r["group"] = 'files'
+    r["means"] = 'a file as a list of lines, without the line breaks'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'write_lines'
+    r["call"] = 'write_lines("out.txt", lines)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'replace a file with lines; 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'append_lines'
+    r["call"] = 'append_lines("log.txt", lines)'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'add lines to the end of a file; 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'path_join'
+    r["call"] = 'path_join("data", "sheet.csv")'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'two parts of a path joined with one slash'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'path_base'
+    r["call"] = 'path_base("data/sheet.csv")'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'the file name at the end of a path'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'path_dir'
+    r["call"] = 'path_dir("data/sheet.csv")'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'the folder a path sits in, or . when there is none'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'path_ext'
+    r["call"] = 'path_ext("data/sheet.csv")'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'the extension of a path, with the dot, or empty'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'list_dir'
+    r["call"] = 'list_dir("data")'
+    r["returns"] = 'val'
+    r["group"] = 'files'
+    r["means"] = 'the names inside a folder, in folder order'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'is_dir'
+    r["call"] = 'is_dir("data")'
+    r["returns"] = 'bool'
+    r["group"] = 'files'
+    r["means"] = 'true when that path is a folder'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'make_dir'
+    r["call"] = 'make_dir("data")'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'make a folder; 1 when it exists afterwards'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'rename_file'
+    r["call"] = 'rename_file("a.csv", "b.csv")'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'rename or move a file; 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'copy_file'
+    r["call"] = 'copy_file("a.csv", "b.csv")'
+    r["returns"] = 'int'
+    r["group"] = 'files'
+    r["means"] = 'copy a file; 1 means it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'zip'
+    r["call"] = 'zip(xs, ys)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'pairs of items from two lists, as far as the shorter one goes'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'enumerate'
+    r["call"] = 'enumerate(xs)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'pairs of a number and an item, counting from 0'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'set_env'
+    r["call"] = 'set_env("HOME", "/home/roy")'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'set a variable for the program and anything it starts; 1 when it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'cwd'
+    r["call"] = 'cwd()'
+    r["returns"] = 'str'
+    r["group"] = 'system'
+    r["means"] = 'the folder this program is running in'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'chdir'
+    r["call"] = 'chdir("data")'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'move into a folder; 1 when it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'rmdir'
+    r["call"] = 'rmdir("old")'
+    r["returns"] = 'int'
+    r["group"] = 'system'
+    r["means"] = 'remove an empty folder; 1 when it worked'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'path_abs'
+    r["call"] = 'path_abs("data/sheet.csv")'
+    r["returns"] = 'str'
+    r["group"] = 'files'
+    r["means"] = 'the full path of a file that exists'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'tmp_dir'
+    r["call"] = 'tmp_dir()'
+    r["returns"] = 'str'
+    r["group"] = 'system'
+    r["means"] = 'the folder for temporary files'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'platform'
+    r["call"] = 'platform()'
+    r["returns"] = 'str'
+    r["group"] = 'system'
+    r["means"] = 'the machine this program is running on: linux, mac or windows'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'spawn'
+    r["call"] = 'spawn(work)'
+    r["returns"] = 'int'
+    r["group"] = 'threads'
+    r["means"] = 'run work on a thread; gives back a thread number to join'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'wait'
+    r["call"] = 'wait(t)'
+    r["returns"] = 'int'
+    r["group"] = 'threads'
+    r["means"] = 'wait for a thread to finish; 1 when it did'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'mutex'
+    r["call"] = 'mutex()'
+    r["returns"] = 'int'
+    r["group"] = 'threads'
+    r["means"] = 'a lock for one shared piece of work; gives back a mutex number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'lock'
+    r["call"] = 'lock(m)'
+    r["returns"] = 'nothing'
+    r["group"] = 'threads'
+    r["means"] = 'take a mutex; wait until nobody else holds it'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'unlock'
+    r["call"] = 'unlock(m)'
+    r["returns"] = 'nothing'
+    r["group"] = 'threads'
+    r["means"] = 'give a mutex back'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'channel'
+    r["call"] = 'channel()'
+    r["returns"] = 'int'
+    r["group"] = 'threads'
+    r["means"] = 'a queue between threads; gives back a channel number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'send'
+    r["call"] = 'send(ch, box(1))'
+    r["returns"] = 'nothing'
+    r["group"] = 'threads'
+    r["means"] = 'put a value on a channel; waits when the queue is full'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'recv'
+    r["call"] = 'recv(ch)'
+    r["returns"] = 'val'
+    r["group"] = 'threads'
+    r["means"] = 'take a value from a channel; waits until one arrives'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'async'
+    r["call"] = 'async(work)'
+    r["returns"] = 'int'
+    r["group"] = 'threads'
+    r["means"] = 'run work on a thread and give back a future number'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'await'
+    r["call"] = 'await(f)'
+    r["returns"] = 'val'
+    r["group"] = 'threads'
+    r["means"] = 'wait for a future and give back the value it made'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'http_get'
+    r["call"] = 'http_get("http://example.com")'
+    r["returns"] = 'dict'
+    r["group"] = 'network'
+    r["means"] = 'fetch a page; gives back a record with status and body'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'http_post'
+    r["call"] = 'http_post("http://example.com", "hello")'
+    r["returns"] = 'dict'
+    r["group"] = 'network'
+    r["means"] = 'send text to a page; gives back a record with status and body'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'serve'
+    r["call"] = 'serve(8080, hello, 1)'
+    r["returns"] = 'int'
+    r["group"] = 'network'
+    r["means"] = 'answer that many requests on a port, or run until stopped when the count is 0; hello takes a request record with method, path and body, and gives back text or a record with status, type, body and location; 1 when done'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'split'
+    r["call"] = 'split(text, sep)'
+    r["returns"] = 'val'
+    r["group"] = 'text'
+    r["means"] = 'text cut into a list at every sep'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'join'
+    r["call"] = 'join(xs, sep)'
+    r["returns"] = 'str'
+    r["group"] = 'text'
+    r["means"] = 'list items joined into one text with sep between them'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'box'
+    r["call"] = 'box(x)'
+    r["returns"] = 'val'
+    r["group"] = 'records'
+    r["means"] = 'any value wrapped as a stored value'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'map'
+    r["call"] = 'map(xs, f)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'a new list with f run on every item; f is a function name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'filter'
+    r["call"] = 'filter(xs, f)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'only the items where f gives true; f is a function name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'reduce'
+    r["call"] = 'reduce(xs, f, start)'
+    r["returns"] = 'val'
+    r["group"] = 'lists'
+    r["means"] = 'fold a list into one value with f; f is a function name'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'any'
+    r["call"] = 'any(xs, f)'
+    r["returns"] = 'bool'
+    r["group"] = 'lists'
+    r["means"] = 'true when f gives true for at least one item'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'all'
+    r["call"] = 'all(xs, f)'
+    r["returns"] = 'bool'
+    r["group"] = 'lists'
+    r["means"] = 'true when f gives true for every item'
+    r["english"] = ''
+    push(out, r)
+    r = dict()
+    r["name"] = 'sort_by'
+    r["call"] = 'sort_by(xs, f)'
+    r["returns"] = 'nothing'
+    r["group"] = 'lists'
+    r["means"] = 'sort a list by the key f gives for each item'
+    r["english"] = ''
+    push(out, r)
+    return out
+
+def phaseb_keywords() -> val:
+    out = list()
+    push(out, 'False')
+    push(out, 'True')
+    push(out, 'and')
+    push(out, 'as')
+    push(out, 'at')
+    push(out, 'back')
+    push(out, 'be')
+    push(out, 'boolean')
+    push(out, 'break')
+    push(out, 'by')
+    push(out, 'choose')
+    push(out, 'continue')
+    push(out, 'decimal')
+    push(out, 'decimals')
+    push(out, 'def')
+    push(out, 'define')
+    push(out, 'divided')
+    push(out, 'each')
+    push(out, 'elif')
+    push(out, 'else')
+    push(out, 'equal')
+    push(out, 'for')
+    push(out, 'from')
+    push(out, 'give')
+    push(out, 'greater')
+    push(out, 'if')
+    push(out, 'import')
+    push(out, 'in')
+    push(out, 'integer')
+    push(out, 'is')
+    push(out, 'least')
+    push(out, 'less')
+    push(out, 'let')
+    push(out, 'match')
+    push(out, 'minus')
+    push(out, 'modulo')
+    push(out, 'most')
+    push(out, 'not')
+    push(out, 'number')
+    push(out, 'numbers')
+    push(out, 'or')
+    push(out, 'otherwise')
+    push(out, 'over')
+    push(out, 'pass')
+    push(out, 'plus')
+    push(out, 'range')
+    push(out, 'repeat')
+    push(out, 'return')
+    push(out, 'say')
+    push(out, 'set')
+    push(out, 'show')
+    push(out, 'skip')
+    push(out, 'stop')
+    push(out, 'string')
+    push(out, 'taking')
+    push(out, 'text')
+    push(out, 'than')
+    push(out, 'times')
+    push(out, 'to')
+    push(out, 'truth')
+    push(out, 'while')
+    push(out, 'with')
+    return out
+
+def phaseb_commands() -> val:
+    out = list()
+    push(out, '--help')
+    push(out, '--version')
+    push(out, '-h')
+    push(out, '-v')
+    push(out, 'agent')
+    push(out, 'agents')
+    push(out, 'android')
+    push(out, 'api')
+    push(out, 'bench')
+    push(out, 'build')
+    push(out, 'check')
+    push(out, 'ci')
+    push(out, 'debug')
+    push(out, 'doc')
+    push(out, 'doctor')
+    push(out, 'emit')
+    push(out, 'explain')
+    push(out, 'fix')
+    push(out, 'fmt')
+    push(out, 'gdb')
+    push(out, 'help')
+    push(out, 'html')
+    push(out, 'install')
+    push(out, 'js')
+    push(out, 'keys')
+    push(out, 'learn')
+    push(out, 'lib')
+    push(out, 'list')
+    push(out, 'lldb')
+    push(out, 'llvm')
+    push(out, 'new')
+    push(out, 'practice')
+    push(out, 'project')
+    push(out, 'prompt')
+    push(out, 'publish')
+    push(out, 'registry')
+    push(out, 'repl')
+    push(out, 'run')
+    push(out, 'test')
+    push(out, 'try')
+    push(out, 'untrust')
+    push(out, 'update')
+    push(out, 'verify')
+    push(out, 'version')
+    return out
+
+def phaseb_api_sections() -> val:
+    out = list()
+    push(out, 'builtins')
+    push(out, 'groups')
+    push(out, 'types')
+    push(out, 'keywords')
+    push(out, 'english_words')
+    push(out, 'operators')
+    push(out, 'foreign_names')
+    push(out, 'dot_calls')
+    push(out, 'library')
+    push(out, 'commands')
+    push(out, 'exit_codes')
+    push(out, 'notes')
+    return out
+
+def phaseb_groups() -> val:
+    out = list()
+    push(out, 'asking')
+    push(out, 'counting')
+    push(out, 'csv')
+    push(out, 'errors')
+    push(out, 'files')
+    push(out, 'format')
+    push(out, 'json')
+    push(out, 'lists')
+    push(out, 'maths')
+    push(out, 'network')
+    push(out, 'output')
+    push(out, 'records')
+    push(out, 'security')
+    push(out, 'sets')
+    push(out, 'structs')
+    push(out, 'system')
+    push(out, 'text')
+    push(out, 'threads')
+    push(out, 'tuples')
+    push(out, 'ui')
+    push(out, 'values')
+    return out
+
+def phaseb_english_types() -> val:
+    out = dict()
+    out['boolean'] = 'bool'
+    out['decimal'] = 'float'
+    out['decimals'] = '[float]'
+    out['flags'] = '[bool]'
+    out['float'] = 'float'
+    out['integer'] = 'int'
+    out['json'] = 'val'
+    out['map'] = 'dict'
+    out['number'] = 'int'
+    out['numbers'] = '[int]'
+    out['pair'] = 'tuple'
+    out['record'] = 'dict'
+    out['set'] = 'set'
+    out['string'] = 'str'
+    out['struct'] = 'struct'
+    out['text'] = 'str'
+    out['truth'] = 'bool'
+    out['tuple'] = 'tuple'
+    out['value'] = 'val'
+    out['words'] = '[str]'
+    return out
+
+def phaseb_foreign_ops() -> val:
+    out = dict()
+    out['!'] = 'not'
+    out['&&'] = 'and'
+    out['`txt ${x}`'] = 'text with a value inside'
+    out['f"txt {x}"'] = 'text with a value inside'
+    out['||'] = 'or'
+    return out
+
+def phaseb_op_words() -> val:
+    out = dict()
+    out['!='] = 'is not'
+    out['%'] = 'remainder'
+    out['*'] = 'times'
+    out['+'] = 'plus'
+    out['-'] = 'minus'
+    out['/'] = 'divided by'
+    out['//'] = 'divided by and rounded down'
+    out['<'] = 'is less than'
+    out['<='] = 'is at most'
+    out['=='] = 'is'
+    out['>'] = 'is bigger than'
+    out['>='] = 'is at least'
+    out['and'] = 'and'
+    out['or'] = 'or'
+    return out
+
+def phaseb_foreign() -> val:
+    out = dict()
+    out['Math'] = 'math helpers are builtins: `sqrt`, `pow`, `abs`, `floor`'
+    out['NaN'] = 'there is no NaN value; check before dividing'
+    out['None'] = 'Roy has no null: give the name a real value, or keep a bool such as `found`'
+    out['String'] = 'text helpers are builtins: `upper`, `lower`, `strip`, `contains`, `to_text`'
+    out['System'] = 'system helpers are builtins: `env_var`, `sleep`, `exit`'
+    out['append'] = 'arrays are fixed size: `a = ints(n)` then fill it'
+    out['async'] = 'async(f) runs f on a thread and gives back a future number'
+    out['await'] = 'await(f) waits for a future and gives back the value it made'
+    out['catch'] = 'Roy has no exceptions: attempt(f) gives back a record, read its error field'
+    out['class'] = 'Roy has no classes: a recipe (`def`) plus plain values'
+    out['console'] = 'print with `say a, b`, `show a, b` or `print(a, b)`'
+    out['const'] = 'Roy has no const: just never reassign the name'
+    out['defer'] = 'defer(clean_up) runs clean_up when the recipe returns'
+    out['echo'] = 'print with `say a, b`'
+    out['enum'] = 'use number constants: `set RED to 0`'
+    out['except'] = 'Roy has no exceptions: attempt(f) gives back a record, read its error field'
+    out['finally'] = 'use defer(clean_up): it runs when the recipe returns, or when an error unwinds it'
+    out['fn'] = 'define a recipe with `def f(a):` or `f(a):`'
+    out['func'] = 'define a recipe with `def f(a):` or `f(a):`'
+    out['function'] = 'define a recipe with `def f(a):` or `f(a):`'
+    out['input'] = 'read with `ask \'question? \'` or `read_line()`'
+    out['interface'] = 'Roy has no interfaces'
+    out['lambda'] = 'a lambda is written with =>, not the word lambda: map(xs, x => x * 2), where a function name goes, or write a small recipe: `double(x): return x * 2`'
+    out['length'] = 'use `len(x)`; arrays have no `.length`'
+    out['new'] = 'no classes, so no `new`; build values directly'
+    out['nil'] = 'Roy has no null: give the name a real value'
+    out['null'] = 'Roy has no null: give the name a real value, or keep a bool such as `found`'
+    out['parseFloat'] = 'convert with `to_float(text)`'
+    out['parseInt'] = 'convert with `to_int(text)`'
+    out['printf'] = 'print with `say a, b`, `show a, b` or `print(a, b)`'
+    out['push'] = 'arrays are fixed size: `a = ints(n)` then fill it'
+    out['raise'] = 'stop with a sentence using fail(\'what went wrong\'), and catch it with attempt(f)'
+    out['self'] = 'Roy has no classes and no `self`; pass values as arguments'
+    out['struct'] = 'a struct is made with struct("Name", pairs): see `roy prompt`'
+    out['this'] = 'Roy has no classes and no `this`; pass values as arguments'
+    out['throw'] = 'stop with a sentence using fail(\'what went wrong\'), and catch it with attempt(f)'
+    out['toString'] = 'convert with `to_text(x)`'
+    out['try'] = 'Roy has no exceptions: run it with attempt(f) and read the record it gives back (ok, value, error)'
+    out['undefined'] = 'Roy has no undefined: every name is typed on first use'
+    out['var'] = 'declare with `x = 5`, `set x to 5`, `let x be 5` or `make x be 5`'
+    out['yield'] = 'Roy has no generators: fill an array with `ints(n)`'
+    return out
+
+def phaseb_dot_calls() -> val:
+    out = dict()
+    out['add'] = 'use + , or push(xs, value) on a list'
+    out['append'] = 'add to a list with push(xs, value)'
+    out['contains'] = 'use contains(text, part)'
+    out['dumps'] = 'write JSON text with json_text(value)'
+    out['encode'] = 'Roy text is bytes already; there is no encode step'
+    out['endswith'] = 'use ends_with(text, tail)'
+    out['extend'] = 'copy items in with a loop: push(xs, other[i])'
+    out['find'] = 'use find(text, part)'
+    out['format'] = 'format a number with format(1234.5, "money")'
+    out['get'] = 'read a key with get(d, "name", spare)'
+    out['includes'] = 'use contains(text, part)'
+    out['items'] = 'ask a record for its pairs with items(d)'
+    out['join'] = 'join a list with join(xs, sep)'
+    out['keys'] = 'ask a record for its keys with keys(d)'
+    out['length'] = 'use len(x)'
+    out['loads'] = 'read JSON text with json_parse(text)'
+    out['lower'] = 'use lower(name)'
+    out['pop'] = 'take the last item off with pop(xs)'
+    out['push'] = 'add to a list with push(xs, value)'
+    out['read'] = 'read a file with read_file(path)'
+    out['replace'] = 'use replace(text, old, new)'
+    out['reverse'] = 'turn it around in place with reverse(xs)'
+    out['size'] = 'use len(x)'
+    out['sort'] = 'sort a list or array in place with sort(xs)'
+    out['split'] = 'split text with split(text, sep)'
+    out['startswith'] = 'use starts_with(text, head)'
+    out['strip'] = 'use strip(name)'
+    out['trim'] = 'use strip(text)'
+    out['upper'] = 'use upper(name)'
+    out['values'] = 'ask a record for its values with values(d)'
+    out['write'] = 'write a file with write_file(path, text)'
+    return out
+
+def phaseb_type_made() -> val:
+    out = dict()
+    out['[float]'] = 'vals = floats(3)'
+    out['[int]'] = 'nums = ints(3)'
+    out['bool'] = 'ready = 3 > 1'
+    out['dict'] = 'rec = dict(); rec["a"] = 1'
+    out['float'] = 'price = 1.5'
+    out['int'] = 'count = 1'
+    out['link'] = 'page = link:example.com'
+    out['set'] = 's = set(); add(s, "ada")'
+    out['str'] = 'note = "hi"'
+    out['struct'] = 's = struct("Point", pairs)'
+    out['tuple'] = 't = pair(1, "two")'
+    out['val'] = 'one = rec["a"]  (anything stored in a record, list or JSON)'
+    out['void'] = 'def step(): pass  (gives nothing back)'
+    return out
+
+def phaseb_type_doc() -> val:
+    out = list()
+    r = dict()
+    r["name"] = 'int'
+    r["c"] = 'int64_t'
+    r["means"] = 'a whole number, 64 bit'
+    r["in_words"] = 'number, whole number'
+    push(out, r)
+    r = dict()
+    r["name"] = 'float'
+    r["c"] = 'double'
+    r["means"] = 'a decimal number'
+    r["in_words"] = 'decimal, real'
+    push(out, r)
+    r = dict()
+    r["name"] = 'bool'
+    r["c"] = 'int64_t'
+    r["means"] = 'true or false'
+    r["in_words"] = 'truth, yes or no'
+    push(out, r)
+    r = dict()
+    r["name"] = 'str'
+    r["c"] = 'char*'
+    r["means"] = 'text, immutable'
+    r["in_words"] = 'text'
+    push(out, r)
+    r = dict()
+    r["name"] = 'link'
+    r["c"] = 'char*'
+    r["means"] = 'text that is a web address'
+    r["in_words"] = 'link, web address'
+    push(out, r)
+    r = dict()
+    r["name"] = '[int]'
+    r["c"] = 'int64_t*'
+    r["means"] = 'fixed array of whole numbers'
+    r["in_words"] = 'numbers'
+    push(out, r)
+    r = dict()
+    r["name"] = '[float]'
+    r["c"] = 'double*'
+    r["means"] = 'fixed array of decimals'
+    r["in_words"] = 'decimals'
+    push(out, r)
+    r = dict()
+    r["name"] = 'dict'
+    r["c"] = 'NV*'
+    r["means"] = 'a record: values under text keys, any types mixed'
+    r["in_words"] = 'record, map'
+    push(out, r)
+    r = dict()
+    r["name"] = 'val'
+    r["c"] = 'NV*'
+    r["means"] = 'one stored value from a record, list or JSON'
+    r["in_words"] = 'value, json'
+    push(out, r)
+    r = dict()
+    r["name"] = 'set'
+    r["c"] = 'NV*'
+    r["means"] = 'a set: unique members, any types mixed'
+    r["in_words"] = 'set'
+    push(out, r)
+    r = dict()
+    r["name"] = 'tuple'
+    r["c"] = 'NV*'
+    r["means"] = 'a tuple: values together in order, that cannot be changed'
+    r["in_words"] = 'tuple, pair'
+    push(out, r)
+    r = dict()
+    r["name"] = 'struct'
+    r["c"] = 'NV*'
+    r["means"] = 'a struct: a record with a name'
+    r["in_words"] = 'struct'
+    push(out, r)
+    r = dict()
+    r["name"] = 'void'
+    r["c"] = 'void'
+    r["means"] = 'a recipe that gives nothing back'
+    r["in_words"] = ''
+    push(out, r)
+    return out
+
+def phaseb_api_notes() -> val:
+    out = list()
+    push(out, 'text substitutes values: "total is {n}" - single quotes and \'\'\'blocks\'\'\' keep braces exactly as typed; {{ and }} write one real brace')
+    push(out, 'f"txt {x}" and `txt ${x}` are read as Roy text: code carried from Python or JavaScript works as written')
+    push(out, 'a yes/no answer prints as true or false, the same words you type and the same words JSON uses')
+    push(out, 'every index, key and division is checked at run time: a mistake stops with a sentence and exit 1, never a segfault')
+    push(out, 'no imports are needed for the 297 builtins; lib/ adds 118 more functions written in Roy itself')
+    push(out, '`import "lib/text.roy"` is a compile-time splice: one binary, no package manager')
+    return out

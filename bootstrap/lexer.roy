@@ -1,0 +1,504 @@
+# bootstrap lexer: a Roy port of lex() in roy.py, the first piece of a
+# Roy compiler written in Roy. Tokens are records with kind, val, line.
+# lex_roy(src) gives {"toks": [...], "problems": [...]}. Problems are
+# records with line, message, hint, the same shape the Python lex()
+# collects when it is given an errors list. The Python version is the
+# reference: this file must produce the same tokens for the same source.
+
+def tok(kind: str, val: str, line: int) -> dict:
+    return {"kind": kind, "val": val, "line": line}
+
+def find_from(s: str, sub: str, start: int) -> int:
+    n = len(s)
+    m = len(sub)
+    i = start
+    while i + m <= n:
+        if substr(s, i, m) == sub:
+            return i
+        i = i + 1
+    return -1
+
+def fold_triple_strings(src: str) -> str:
+    triple_d = '"' + '"' + '"'
+    triple_s = "'" + "'" + "'"
+    if not contains(src, triple_d) and not contains(src, triple_s):
+        return src
+    out = list()
+    i = 0
+    n = len(src)
+    while i < n:
+        quote = substr(src, i, 3)
+        if quote == triple_d or quote == triple_s:
+            end = find_from(src, quote, i + 3)
+            if end == -1:
+                push(out, char_at(src, i))
+                i = i + 1
+                continue
+            body = substr(src, i + 3, end - (i + 3))
+            if starts_with(body, "\n"):
+                body = substr(body, 1, len(body) - 1)
+            if ends_with(body, "\n"):
+                body = substr(body, 0, len(body) - 1)
+            enc = replace_all(body, "\\", "\\\\")
+            enc = replace_all(enc, "'", "\\'")
+            enc = replace_all(enc, "\t", "\\t")
+            enc = replace_all(enc, "\r", "\\r")
+            enc = replace_all(enc, "\n", "\\n")
+            push(out, "'" + enc + "'")
+            count = count_sub(substr(src, i, end + 3 - i), "\n")
+            push(out, str_repeat("\n", count))
+            i = end + 3
+            continue
+        push(out, char_at(src, i))
+        i = i + 1
+    return join(out, "")
+
+def interp_end(line: str, j: int) -> int:
+    depth = 0
+    k = j
+    n = len(line)
+    while k < n:
+        ch = char_at(line, k)
+        if ch == '"' or ch == "'":
+            quote = ch
+            k = k + 1
+            while k < n and char_at(line, k) != quote:
+                if char_at(line, k) == "\\":
+                    k = k + 2
+                else:
+                    k = k + 1
+            k = k + 1
+            continue
+        if ch == '{':
+            depth = depth + 1
+        elif ch == '}':
+            depth = depth - 1
+            if depth == 0:
+                return k + 1
+        k = k + 1
+    return -1
+
+def is_binary_op(t: val) -> bool:
+    kind = as_text(get(t, "kind", ""))
+    val = as_text(get(t, "val", ""))
+    if kind == "OP":
+        return contains_item(["+", "-", "*", "/", "%", "//", "==", "!=", "<", ">", "<=", ">=", "&&", "||", ".."], val)
+    if kind == "KW":
+        return val == "and" or val == "or" or val == "is"
+    return False
+
+def expr_end(toks: val, i: int) -> int:
+    j = unary_end(toks, i)
+    if j == -1:
+        return -1
+    while j < len(toks):
+        if not is_binary_op(toks[j]):
+            return j
+        j = unary_end(toks, j + 1)
+        if j == -1:
+            return -1
+    return j
+
+def unary_end(toks: val, i: int) -> int:
+    if i >= len(toks):
+        return -1
+    kind = as_text(get(toks[i], "kind", ""))
+    val = as_text(get(toks[i], "val", ""))
+    if (kind == "OP" and val == "-") or (kind == "KW" and val == "not"):
+        return unary_end(toks, i + 1)
+    return postfix_end(toks, i)
+
+def postfix_end(toks: val, i: int) -> int:
+    j = primary_end(toks, i)
+    if j == -1:
+        return -1
+    while j < len(toks):
+        kind = as_text(get(toks[j], "kind", ""))
+        val = as_text(get(toks[j], "val", ""))
+        if kind == "OP" and val == "(":
+            j = call_end(toks, j + 1)
+            if j == -1:
+                return -1
+            continue
+        if kind == "OP" and val == "[":
+            j = bracket_end(toks, j + 1)
+            if j == -1:
+                return -1
+            continue
+        return j
+    return j
+
+def primary_end(toks: val, i: int) -> int:
+    if i >= len(toks):
+        return -1
+    kind = as_text(get(toks[i], "kind", ""))
+    val = as_text(get(toks[i], "val", ""))
+    if kind == "NAME" or kind == "INT" or kind == "FLOAT" or kind == "STR" or kind == "LINK":
+        return i + 1
+    if kind == "KW" and (val == "True" or val == "False"):
+        return i + 1
+    if kind == "OP" and val == "(":
+        j = expr_end(toks, i + 1)
+        if j == -1:
+            return -1
+        if j < len(toks) and as_text(get(toks[j], "kind", "")) == "OP" and as_text(get(toks[j], "val", "")) == ")":
+            return j + 1
+        return -1
+    if kind == "OP" and val == "[":
+        j = i + 1
+        if j < len(toks) and as_text(get(toks[j], "kind", "")) == "OP" and as_text(get(toks[j], "val", "")) == "]":
+            return j + 1
+        while True:
+            j = expr_end(toks, j)
+            if j == -1:
+                return -1
+            if j < len(toks) and as_text(get(toks[j], "kind", "")) == "OP" and as_text(get(toks[j], "val", "")) == ",":
+                j = j + 1
+                continue
+            if j < len(toks) and as_text(get(toks[j], "kind", "")) == "OP" and as_text(get(toks[j], "val", "")) == "]":
+                return j + 1
+            return -1
+    return -1
+
+def call_end(toks: val, i: int) -> int:
+    if i < len(toks) and as_text(get(toks[i], "kind", "")) == "OP" and as_text(get(toks[i], "val", "")) == ")":
+        return i + 1
+    while True:
+        j = expr_end(toks, i)
+        if j == -1:
+            return -1
+        if j < len(toks) and as_text(get(toks[j], "kind", "")) == "OP" and as_text(get(toks[j], "val", "")) == ",":
+            i = j + 1
+            continue
+        if j < len(toks) and as_text(get(toks[j], "kind", "")) == "OP" and as_text(get(toks[j], "val", "")) == ")":
+            return j + 1
+        return -1
+
+def bracket_end(toks: val, i: int) -> int:
+    j = expr_end(toks, i)
+    if j == -1:
+        return -1
+    if j < len(toks) and as_text(get(toks[j], "kind", "")) == "OP" and as_text(get(toks[j], "val", "")) == "]":
+        return j + 1
+    return -1
+
+def interp_tokens(payload: str, lineno: int) -> dict:
+    clean = strip(payload)
+    if clean == "":
+        notes = list()
+        push(notes, {"line": lineno, "message": 'empty { } inside text', "hint": 'write a value between the braces: "total is {n}"'})
+        return {"ok": False, "toks": list(), "notes": notes}
+    sub = lex_roy(clean)
+    if len(get(sub, "problems", list())) > 0:
+        notes = list()
+        push(notes, {"line": lineno, "message": '{' + clean + '} inside text is not one Roy expression', "hint": "between the braces write a single value; for text that keeps its braces exactly as typed use single quotes"})
+        return {"ok": False, "toks": list(), "notes": notes}
+    out = list()
+    for t in get(sub, "toks", list()):
+        kind = get(t, "kind", "")
+        if kind == "NAME" or kind == "KW" or kind == "INT" or kind == "FLOAT" or kind == "STR" or kind == "LINK" or kind == "OP":
+            push(out, {"kind": kind, "val": get(t, "val", ""), "line": lineno})
+    if expr_end(out, 0) != len(out):
+        notes = list()
+        push(notes, {"line": lineno, "message": '{' + clean + '} inside text is not one Roy expression', "hint": "between the braces write a single value; for text that keeps its braces exactly as typed use single quotes"})
+        return {"ok": False, "toks": list(), "notes": notes}
+    return {"ok": True, "toks": out, "notes": list()}
+
+def check_logic_mix(toks: val, problems: val):
+    depth = 0
+    seen_and = False
+    seen_or = False
+    idx = 0
+    while idx < len(toks):
+        t = toks[idx]
+        kind = get(t, "kind", "")
+        val = get(t, "val", "")
+        if kind == "NEWLINE" or kind == "INDENT" or kind == "DEDENT":
+            depth = 0
+            seen_and = False
+            seen_or = False
+            idx = idx + 1
+            continue
+        if kind == "OP" and (val == "(" or val == "["):
+            depth = depth + 1
+            idx = idx + 1
+            continue
+        if kind == "OP" and (val == ")" or val == "]"):
+            depth = depth - 1
+            idx = idx + 1
+            continue
+        if depth > 0:
+            idx = idx + 1
+            continue
+        if (kind == "KW" and val == "and") or (kind == "OP" and val == "&&"):
+            seen_and = True
+        elif (kind == "KW" and val == "or") or (kind == "OP" and val == "||"):
+            nxt_val = ""
+            if idx + 1 < len(toks):
+                nxt_val = as_text(get(toks[idx + 1], "val", ""))
+            prev_kind = ""
+            if idx > 0:
+                prev_kind = as_text(get(toks[idx - 1], "kind", ""))
+            at_start = idx == 0 or prev_kind == "NEWLINE" or prev_kind == "INDENT" or prev_kind == "DEDENT"
+            if (at_start and nxt_val == "if") or nxt_val == "no":
+                idx = idx + 1
+                continue
+            seen_or = True
+        if seen_and and seen_or:
+            push(problems, {"line": get(t, "line", 0), "message": "line " + to_text(get(t, "line", 0)) + ": `and` and `or` mixed on one line", "hint": "brackets choose the meaning: `(a and b) or c` or `a and (b or c)`"})
+            seen_and = False
+            seen_or = False
+        idx = idx + 1
+
+def lex_roy(src: str) -> dict:
+    toks = list()
+    problems = list()
+    indents = [0]
+    KEYWORDS = ["def", "if", "elif", "else", "while", "for", "in", "return", "pass", "and", "or", "not", "True", "False", "range", "break", "continue", "match", "choose", "set", "to", "let", "be", "show", "say", "define", "with", "taking", "give", "back", "otherwise", "repeat", "times", "each", "from", "is", "greater", "less", "than", "at", "least", "most", "equal", "plus", "minus", "divided", "by", "modulo", "over", "as", "number", "integer", "decimal", "text", "string", "truth", "boolean", "numbers", "decimals", "stop", "skip", "import"]
+
+    OP2 = ["==", "!=", "<=", ">=", "->", "..", "&&", "||", "=>"]
+    OP1 = '+-*/%()[],:<>!={}'
+    ESC = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", '"': '"', "'": "'", "\\": "\\", "`": "`"}
+    F_PREFIX = ["f", "F", "rf", "fr", "Rf", "fR", "rF", "RF", "Fr"]
+    src = fold_triple_strings(src)
+    raw_lines = lines(src)
+    lineno = 0
+    for raw in raw_lines:
+        lineno = lineno + 1
+        line = replace_all(as_text(raw), "\t", "    ")
+        line = trim_end(line)
+        stripped = trim_start(line)
+        if stripped == "" or starts_with(stripped, "#"):
+            continue
+        indent = len(line) - len(stripped)
+        if indent > indents[len(indents) - 1]:
+            push(indents, indent)
+            push(toks, tok("INDENT", "", lineno))
+        else:
+            while indent < indents[len(indents) - 1]:
+                pop(indents)
+                push(toks, tok("DEDENT", "", lineno))
+            if indent != indents[len(indents) - 1]:
+                push(problems, {"line": lineno, "message": "line " + to_text(lineno) + ": inconsistent indentation", "hint": "indent with 4 spaces per level; do not mix tabs and spaces"})
+                push(indents, indent)
+        i = 0
+        n = len(line)
+        while i < n:
+            c = char_at(line, i)
+            if c == " ":
+                i = i + 1
+                continue
+            if c == "#":
+                break
+            if substr(line, i, 5) == "link:":
+                j = i + 5
+                while j < n and char_at(line, j) != " " and char_at(line, j) != "\t" and char_at(line, j) != "," and char_at(line, j) != "(" and char_at(line, j) != ")":
+                    j = j + 1
+                if j == i + 5:
+                    push(problems, {"line": lineno, "message": "line " + to_text(lineno) + ": link: needs an address", "hint": "write an address after the colon: link:example.com"})
+                push(toks, tok("LINK", substr(line, i + 5, j - (i + 5)), lineno))
+                i = j
+                continue
+            if is_digit(c):
+                j = i
+                while j < n and is_digit(char_at(line, j)):
+                    j = j + 1
+                is_float = False
+                if j < n and char_at(line, j) == "." and j + 1 < n and is_digit(char_at(line, j + 1)):
+                    is_float = True
+                    j = j + 1
+                    while j < n and is_digit(char_at(line, j)):
+                        j = j + 1
+                if is_float:
+                    push(toks, tok("FLOAT", substr(line, i, j - i), lineno))
+                else:
+                    push(toks, tok("INT", substr(line, i, j - i), lineno))
+                i = j
+                continue
+            if c == '"' or c == "'" or c == "`":
+                quote = c
+                j = i + 1
+                fill = quote == '"' or quote == "`"
+                dollar = quote == "`"
+                marks = '{'
+                if dollar:
+                    marks = '${'
+                parts = list()
+                lit = ""
+                p_end = i + 1
+                while p_end < n:
+                    if char_at(line, p_end) == "\\":
+                        p_end = p_end + 2
+                        continue
+                    if char_at(line, p_end) == quote:
+                        break
+                    p_end = p_end + 1
+                while j < n:
+                    if char_at(line, j) == "\\" and j + 1 < n:
+                        nxt = char_at(line, j + 1)
+                        if fill and (nxt == '{' or nxt == '}'):
+                            if lit != "":
+                                push(parts, {"kind": "lit", "text": lit, "inner": list(), "marks": "", "ok": True})
+                                lit = ""
+                            lit = lit + nxt
+                            j = j + 2
+                            continue
+                        lit = lit + get(ESC, nxt, nxt)
+                        j = j + 2
+                        continue
+                    if char_at(line, j) == quote:
+                        break
+                    brace_at = j
+                    if dollar:
+                        brace_at = j + 1
+                    opens = False
+                    if dollar:
+                        if substr(line, j, 2) == '${':
+                            opens = True
+                    else:
+                        if char_at(line, j) == '{':
+                            opens = True
+                    if fill and opens:
+                        if not dollar and substr(line, j, 2) == '{{':
+                            lit = lit + '{'
+                            j = j + 2
+                            continue
+                        end = interp_end(line, brace_at)
+                        if end == -1:
+                            lit = lit + char_at(line, j)
+                            j = j + 1
+                            continue
+                        payload = substr(line, brace_at + 1, end - 1 - (brace_at + 1))
+                        inner = interp_tokens(payload, lineno)
+                        if not get(inner, "ok", False) and end - 1 > p_end:
+                            lit = lit + char_at(line, j)
+                            j = j + 1
+                            continue
+                        if lit != "":
+                            push(parts, {"kind": "lit", "text": lit, "inner": list(), "marks": "", "ok": True})
+                            lit = ""
+                        push(parts, {"kind": "say", "text": payload, "inner": get(inner, "toks", list()), "marks": marks, "ok": get(inner, "ok", False), "notes": get(inner, "notes", list())})
+                        j = end
+                        continue
+                    if quote == '"' and char_at(line, j) == '}':
+                        if substr(line, j, 2) == '}}':
+                            lit = lit + '}'
+                            j = j + 2
+                            continue
+                        lit = lit + '}'
+                        j = j + 1
+                        continue
+                    lit = lit + char_at(line, j)
+                    j = j + 1
+                if j >= n:
+                    push(problems, {"line": lineno, "message": "line " + to_text(lineno) + ": unterminated string", "hint": "close the text with the same quote it started with"})
+                    kept = ""
+                    for p in parts:
+                        if get(p, "kind", "") == "lit":
+                            kept = kept + get(p, "text", "")
+                        else:
+                            kept = kept + get(p, "marks", "") + get(p, "text", "") + "}"
+                    push(toks, tok("STR", kept, lineno))
+                    i = n
+                    continue
+                if lit != "":
+                    push(parts, {"kind": "lit", "text": lit, "inner": list(), "marks": "", "ok": True})
+                    lit = ""
+                has_say = False
+                for p in parts:
+                    if get(p, "kind", "") == "say":
+                        has_say = True
+                if not has_say:
+                    plain = ""
+                    for p in parts:
+                        plain = plain + get(p, "text", "")
+                    push(toks, tok("STR", plain, lineno))
+                    i = j + 1
+                    continue
+                joined = False
+                for p in parts:
+                    if get(p, "kind", "") == "lit":
+                        if get(p, "text", "") == "":
+                            continue
+                        if joined:
+                            push(toks, tok("OP", "+", lineno))
+                        push(toks, tok("STR", as_text(get(p, "text", "")), lineno))
+                        joined = True
+                        continue
+                    if not get(p, "ok", False):
+                        for note in get(p, "notes", list()):
+                            push(problems, {"line": lineno, "message": "line " + to_text(lineno) + ": " + get(note, "message", ""), "hint": get(note, "hint", "")})
+                        if joined:
+                            push(toks, tok("OP", "+", lineno))
+                        push(toks, tok("STR", as_text(get(p, "marks", "") + get(p, "text", "") + "}"), lineno))
+                        joined = True
+                        continue
+                    if joined:
+                        push(toks, tok("OP", "+", lineno))
+                    else:
+                        push(toks, tok("STR", "", lineno))
+                        push(toks, tok("OP", "+", lineno))
+                    push(toks, tok("OP", "(", lineno))
+                    for t in get(p, "inner", list()):
+                        push(toks, t)
+                    push(toks, tok("OP", ")", lineno))
+                    joined = True
+                i = j + 1
+                continue
+            if is_alpha(c) or c == "_":
+                j = i
+                while j < n and (is_alpha(char_at(line, j)) or is_digit(char_at(line, j)) or char_at(line, j) == "_"):
+                    j = j + 1
+                word = substr(line, i, j - i)
+                if contains_item(F_PREFIX, word) and j < n and (char_at(line, j) == '"' or char_at(line, j) == "'"):
+                    i = j
+                    continue
+                if word == "true":
+                    word = "True"
+                elif word == "false":
+                    word = "False"
+                if contains_item(KEYWORDS, word):
+                    push(toks, tok("KW", word, lineno))
+                else:
+                    push(toks, tok("NAME", word, lineno))
+                i = j
+                continue
+            if c == ";":
+                i = i + 1
+                continue
+            two = substr(line, i, 2)
+            if two == "//":
+                push(toks, tok("OP", two, lineno))
+                i = i + 2
+                continue
+            if contains_item(OP2, two):
+                push(toks, tok("OP", two, lineno))
+                i = i + 2
+                continue
+            if contains(OP1, c):
+                push(toks, tok("OP", c, lineno))
+                i = i + 1
+                continue
+            if c == "." and len(toks) > 0 and get(toks[len(toks) - 1], "kind", "") == "NAME":
+                j = i + 1
+                while j < n and (is_alpha(char_at(line, j)) or is_digit(char_at(line, j)) or char_at(line, j) == "_"):
+                    j = j + 1
+                tail = substr(line, i + 1, j - (i + 1))
+                if tail != "" and not is_digit(char_at(tail, 0)):
+                    last = pop(toks)
+                    push(toks, {"kind": "NAME", "val": as_text(get(last, "val", "")) + "." + tail, "line": get(last, "line", 0)})
+                    i = j
+                    continue
+            shown = c
+            if c == "\\":
+                shown = "\\\\"
+            push(problems, {"line": lineno, "message": "line " + to_text(lineno) + ": unexpected character '" + shown + "'", "hint": 'outside text Roy has no $, @, {, } or backslash operators; a {value} fills in only inside double quotes'})
+            i = i + 1
+            continue
+        push(toks, tok("NEWLINE", "", lineno))
+    while len(indents) > 1:
+        pop(indents)
+        push(toks, tok("DEDENT", "", lineno))
+    push(toks, tok("EOF", "", lineno))
+    check_logic_mix(toks, problems)
+    return {"toks": toks, "problems": problems}

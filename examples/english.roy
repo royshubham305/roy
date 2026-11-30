@@ -1,0 +1,53 @@
+# english.roy - the same language, written like sentences
+define greet with who as text:
+    say "hello,", who
+
+greet("Ada")
+
+set total to 0
+repeat 5 times:
+    set total to total plus 1
+say "total is", total
+
+for each i from 1 to 15:
+    if i is at most 3:
+        say "small:", i
+    or if i is 15:
+        say "the last one:", i
+    otherwise:
+        say i
+
+define fib with n:
+    if n is less than 2:
+        give back n
+    give back fib(n - 1) + fib(n - 2)
+
+say "fib(10) is", fib(10)
+
+define sign with x:
+    if x is less than 0:
+        give back "negative"
+    or if x is 0:
+        give back "zero"
+    give back "positive"
+
+say sign(-5), sign(0), sign(42)
+
+set x to 10
+set steps to 0
+while x is greater than 1:
+    if x modulo 2 is 0:
+        set x to x // 2
+    otherwise:
+        set x to 3 times x plus 1
+    set steps to steps plus 1
+say "collatz(10) took", steps, "steps"
+
+set half to 10 divided by 4
+say "ten over four is", half
+say "7 plus 3 times 2 is", 7 plus 3 times 2
+
+set nums to ints(5)
+for each i from 0 to 4:
+    set nums[i] to i times i
+say "squares:", nums[0], nums[1], nums[2], nums[3], nums[4]

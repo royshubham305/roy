@@ -1,0 +1,23 @@
+#!/usr/bin/env roy
+# wordcount.roy - count lines, words and characters from stdin.
+#   cat file.txt | ./wordcount.roy
+
+body = read_stdin()
+chars = len(body)
+lines = 0
+words = 0
+in_word = False
+i = 0
+while i < chars:
+    ch = char_at(body, i)
+    if ch is "\n": lines = lines + 1
+    if ch is " " or ch is "\n" or ch is "\t":
+        in_word = False
+    otherwise:
+        if not in_word: words = words + 1
+        in_word = True
+    i = i + 1
+if chars > 0 and char_at(body, chars - 1) is not "\n":
+    lines = lines + 1
+
+say lines, "lines,", words, "words,", chars, "chars"

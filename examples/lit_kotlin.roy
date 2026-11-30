@@ -1,0 +1,7 @@
+friends = ["Asha", "Ravi"]
+person = {"name": "Asha", "age": 12}
+name = "Asha"
+say friends[0]
+say person["name"]
+say name[0]
+say len(friends)

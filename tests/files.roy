@@ -1,0 +1,20 @@
+# file handling round trip
+set path to "/tmp/roy_test_file.txt"
+check(write_file(path, "hello roy") is 1, "write_file")
+check(file_exists(path), "file_exists")
+check(read_file(path) is "hello roy", "read_file")
+check(delete_file(path) is 1, "delete_file")
+check(file_exists(path) is False, "gone")
+say "files ok"
+
+check(len(platform()) > 0, "platform names the machine")
+check(len(tmp_dir()) > 0, "tmp_dir")
+check(len(cwd()) > 0, "cwd")
+check(len(path_abs("tests/files.roy")) > len("tests/files.roy"), "path_abs gives a full path")
+check(set_env("ROY_TEST_VAR", "yes") == 1, "set_env")
+check(env_var("ROY_TEST_VAR") == "yes", "set_env is visible")
+check(make_dir("tests/_p4_dir") == 1, "make_dir for the chdir test")
+check(chdir("tests/_p4_dir") == 1, "chdir")
+check(ends_with(cwd(), "_p4_dir"), "cwd follows chdir")
+check(chdir("..") == 1, "chdir back")
+check(rmdir("_p4_dir") == 1, "rmdir")

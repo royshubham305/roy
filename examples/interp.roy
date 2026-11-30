@@ -1,0 +1,38 @@
+# interp.roy - writing values inside text, and reading them back.
+#   roy run examples/interp.roy
+
+name = "Ada"
+jobs = list()
+push(jobs, "boil")
+push(jobs, "pour")
+n = 3
+price = 4.5
+ready = n > 1
+
+say "hello {name}"                      # a name
+say "three {n * 2}"                     # a sum
+say "list {len(jobs)} things, first {jobs[0]}"
+say "price {price}, ready {ready}"      # a yes/no answer reads as a word
+
+# The shapes Python and JavaScript writers already know mean the same thing.
+say f"python says {n}"
+say `javascript says ${n + 1}`
+
+# Text that must keep its braces exactly as typed goes in single quotes,
+# or doubles the brace. This is what JSON and CSS need.
+say 'json {"a": 1}'
+say "{{ not a value }}"
+
+# Braces work anywhere a value does: a call, a record key, a loop body.
+person = dict()
+person["who"] = "Bo"
+say "who {person["who"]} at {price + 1}"
+
+for i in 1..3:
+    say "line {i} of 3, {i * i} squared"
+
+def banner(words: str, width: int) -> str:
+    return "{words} ({width} wide)"
+
+say banner("notes", 12)
+say "done: {ready and n is 3}"

@@ -1,0 +1,256 @@
+# collections.roy - Phase 1 lists, sets, dict helpers, split/join,
+# for over a collection, and callbacks by name (map, filter, reduce,
+# any, all, sort_by). A callback is a defined function named in the call,
+# or a lambda written with =>, like map(xs, x => x * 2).
+import "../lib/collections.roy"
+
+def double_it(v: val) -> val:
+    return box(as_int(v) * 2)
+
+def is_big(v: val) -> bool:
+    return as_int(v) > 3
+
+def add_up(a: val, b: val) -> val:
+    return box(as_int(a) + as_int(b))
+
+def key_len(v: val) -> val:
+    return box(len(as_text(v)))
+
+def double_n(n: int) -> int:
+    return n * 2
+
+def is_even_n(n: int) -> bool:
+    return n % 2 == 0
+
+def add_n(a: int, b: int) -> int:
+    return a + b
+
+# ---- list helpers ---------------------------------------------------
+xs = list()
+push(xs, 3)
+push(xs, 1)
+push(xs, 4)
+push(xs, 1)
+push(xs, 5)
+check(len(xs) == 5, "five items")
+last = pop(xs)
+check(last == 5 and len(xs) == 4, "pop takes the last item")
+insert(xs, 1, 9)
+check(xs[1] == 9 and len(xs) == 5, "insert puts it at the position")
+gone = remove(xs, 0)
+check(gone == 3 and xs[0] == 9, "remove takes it out")
+check(index_of(xs, 4) == 2, "index_of finds it")
+check(index_of(xs, 99) == -1, "index_of says -1 when it is missing")
+check(contains_item(xs, 9), "contains_item says yes")
+check(not contains_item(xs, 99), "contains_item says no")
+part = slice(xs, 1, 3)
+check(len(part) == 2 and part[0] == 1 and part[1] == 4, "slice takes a piece")
+both = concat(xs, part)
+check(len(both) == 6 and both[4] == 1 and both[5] == 4, "concat joins two lists")
+check(xs[0] == 9 and len(xs) == 4, "slice and concat leave the list alone")
+sort(xs)
+check(xs[0] == 1 and xs[1] == 1 and xs[2] == 4 and xs[3] == 9, "sort puts the smallest first")
+check(min_of(xs) == 1 and max_of(xs) == 9, "min_of and max_of")
+check(sum(xs) == 15, "sum adds the numbers")
+reverse(xs)
+check(xs[0] == 9 and xs[3] == 1, "reverse turns it around")
+clear(xs)
+check(len(xs) == 0, "clear empties it")
+
+# ---- the same helpers on a fixed array ------------------------------
+a = ints(3)
+a[0] = 5
+a[1] = 2
+a[2] = 8
+check(min_of(a) == 2 and max_of(a) == 8 and sum(a) == 15, "min, max and sum on [int]")
+check(index_of(a, 8) == 2 and contains_item(a, 5), "index_of on [int]")
+sort(a)
+check(a[0] == 2 and a[1] == 5 and a[2] == 8, "sort on [int]")
+reverse(a)
+check(a[0] == 8 and a[2] == 2, "reverse on [int]")
+f = floats(2)
+f[0] = 1.5
+f[1] = 0.5
+check(min_of(f) == 0.5 and max_of(f) == 1.5 and sum(f) == 2.0, "min, max and sum on [float]")
+
+# ---- dict helpers ---------------------------------------------------
+d = dict()
+d["name"] = "Ada"
+d["age"] = 36
+d["city"] = "Indore"
+vs = values(d)
+check(len(vs) == 3 and vs[0] == "Ada" and vs[1] == 36, "values in order")
+ps = items(d)
+check(len(ps) == 3 and ps[0][0] == "name" and ps[0][1] == "Ada", "items are [key, value] pairs")
+check(same(to_pairs(d), ps), "to_pairs is items")
+e = dict()
+e["age"] = 37
+e["job"] = "dev"
+merge(d, e)
+check(d["age"] == 37 and d["job"] == "dev" and len(d) == 4, "merge copies the other record")
+pairs = list()
+p1 = list()
+push(p1, "x")
+push(p1, 1)
+push(pairs, p1)
+p2 = list()
+push(p2, "y")
+push(p2, 2)
+push(pairs, p2)
+g = from_pairs(pairs)
+check(g["x"] == 1 and g["y"] == 2 and kind_of(g) == "dict", "from_pairs builds a record")
+
+# ---- split and join -------------------------------------------------
+parts = split("a,b,c", ",")
+check(len(parts) == 3 and parts[1] == "b", "split cuts at the separator")
+check(split("abc", "")[2] == "c", "an empty separator splits into characters")
+check(join(parts, " + ") == "a + b + c", "join puts the separator between items")
+check(join(split("one two", " "), "-") == "one-two", "split then join")
+
+# ---- sets -----------------------------------------------------------
+s = set()
+add(s, "ada")
+add(s, "bo")
+add(s, "ada")
+check(len(s) == 2 and kind_of(s) == "set", "a set keeps one copy of each member")
+check(has(s, "ada") and not has(s, "cy"), "has tests a set")
+went = discard(s, "bo")
+check(went and len(s) == 1, "discard takes it out")
+check(not discard(s, "bo"), "discard says no the second time")
+t = set()
+add(t, "ada")
+add(t, "cy")
+check(len(union(s, t)) == 2, "union has members of either set")
+check(len(intersect(s, t)) == 1, "intersect has members of both sets")
+check(len(diff(t, s)) == 1, "diff has members of one set only")
+check(same(s, intersect(s, t)), "same sets match in any order")
+members = to_list(t)
+check(len(members) == 2 and members[0] == "ada", "to_list keeps insertion order")
+nums = set()
+add(nums, 1)
+add(nums, 2)
+add(nums, 1)
+check(len(nums) == 2 and sum(to_list(nums)) == 3, "a set can hold numbers too")
+clear(nums)
+check(len(nums) == 0, "clear empties a set")
+
+# ---- for over a collection ------------------------------------------
+total = 0
+for n in a:
+    total = total + n
+check(total == 15, "for over an [int] array")
+total = 0
+for v in ps:
+    total = total + 1
+check(total == 3, "for over a list of pairs")
+seen = 0
+for k in d:
+    seen = seen + 1
+check(seen == 4, "for over a record walks its keys")
+seen = 0
+for m in t:
+    seen = seen + 1
+check(seen == 2, "for over a set walks its members")
+letters = ""
+for ch in "abc":
+    letters = letters + ch
+check(letters == "abc", "for over text walks its characters")
+
+# ---- callbacks by name ----------------------------------------------
+ys = list()
+push(ys, 1)
+push(ys, 2)
+push(ys, 3)
+push(ys, 4)
+push(ys, 5)
+doubled = map(ys, double_it)
+check(len(doubled) == 5 and doubled[0] == 2 and doubled[4] == 10, "map runs the recipe on every item")
+big = filter(ys, is_big)
+check(len(big) == 2 and big[0] == 4, "filter keeps only the true ones")
+check(any(ys, is_big), "any finds one")
+check(not all(ys, is_big), "all needs every one")
+r = reduce(ys, add_up, box(0))
+check(as_int(r) == 15, "reduce folds a list into one value")
+words = list()
+push(words, "bb")
+push(words, "a")
+push(words, "ccc")
+sort_by(words, key_len)
+check(words[0] == "a" and words[1] == "bb" and words[2] == "ccc", "sort_by sorts by the key")
+b = map(a, double_n)
+check(b[0] == 16 and b[1] == 10 and b[2] == 4, "map over [int]")
+evens = filter(a, is_even_n)
+check(len(evens) == 2 and evens[0] == 8, "filter over [int]")
+check(any(a, is_even_n) and not all(a, is_even_n), "any and all over [int]")
+check(reduce(a, add_n, 0) == 15, "reduce over [int]")
+check(kind_of(box(7)) == "int" and kind_of(box("hi")) == "str", "box wraps a value")
+
+# ---- lib/collections.roy, pure Roy on the new builtins --------------
+check(len(unique_list(ys)) == 5, "unique_list keeps the order")
+check(count_item(ys, box(3)) == 1, "count_item counts matches")
+check(first_item(ys) == 1 and last_item(ys) == 5, "first_item and last_item")
+check(sorted_copy(words)[0] == "a", "sorted_copy does not change the list")
+check(reversed_copy(ys)[0] == 5, "reversed_copy")
+check(take(ys, 2)[1] == 2 and drop(ys, 3)[0] == 4, "take and drop")
+check(join_words(split_words("a b")) == "a b", "split_words and join_words")
+made = list_to_set(ys)
+check(len(made) == 5, "list_to_set")
+check(set_to_list_sorted(made)[0] == 1, "set_to_list_sorted")
+
+# ---- lambdas, zip, enumerate, [float] callbacks ----------------------
+check(map(ys, x => box(as_int(x) * 2))[1] == 4, "map with a lambda")
+check(filter(ys, x => as_int(x) > 3)[0] == 4, "filter with a lambda")
+check(as_int(reduce(ys, (a, b) => box(as_int(a) + as_int(b)), box(0))) == 15, "reduce with a lambda")
+check(any(ys, x => as_int(x) == 3), "any with a lambda")
+check(len(zip(ys, words)) == 3, "zip stops at the shorter list")
+check(zip(ys, words)[0][0] == 1, "zip first pair holds the first item")
+check(enumerate(words)[1][0] == 1, "enumerate counts from 0")
+check(enumerate(words)[1][1] == "bb", "enumerate pairs the item")
+fa = floats(3)
+fa[0] = 1.5
+fa[1] = 2.5
+fa[2] = 0.5
+check(map(fa, x => x * 2.0)[0] == 3.0, "map over [float]")
+check(filter(fa, x => x > 1.0)[0] == 1.5, "filter over [float]")
+check(reduce(fa, (x, y) => x + y, 0.0) == 4.5, "reduce over [float]")
+check(any(fa, x => x == 2.5), "any over [float]")
+check(all(fa, x => x > 0.0), "all over [float]")
+
+# ---- the new lib helpers: range, repeat, chunk, flatten, counter,
+# chain, cycle, enumerate, and the group_by builtin --------------------
+def even_odd(v: val) -> val:
+    if as_int(v) % 2 == 0:
+        return box("even")
+    return box("odd")
+
+check(range_list(1, 5)[3] == 4, "range_list runs up to the end, not past it")
+check(len(range_list(3, 3)) == 0, "range_list is empty when the ends match")
+check(repeat_list("a", 3)[2] == "a", "repeat_list repeats the value")
+check(len(repeat_list(1, 0)) == 0, "repeat_list with zero is empty")
+check(len(chunk(ys, 2)) == 3, "chunk cuts the list into twos")
+check(chunk(ys, 2)[0][1] == 2, "chunk keeps the first pair")
+check(chunk(ys, 2)[2][0] == 5, "chunk keeps the last odd item")
+nested = list()
+push(nested, 1)
+inner = list()
+push(inner, 2)
+push(inner, 3)
+push(nested, inner)
+push(nested, 4)
+flat = flatten(nested)
+check(len(flat) == 4 and flat[1] == 2 and flat[3] == 4, "flatten unwraps one level")
+words2 = list()
+push(words2, "a")
+push(words2, "b")
+push(words2, "a")
+counts = counter(words2)
+check(counts["a"] == 2 and counts["b"] == 1, "counter counts each value")
+check(len(chain(ys, words)) == 8, "chain joins two lists")
+check(chain(ys, words)[5] == "a", "chain keeps the second list after the first")
+check(len(cycle(range_list(1, 3), 2)) == 4, "cycle repeats the whole list")
+check(cycle(range_list(1, 3), 2)[2] == 1, "cycle starts over at the start")
+en = enumerate_list(words2)
+check(en[1][0] == 1 and en[1][1] == "b", "enumerate_list pairs the position with the item")
+grp = group_by(ys, even_odd)
+check(len(grp["even"]) == 2 and len(grp["odd"]) == 3, "group_by sorts into buckets")
+check(grp["even"][0] == 2 and grp["odd"][0] == 1, "group_by keeps the items in order")

@@ -1,0 +1,8 @@
+seed(42)
+a = rand_int(1, 6)
+b = rand_int(1, 6)
+check(a is at least 1, "dice low")
+check(a is at most 6, "dice high")
+check(b is at least 1, "dice2 low")
+check(b is at most 6, "dice2 high")
+say "random ok", a, b

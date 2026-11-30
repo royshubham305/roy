@@ -1,0 +1,28 @@
+# An arena is a scratch space: everything made inside it is freed all
+# at once when it ends. A loop that builds a lot of text stays flat in
+# memory when each pass runs inside an arena. A number made inside an
+# arena is safe to keep, because numbers are values, not pointers. Text
+# made inside an arena must be used before the arena ends, never kept.
+
+def total_length(n: int) -> int:
+    arena_begin()
+    words = strs(n)
+    total = 0
+    for i in range(n):
+        words[i] = "line " + to_text(i)
+        total = total + len(words[i])
+    arena_end()
+    return total
+
+before = memory_used()
+print("total length", total_length(500))
+print("memory back to", memory_used(), "from", before)
+
+arena_begin()
+lines = list()
+push(lines, "one")
+push(lines, "two")
+push(lines, "three")
+print(join(lines, ", "))
+arena_end()
+print("the scratch text is gone, memory is", memory_used())

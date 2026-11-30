@@ -1,0 +1,34 @@
+# collections.roy - Phase 1 in one short program: lists, a set,
+# for over a collection, and map with a named recipe.
+
+def double_it(v: val) -> val:
+    return box(as_int(v) * 2)
+
+def is_big(v: val) -> bool:
+    return as_int(v) > 3
+
+nums = list()
+push(nums, 3)
+push(nums, 1)
+push(nums, 4)
+push(nums, 1)
+push(nums, 5)
+say "nums", nums
+say "biggest", max_of(nums), "smallest", min_of(nums), "total", sum(nums)
+sort(nums)
+say "sorted", nums
+say "doubled", map(nums, double_it)
+say "big ones", filter(nums, is_big)
+
+seen = set()
+for n in nums:
+    add(seen, n)
+say "seen", seen, "count", len(seen)
+
+d = dict()
+d["name"] = "Ada"
+d["city"] = "Indore"
+for k in d:
+    say k, "is", d[k]
+say "keys", keys(d), "values", values(d)
+say "csv", join(split("a,b,c", ","), " | ")

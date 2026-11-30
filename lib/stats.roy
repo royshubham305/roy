@@ -1,0 +1,82 @@
+# stats.roy - averages and spread over [int] arrays.
+# Arrays carry no length in Roy, so size is an explicit parameter.
+# Import with:  import "lib/stats.roy"
+
+def sum_all(a: [int], n: int) -> int:
+    total = 0
+    i = 0
+    while i < n:
+        total = total + a[i]
+        i = i + 1
+    return total
+
+def mean(a: [int], n: int) -> float:
+    if n == 0:
+        return 0.0
+    return to_float(sum_all(a, n)) / to_float(n)
+
+def spread(a: [int], n: int) -> int:
+    if n == 0:
+        return 0
+    lo = a[0]
+    hi = a[0]
+    i = 1
+    while i < n:
+        if a[i] < lo:
+            lo = a[i]
+        if a[i] > hi:
+            hi = a[i]
+        i = i + 1
+    return hi - lo
+
+def median(a: [int], n: int) -> float:
+    if n == 0:
+        return 0.0
+    b = ints(n)
+    i = 0
+    while i < n:
+        b[i] = a[i]
+        i = i + 1
+    i = 1
+    while i < n:
+        key = b[i]
+        j = i - 1
+        while j >= 0 and b[j] > key:
+            b[j + 1] = b[j]
+            j = j - 1
+        b[j + 1] = key
+        i = i + 1
+    mid = n // 2
+    if n % 2 == 1:
+        return to_float(b[mid])
+    return to_float(b[mid - 1] + b[mid]) / 2.0
+
+def stddev(a: [int], n: int) -> float:
+    if n == 0:
+        return 0.0
+    m = mean(a, n)
+    total = 0.0
+    i = 0
+    while i < n:
+        d = to_float(a[i]) - m
+        total = total + d * d
+        i = i + 1
+    return sqrt(total / to_float(n))
+
+def count_above(a: [int], n: int, x: int) -> int:
+    c = 0
+    i = 0
+    while i < n:
+        if a[i] > x:
+            c = c + 1
+        i = i + 1
+    return c
+
+def count_below(a: [int], n: int, x: int) -> int:
+    c = 0
+    i = 0
+    while i < n:
+        if a[i] < x:
+            c = c + 1
+        i = i + 1
+    return c

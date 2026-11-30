@@ -1,0 +1,32 @@
+# sqlite: a real database in a file. Rows come back as records, one per
+# row, with the column names as keys.
+
+db = db_open("tests/_store.db")
+db_exec(db, "DROP TABLE IF EXISTS friends")
+db_exec(db, "CREATE TABLE friends (name TEXT, age INT, score REAL)")
+db_exec(db, "INSERT INTO friends VALUES ('ada', 36, 9.5)")
+db_exec(db, "INSERT INTO friends VALUES ('bo', 28, 7.0)")
+db_exec(db, "INSERT INTO friends VALUES ('cy', 41, 8.25)")
+rows = db_query(db, "SELECT name, age, score FROM friends ORDER BY age")
+check(len(rows) == 3, "three rows come back")
+check(rows[0]["name"] == "bo", "the youngest row comes first")
+check(rows[0]["age"] == 28, "a whole number column reads back")
+check(rows[0]["score"] == 7.0, "a decimal column reads back")
+check(rows[2]["name"] == "cy", "the oldest row comes last")
+older = db_query(db, "SELECT name FROM friends WHERE age > 30")
+check(len(older) == 2, "a WHERE clause filters rows")
+db_exec(db, "UPDATE friends SET age = 29 WHERE name = 'bo'")
+check(db_query(db, "SELECT age FROM friends WHERE name = 'bo'")[0]["age"] == 29, "an UPDATE changes a row")
+db_exec(db, "DELETE FROM friends WHERE name = 'cy'")
+check(len(db_query(db, "SELECT name FROM friends")) == 2, "a DELETE removes a row")
+
+def bad_query() -> val:
+    d2 = db_open("tests/_store.db")
+    return db_query(d2, "SELECT * FROM nope")
+r = attempt(bad_query)
+check(not as_bool(r["ok"]), "a bad query stops with a sentence")
+check(contains(as_text(r["error"]), "no such table"), "the sentence names the table")
+
+check(db_close(db) == 1, "closing the database says yes")
+delete_file("tests/_store.db")
+say "storage ok"

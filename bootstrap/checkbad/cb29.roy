@@ -1,0 +1,2 @@
+x = run_command(5)
+say x

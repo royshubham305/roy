@@ -1,0 +1,3 @@
+xs = [1, 2, 3]
+ys = map(xs, x => x * 2)
+say ys

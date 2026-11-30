@@ -1,0 +1,20 @@
+# fib.roy - recursion, functions with types, arithmetic
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+def gcd(a: int, b: int) -> int:
+    while b != 0:
+        t = b
+        b = a % b
+        a = t
+    return a
+
+def hyp(a: float, b: float) -> float:
+    return sqrt(a * a + b * b)
+
+print("fib(10) =", fib(10))
+print("fib(20) =", fib(20))
+print("gcd(1071, 462) =", gcd(1071, 462))
+print("hyp(3.0, 4.0) =", hyp(3.0, 4.0))

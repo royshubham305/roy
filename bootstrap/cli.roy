@@ -1,0 +1,934 @@
+# The self hosted CLI dispatcher, stage 5 integration.
+# Recipes only, no top level code runs on import, so the tiny main
+# file can import it without the dispatcher doing anything by itself.
+# It calls the Phase A driver in royc.roy for lexing, parsing,
+# checking, C codegen, building and running, the renamed JS codegen
+# copy in jsgen_cli.roy for the js command, the Phase A android
+# command in android.roy for the native --ui form, and the Phase B
+# command modules (cmd_*.roy) for the rest of the commands, including
+# the --url form of android, --lto and --pgo on build and run, and
+# js --html. --json is real JSON mode now, through cmd_json.roy,
+# matching the Python envelope shape (ok, cmd, then the data keys).
+# Exit codes match Python exactly: 0 worked, 1 the program needs a
+# fix, 2 the command was wrong, 3 the program itself failed, 4 a
+# check failed, 5 a file was missing. The program itself failing is
+# its own exit code, passed through by the run command.
+import "../royc.roy"
+import "jsgen_cli.roy"
+import "js_data.roy"
+import "android.roy"
+import "cmd_json.roy"
+import "cmd_fix.roy"
+import "cmd_text.roy"
+import "cmd_libapi.roy"
+import "cmd_proj.roy"
+import "cmd_explain.roy"
+import "cmd_pkg.roy"
+import "cmd_agent.roy"
+import "cmd_misc.roy"
+
+def cli_version_text() -> str:
+    return "Roy 0.38 (roy toolchain)"
+
+def cli_help_text() -> str:
+    rows = ["Roy 0.38 (roy toolchain)", "usage: roy <command> [args>", "commands:", "  check <file>            parse and typecheck only", "  run <file> [args]       compile and run", "  emit <file>             print the generated C", "  build <file> [-o out]   build an executable", "  test [target]           run .roy test files", "  js <file> [--out path]  write JavaScript", "  fmt [targets] [--check] normalise formatting", "  doctor                  verify the toolchain end to end", "  fix <file>              rewrite foreign syntax into Roy", "  lib [module]            list the standard library", "  api [name]              every builtin, type and word", "  prompt                  the whole language card in one screen", "  agents                  this file", "  explain <file>          read the program back in plain English", "  new <file>              start a new script", "  project <name>          start a new project", "  doc [file]              Markdown from every recipe", "  debug <file>            run with a debugger build", "  learn [n]               read a lesson", "  practice [n]            try an exercise", "  try <line>              run one line of Roy", "  publish <folder>        publish a package", "  install <name|folder>   install a package", "  list                    list installed packages", "  registry <subcommand>   manage remote registries", "  verify <folder>         check a package", "  untrust <name>          forget a trusted key", "  update                  update installed packages", "  agent                   JSON-lines machine channel", "  ci [--matrix]           tests, doctor and format in one command", "  bench                   time every benchmark at each level", "  gdb <file> [line]       debug with gdb", "  lldb <file> [line]      debug with lldb", "  android <name>          generate an Android project", "  html <file>             build a web page from the output", "  version                 print the version", "  help                    print this help", "The repl, debug --trace and html link anchors stay in the Python toolchain."]
+    return join(rows, "\n")
+
+def cli_tail(args: val, start: int) -> val:
+    out = list()
+    i = start
+    while i < len(args):
+        push(out, as_text(args[i]))
+        i = i + 1
+    return out
+
+def cli_has(args: val, flag: str) -> bool:
+    for a in args:
+        if as_text(a) == flag:
+            return True
+    return False
+
+def cli_index_of(args: val, flag: str) -> int:
+    i = 0
+    while i < len(args):
+        if as_text(args[i]) == flag:
+            return i
+        i = i + 1
+    return -1
+
+def cli_join(dir: str, name: str) -> str:
+    if dir == "":
+        return name
+    if ends_with(dir, "/"):
+        return dir + name
+    return dir + "/" + name
+
+def cli_stream(txt: str, to_err: bool) -> val:
+    if txt == "":
+        return ""
+    body = txt
+    if ends_with(txt, "\n"):
+        body = substr(txt, 0, len(txt) - 1)
+    if to_err:
+        warn(body)
+    else:
+        print(body)
+    return ""
+
+def cli_repr(s: str) -> str:
+    out = replace(s, "\\", "\\\\")
+    out = replace(out, "\n", "\\n")
+    return "'" + out + "'"
+
+def cli_count_problems(err: str) -> int:
+    n = 0
+    for ln in lines(err):
+        s = as_text(ln)
+        if starts_with(s, "  fix:"):
+            n = n
+        elif contains(s, "problems to fix"):
+            n = n
+        else:
+            n = n + 1
+    return n
+
+def cli_last_lines(s: str, n: int) -> val:
+    if s == "":
+        return list()
+    parts = lines(s)
+    total = len(parts)
+    start = total - n
+    if start < 0:
+        start = 0
+    out = list()
+    i = start
+    while i < total:
+        push(out, as_text(parts[i]))
+        i = i + 1
+    return out
+
+# The path of the running binary, so a command can run its own work in
+# a child process. readlink /proc/self/exe does NOT work here: run_command
+# runs the command in a shell, so self is the readlink process itself.
+# run_command also spawns two shells, so the parent of the shell running
+# the command is the outer shell, and the Roy process is its parent.
+# Linux only for now; an empty result falls back to working in process.
+def cli_self_path() -> str:
+    q = "'"
+    cmd = "readlink /proc/$(awk " + q + '/^PPid:/ {print $2}' + q + " /proc/$PPID/status)/exe"
+    r = run_command(cmd)
+    if as_int(get(r, "code", 1)) != 0:
+        return ""
+    return strip(as_text(get(r, "out", "")))
+
+def cli_child(self_path: str, cmd_args: val) -> val:
+    cmd = royc_quote(self_path)
+    i = 0
+    while i < len(cmd_args):
+        cmd = cmd + " " + royc_quote(as_text(cmd_args[i]))
+        i = i + 1
+    cmd = cmd + " < /dev/null"
+    return run_command(cmd)
+
+def cli_test_one(path: str) -> val:
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        return {"ok": False, "lines": ["FAIL " + path, "  " + as_text(get(read, "error", ""))]}
+    work = royc_tmp_dir("roy_test_")
+    make_dir(work)
+    bin_path = work + "/t"
+    built = royc_build(as_text(get(read, "value", "")), bin_path, path_dir(path_abs(path)), path, "-O2")
+    if not as_bool(get(built, "ok", False)):
+        return {"ok": False, "lines": ["FAIL " + path, "  " + as_text(get(built, "error", ""))]}
+    ran = royc_run_binary(bin_path, list())
+    if as_int(get(ran, "code", 1)) == 0:
+        return {"ok": True, "lines": ["ok   " + path]}
+    out_lines = ["FAIL " + path]
+    tail = cli_last_lines(as_text(get(ran, "out", "")), 8)
+    for ln in tail:
+        push(out_lines, "  " + as_text(ln))
+    return {"ok": False, "lines": out_lines}
+
+def cli_test_child(self_path: str, path: str) -> val:
+    r = cli_child(self_path, ["test", path, "--child"])
+    out = as_text(get(r, "out", ""))
+    err = as_text(get(r, "err", ""))
+    parts = lines(out)
+    total = len(parts)
+    summary = -1
+    i = 0
+    while i < total:
+        s = as_text(parts[i])
+        if contains(s, " passed, ") and ends_with(s, " failed"):
+            summary = i
+        i = i + 1
+    if summary >= 0:
+        kept = list()
+        j = 0
+        while j < summary:
+            push(kept, as_text(parts[j]))
+            j = j + 1
+        while len(kept) > 0 and as_text(kept[len(kept) - 1]) == "":
+            pop(kept)
+        return {"ok": as_int(get(r, "code", 1)) == 0, "lines": kept}
+    kept = ["FAIL " + path]
+    if err != "":
+        for ln in lines(err):
+            push(kept, "  " + as_text(ln))
+    return {"ok": False, "lines": kept}
+
+def cli_test_case_compile(path: str, problems: val, src_lines: val) -> val:
+    items = list()
+    for p in problems:
+        push(items, phaseb_problem_item(p, src_lines, path, path))
+    case = dict()
+    case["file"] = path
+    case["ok"] = False
+    case["stage"] = "compile"
+    case["diagnostics"] = items
+    return case
+
+def cli_test_one_json(path: str) -> val:
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        split = phaseb_split_fix(as_text(get(read, "error", "")))
+        prob = {"line": 0, "file": path, "message": as_text(get(split, "message", "")), "hint": as_text(get(split, "hint", ""))}
+        return cli_test_case_compile(path, [prob], list())
+    src = as_text(get(read, "value", ""))
+    compiled = phaseb_compile(src, path_dir(phaseb_abs(path)), path)
+    if not as_bool(get(compiled, "ok", False)):
+        return cli_test_case_compile(path, get(compiled, "problems", list()), lines(src))
+    work = royc_tmp_dir("roy_test_")
+    make_dir(work)
+    bin_path = work + "/t"
+    c_path = work + "/out.c"
+    write_file(c_path, as_text(get(compiled, "value", "")))
+    built = phaseb_build_c_path(c_path, bin_path, "-O2")
+    if not as_bool(get(built, "ok", False)):
+        return cli_test_case_compile(path, get(built, "problems", list()), lines(src))
+    ran = royc_run_binary(bin_path, list())
+    case = dict()
+    case["file"] = path
+    if as_int(get(ran, "code", 1)) == 0:
+        case["ok"] = True
+        case["stage"] = "run"
+        case["exit"] = 0
+        case["output"] = as_text(get(ran, "out", ""))
+        return case
+    case["ok"] = False
+    case["stage"] = "run"
+    case["exit"] = as_int(get(ran, "code", 1))
+    case["output"] = as_text(get(ran, "out", ""))
+    case["stderr"] = as_text(get(ran, "err", ""))
+    return case
+
+def cli_parse_json_line() -> val:
+    line = as_text(recall("cli_json_line"))
+    return json_parse(line)
+
+def cli_test_child_json(self_path: str, path: str) -> val:
+    r = cli_child(self_path, ["__test_one_json", path])
+    out = strip(as_text(get(r, "out", "")))
+    store("cli_json_line", out)
+    parsed = attempt(cli_parse_json_line)
+    if as_bool(get(parsed, "ok", False)):
+        return get(parsed, "value", dict())
+    case = dict()
+    case["file"] = path
+    case["ok"] = False
+    case["stage"] = "run"
+    case["exit"] = as_int(get(r, "code", 1))
+    case["output"] = out
+    case["stderr"] = as_text(get(r, "err", ""))
+    return case
+
+def cli_test_json(target: str, files: val, direct: bool, self_path: str) -> int:
+    cases = list()
+    passed = 0
+    failed = 0
+    for f in files:
+        p = as_text(f)
+        if self_path != "" and not direct:
+            case = cli_test_child_json(self_path, p)
+        else:
+            case = cli_test_one_json(p)
+        push(cases, case)
+        if as_bool(get(case, "ok", False)):
+            passed = passed + 1
+        else:
+            failed = failed + 1
+    fail_outs = list()
+    for c in cases:
+        if not as_bool(get(c, "ok", True)) and has(c, "output"):
+            push(fail_outs, as_text(get(c, "output", "")))
+    joined = join(fail_outs, "\n")
+    clipped = phaseb_clip(joined, 20000)
+    data = dict()
+    data["target"] = target
+    data["passed"] = passed
+    data["failed"] = failed
+    data["cases"] = cases
+    data["summary"] = to_text(passed) + " passed, " + to_text(failed) + " failed"
+    data["output"] = as_text(get(clipped, "text", ""))
+    data["truncated"] = as_bool(get(clipped, "truncated", False))
+    if failed == 0:
+        data["ok"] = True
+        data["code"] = 0
+    else:
+        data["ok"] = False
+        data["code"] = 4
+    phaseb_json_out(phaseb_envelope("test", data))
+    if failed == 0:
+        return 0
+    return 4
+
+def cli_doc_write(doc_dir: str, name: str, src: str) -> str:
+    path = cli_join(doc_dir, name + ".roy")
+    write_file(path, src)
+    return path
+
+def cli_doc_check(self_path: str, doc_dir: str, name: str, src: str) -> val:
+    if self_path == "":
+        return royc_compile_source(src, ".", "main.roy")
+    path = cli_doc_write(doc_dir, name, src)
+    r = cli_child(self_path, ["check", path])
+    code = as_int(get(r, "code", 1))
+    if code == 0:
+        return {"ok": True, "value": "", "error": "", "code": 0}
+    msg = as_text(get(r, "out", ""))
+    if starts_with(msg, "error: "):
+        msg = substr(msg, 7, len(msg) - 7)
+    if ends_with(msg, "\n"):
+        msg = substr(msg, 0, len(msg) - 1)
+    if msg == "":
+        msg = as_text(get(r, "err", ""))
+    return {"ok": False, "value": "", "error": msg, "code": code}
+
+def cli_doc_emit(self_path: str, doc_dir: str, name: str, src: str) -> val:
+    if self_path == "":
+        return royc_compile_source(src, ".", "main.roy")
+    path = cli_doc_write(doc_dir, name, src)
+    r = cli_child(self_path, ["emit", path])
+    code = as_int(get(r, "code", 1))
+    if code == 0:
+        out = as_text(get(r, "out", ""))
+        if ends_with(out, "\n"):
+            out = substr(out, 0, len(out) - 1)
+        return {"ok": True, "value": out, "error": "", "code": 0}
+    msg = as_text(get(r, "err", ""))
+    if starts_with(msg, "roy: error: "):
+        msg = substr(msg, 13, len(msg) - 13)
+    if ends_with(msg, "\n"):
+        msg = substr(msg, 0, len(msg) - 1)
+    return {"ok": False, "value": "", "error": msg, "code": code}
+
+def cli_doc_run(self_path: str, doc_dir: str, name: str, src: str) -> val:
+    if self_path == "":
+        return royc_run_source(src, ".", "main.roy", list())
+    path = cli_doc_write(doc_dir, name, src)
+    r = cli_child(self_path, ["run", path])
+    code = as_int(get(r, "code", 0))
+    err = as_text(get(r, "err", ""))
+    if starts_with(err, "roy: error: "):
+        msg = substr(err, 13, len(err) - 13)
+        if ends_with(msg, "\n"):
+            msg = substr(msg, 0, len(msg) - 1)
+        return {"ok": False, "error": msg, "code": code}
+    return {"code": code, "out": as_text(get(r, "out", "")), "err": err}
+
+def cli_json_read_error(cmd: str, path: str, err: str, code: int) -> val:
+    split = phaseb_split_fix(err)
+    row = dict()
+    row["ok"] = False
+    row["file"] = path
+    row["line"] = phaseb_null()
+    row["text"] = phaseb_null()
+    row["message"] = as_text(get(split, "message", ""))
+    hint = as_text(get(split, "hint", ""))
+    if hint == "":
+        row["hint"] = phaseb_null()
+    else:
+        row["hint"] = hint
+    row["cmd"] = cmd
+    row["code"] = code
+    return row
+
+def cli_check(args: val, json_mode: bool) -> int:
+    if len(args) < 1:
+        print(cli_help_text())
+        return 2
+    path = as_text(args[0])
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        if json_mode:
+            phaseb_json_out(cli_json_read_error("check", path, as_text(get(read, "error", "")), as_int(get(read, "code", 5))))
+        else:
+            warn("roy: error: " + as_text(get(read, "error", "")))
+        return as_int(get(read, "code", 5))
+    src = as_text(get(read, "value", ""))
+    compiled = phaseb_compile(src, path_dir(phaseb_abs(path)), path)
+    if not as_bool(get(compiled, "ok", False)):
+        if json_mode:
+            phaseb_json_out(phaseb_error_json("check", "compile", 1, get(compiled, "problems", list()), as_text(get(compiled, "note", "")), lines(src), path))
+        else:
+            print("error: " + as_text(get(compiled, "error", "")))
+        return 1
+    if json_mode:
+        row = dict()
+        row["ok"] = True
+        row["cmd"] = "check"
+        row["file"] = path
+        row["line"] = phaseb_null()
+        row["text"] = phaseb_null()
+        row["message"] = "no errors"
+        row["hint"] = phaseb_null()
+        phaseb_json_out(row)
+        return 0
+    print("ok  " + path)
+    return 0
+
+def cli_emit_cmd(args: val, json_mode: bool) -> int:
+    if len(args) < 1:
+        print(cli_help_text())
+        return 2
+    path = as_text(args[0])
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        if json_mode:
+            phaseb_json_out(cli_json_read_error("emit", path, as_text(get(read, "error", "")), as_int(get(read, "code", 5))))
+        else:
+            warn("roy: error: " + as_text(get(read, "error", "")))
+        return as_int(get(read, "code", 5))
+    src = as_text(get(read, "value", ""))
+    compiled = phaseb_compile(src, path_dir(phaseb_abs(path)), path)
+    if not as_bool(get(compiled, "ok", False)):
+        if json_mode:
+            phaseb_json_out(phaseb_error_json("emit", "compile", 1, get(compiled, "problems", list()), as_text(get(compiled, "note", "")), lines(src), path))
+        else:
+            warn("roy: error: " + as_text(get(compiled, "error", "")))
+        return 1
+    c = as_text(get(compiled, "value", ""))
+    if json_mode:
+        clipped = phaseb_clip(c, 20000)
+        data = dict()
+        data["file"] = path
+        data["bytes"] = len(c)
+        data["lines"] = count_sub(c, "\n") + 1
+        data["code"] = as_text(get(clipped, "text", ""))
+        data["truncated"] = as_bool(get(clipped, "truncated", False))
+        phaseb_json_out(phaseb_envelope("emit", data))
+        return 0
+    print(c)
+    return 0
+
+def cli_test(args: val, json_mode: bool) -> int:
+    target = "tests"
+    picked = False
+    i = 0
+    while i < len(args):
+        s = as_text(args[i])
+        if not picked and s != "--json" and s != "--child":
+            target = s
+            picked = True
+        i = i + 1
+    files = list()
+    if is_dir(target):
+        entries = list_dir(target)
+        names = list()
+        for e in entries:
+            if ends_with(as_text(e), ".roy"):
+                push(names, as_text(e))
+        sort(names)
+        for n in names:
+            push(files, cli_join(target, as_text(n)))
+    else:
+        push(files, target)
+    if len(files) == 0:
+        if json_mode:
+            data = dict()
+            data["target"] = target
+            data["cases"] = list()
+            data["error"] = "no .roy tests found in " + target
+            data["code"] = 5
+            data["ok"] = False
+            phaseb_json_out(phaseb_envelope("test", data))
+            return 5
+        print("no .roy tests found in " + target)
+        return 5
+    direct = cli_has(args, "--child")
+    self_path = ""
+    if not direct:
+        self_path = cli_self_path()
+    if json_mode:
+        return cli_test_json(target, files, direct, self_path)
+    passed = 0
+    failed = 0
+    for path in files:
+        p = as_text(path)
+        if self_path != "":
+            row = cli_test_child(self_path, p)
+        else:
+            row = cli_test_one(p)
+        for ln in get(row, "lines", list()):
+            print(as_text(ln))
+        if as_bool(get(row, "ok", False)):
+            passed = passed + 1
+        else:
+            failed = failed + 1
+    print("")
+    print(to_text(passed) + " passed, " + to_text(failed) + " failed")
+    if failed == 0:
+        return 0
+    return 4
+
+def cli_fmt_collect(dir: str, files: val) -> val:
+    entries = list_dir(dir)
+    subdirs = list()
+    names = list()
+    for e in entries:
+        name = as_text(e)
+        full = cli_join(dir, name)
+        if is_dir(full):
+            if not starts_with(name, "."):
+                push(subdirs, full)
+        elif ends_with(name, ".roy"):
+            push(names, name)
+    sort(names)
+    for n in names:
+        push(files, cli_join(dir, as_text(n)))
+    for d in subdirs:
+        cli_fmt_collect(as_text(d), files)
+    return ""
+
+def cli_fmt_row(path: str, check_only: bool) -> val:
+    src = read_file(path)
+    out = list()
+    in_block = False
+    q = "'"
+    triple = q + q + q
+    raw_lines = lines(src)
+    idx = 0
+    while idx < len(raw_lines):
+        raw = as_text(raw_lines[idx])
+        i = idx + 1
+        if in_block:
+            push(out, raw)
+            if contains(raw, triple):
+                in_block = False
+        else:
+            line = replace(raw, "\t", "    ")
+            line = trim_end(line)
+            indent = len(line) - len(trim_start(line))
+            if indent % 4 != 0:
+                if not check_only:
+                    return {"code": 1, "clean": False, "written": False, "reason": "", "message": path + ":" + to_text(i) + ": indentation is not a multiple of 4"}
+                return {"code": 0, "clean": False, "written": False, "reason": "line " + to_text(i) + ": indentation is not a multiple of 4", "message": ""}
+            push(out, line)
+            if count_sub(raw, triple) % 2 == 1:
+                in_block = True
+        idx = idx + 1
+    while len(out) > 0 and as_text(out[len(out) - 1]) == "":
+        pop(out)
+    formatted = join(out, "\n") + "\n"
+    clean = formatted == src
+    if check_only:
+        return {"code": 0, "clean": clean, "written": False, "reason": "", "message": ""}
+    if clean:
+        return {"code": 0, "clean": True, "written": False, "reason": "", "message": ""}
+    write_file(path, formatted)
+    return {"code": 0, "clean": False, "written": True, "reason": "", "message": ""}
+
+def cli_fmt_error_json(first_target: str, message: str, hint: str, code: int) -> val:
+    row = dict()
+    row["ok"] = False
+    if first_target == "":
+        row["file"] = phaseb_null()
+    else:
+        row["file"] = first_target
+    row["line"] = phaseb_null()
+    row["text"] = phaseb_null()
+    row["message"] = message
+    if hint == "":
+        row["hint"] = phaseb_null()
+    else:
+        row["hint"] = hint
+    row["cmd"] = "fmt"
+    row["code"] = code
+    return row
+
+def cli_fmt(args: val, json_mode: bool) -> int:
+    targets = list()
+    check_only = False
+    for a in args:
+        s = as_text(a)
+        if s == "--check":
+            check_only = True
+        elif not starts_with(s, "-"):
+            push(targets, s)
+    if len(targets) == 0:
+        if json_mode:
+            phaseb_json_out(cli_fmt_error_json("", "roy fmt needs a file or a folder", "try: roy fmt app.roy   or   roy fmt . --check", 2))
+        else:
+            warn("roy: error: roy fmt needs a file or a folder\n  fix: try: roy fmt app.roy   or   roy fmt . --check")
+        return 2
+    first_target = as_text(targets[0])
+    files = list()
+    for t in targets:
+        if is_dir(as_text(t)):
+            cli_fmt_collect(as_text(t), files)
+        elif ends_with(as_text(t), ".roy"):
+            push(files, as_text(t))
+        else:
+            if json_mode:
+                phaseb_json_out(cli_fmt_error_json(first_target, "'" + as_text(t) + "' is not a .roy file", "roy fmt takes .roy files or a directory", 2))
+            else:
+                warn("roy: error: '" + as_text(t) + "' is not a .roy file\n  fix: roy fmt takes .roy files or a directory")
+            return 2
+    for f in files:
+        if not file_exists(as_text(f)):
+            warn("roy: error: cannot find '" + as_text(f) + "'")
+            return 1
+    dirty = 0
+    rows = list()
+    for f in files:
+        row = cli_fmt_row(as_text(f), check_only)
+        if as_int(get(row, "code", 0)) == 1:
+            if json_mode:
+                phaseb_json_out(cli_fmt_error_json(first_target, as_text(get(row, "message", "")), "", 1))
+            else:
+                warn("roy: error: " + as_text(get(row, "message", "")))
+            return 1
+        item = dict()
+        item["file"] = as_text(f)
+        item["clean"] = as_bool(get(row, "clean", True))
+        item["written"] = as_bool(get(row, "written", False))
+        reason = as_text(get(row, "reason", ""))
+        if reason != "":
+            item["reason"] = reason
+        push(rows, item)
+        if not as_bool(get(row, "clean", True)):
+            dirty = dirty + 1
+            if not json_mode:
+                if check_only:
+                    if reason != "":
+                        print(as_text(f) + ": needs a fix - " + reason)
+                    else:
+                        print(as_text(f) + ": would change")
+                else:
+                    print(as_text(f) + ": formatted")
+        elif not json_mode:
+            if check_only:
+                print(as_text(f) + ": clean")
+            else:
+                print(as_text(f) + ": already clean")
+    if json_mode:
+        data = dict()
+        data["check"] = check_only
+        data["files"] = rows
+        data["count"] = len(rows)
+        data["changed"] = dirty
+        code = 0
+        if check_only and dirty > 0:
+            code = 1
+        data["code"] = code
+        if dirty == 0:
+            data["ok"] = True
+        else:
+            data["ok"] = False
+        phaseb_json_out(phaseb_envelope("fmt", data))
+        return code
+    if len(files) > 1:
+        if check_only:
+            print(to_text(dirty) + " of " + to_text(len(files)) + " file(s) would change")
+        else:
+            print(to_text(dirty) + " of " + to_text(len(files)) + " file(s) formatted")
+    if check_only and dirty > 0:
+        return 1
+    return 0
+
+def cli_doctor_report() -> val:
+    ok = True
+    report_lines = list()
+    self_path = cli_self_path()
+    doc_dir = ""
+    if self_path != "":
+        doc_dir = royc_tmp_dir("roy_doc_")
+        make_dir(doc_dir)
+    push(report_lines, "roy     Roy 0.38 (roy toolchain)")
+    pick = royc_pick_compiler()
+    cc = as_text(get(pick, "cc", "cc"))
+    is_tcc = as_bool(get(pick, "is_tcc", False))
+    rule = as_text(get(pick, "rule", ""))
+    cc_text = cc
+    if rule == "fallback":
+        cc_text = "MISSING"
+        ok = False
+    if is_tcc:
+        cc_text = cc_text + " (TinyCC)"
+    push(report_lines, "cc       " + cc_text)
+    node = run_command("command -v node")
+    node_text = "MISSING"
+    if as_int(get(node, "code", 1)) == 0:
+        found = strip(as_text(get(node, "out", "")))
+        if len(found) > 0:
+            node_text = found
+    push(report_lines, "node     " + node_text)
+    hello_src = 'print("hello from roy")' + "\n"
+    compiled = cli_doc_emit(self_path, doc_dir, "codegen", hello_src)
+    if not as_bool(get(compiled, "ok", False)):
+        push(report_lines, "codegen  FAILED: " + as_text(get(compiled, "error", "")))
+        ok = False
+    else:
+        ran = cli_doc_run(self_path, doc_dir, "codegen", hello_src)
+        if has(ran, "ok"):
+            push(report_lines, "codegen  FAILED: " + as_text(get(ran, "error", "")))
+            ok = False
+        else:
+            push(report_lines, "codegen  ok  (" + to_text(len(as_text(get(compiled, "value", "")))) + " bytes of C, ran: '" + strip(as_text(get(ran, "out", ""))) + "')")
+    g1 = cli_doc_check(self_path, doc_dir, "guard1", 'a = True' + "\n" + 'if a and 1 is 1 or 2 is 2: say "x"' + "\n")
+    g2 = cli_doc_check(self_path, doc_dir, "guard2", 'name = "a"' + "\n" + 'if name: say "x"' + "\n")
+    g3 = cli_doc_check(self_path, doc_dir, "guard3", 'if 1 < 2 && true: say "x";' + "\n")
+    if as_bool(get(g1, "ok", False)):
+        push(report_lines, "guards   FAILED: mixed and/or was accepted")
+        ok = False
+    if as_bool(get(g2, "ok", False)):
+        push(report_lines, "guards   FAILED: a text condition was accepted")
+        ok = False
+    if not as_bool(get(g3, "ok", False)):
+        push(report_lines, "guards   FAILED: && / true / ; were rejected")
+        ok = False
+    else:
+        push(report_lines, "guards   ok  (and/or mix, text tests and && are handled)")
+    r1 = cli_doc_run(self_path, doc_dir, "safety1", 'a = ints(3)' + "\n" + 'say a[9]' + "\n")
+    r2 = cli_doc_run(self_path, doc_dir, "safety2", 'say 1 / 0' + "\n")
+    if has(r1, "ok") or has(r2, "ok"):
+        bad = r1
+        if has(r1, "ok"):
+            bad = r1
+        else:
+            bad = r2
+        push(report_lines, "safety   FAILED: " + as_text(get(bad, "error", "")))
+        ok = False
+    elif as_int(get(r1, "code", 0)) == 1 and contains(as_text(get(r1, "err", "")), "outside array") and as_int(get(r2, "code", 0)) == 1 and contains(as_text(get(r2, "err", "")), "division by zero"):
+        push(report_lines, "safety   ok  (bad index and /0 stop with a sentence, exit 1)")
+    else:
+        push(report_lines, "safety   FAILED: a bad index or /0 did not stop cleanly")
+        ok = False
+    interp_parts = ["n = 3", "b = True", 'say "v {n} {b}"', 'say `js ${n * 2}`', 'say f"py {{n}}"', 'check("{n}" == "3", "text, not a number")']
+    interp_src = join(interp_parts, "\n") + "\n"
+    interp_want = 'v 3 true' + "\n" + 'js 6' + "\n" + 'py {n}' + "\n"
+    ri = cli_doc_run(self_path, doc_dir, "interp", interp_src)
+    if has(ri, "ok"):
+        push(report_lines, "interp   FAILED: " + as_text(get(ri, "error", "")))
+        ok = False
+    elif as_text(get(ri, "out", "")) == interp_want:
+        push(report_lines, "interp   ok  (values fill into text; true/false read as words)")
+    else:
+        push(report_lines, "interp   FAILED: got " + cli_repr(as_text(get(ri, "out", ""))) + " want " + cli_repr(interp_want))
+        ok = False
+    rec1_src = 'd = dict()' + "\n" + 'd["a"] = 1' + "\n" + 'say d["a"] + 1, json_text(d), json_ok("[1, 2]"), kind_of(json_parse("null"))' + "\n"
+    rec2_src = 'd = dict()' + "\n" + 'say d["x"]' + "\n"
+    rr1 = cli_doc_run(self_path, doc_dir, "records1", rec1_src)
+    rr2 = cli_doc_run(self_path, doc_dir, "records2", rec2_src)
+    rec_want = '2 {"a":1} true null'
+    if has(rr1, "ok"):
+        push(report_lines, "records  FAILED: " + as_text(get(rr1, "error", "")))
+        ok = False
+    elif has(rr2, "ok"):
+        push(report_lines, "records  FAILED: " + as_text(get(rr2, "error", "")))
+        ok = False
+    elif strip(as_text(get(rr1, "out", ""))) != rec_want:
+        push(report_lines, "records  FAILED: dict and JSON gave " + cli_repr(strip(as_text(get(rr1, "out", "")))))
+        ok = False
+    elif as_int(get(rr2, "code", 0)) != 1 or not contains(as_text(get(rr2, "err", "")), "nothing is stored") or not contains(as_text(get(rr2, "err", "")), "fix:"):
+        push(report_lines, "records  FAILED: a missing key did not stop with a repair")
+        ok = False
+    else:
+        push(report_lines, "records  ok  (dict, list and JSON run; a missing key stops with a fix)")
+    err_src = 'def f(: int)' + "\n" + '   return 1' + "\n" + 'x = ]' + "\n" + 'y = 1 +' + "\n" + 'say @' + "\n"
+    comp = cli_doc_check(self_path, doc_dir, "errors", err_src)
+    if as_bool(get(comp, "ok", False)):
+        push(report_lines, "errors   FAILED: a file with four bad lines compiled")
+        ok = False
+    else:
+        found_n = cli_count_problems(as_text(get(comp, "error", "")))
+        if found_n >= 4:
+            push(report_lines, "errors   ok  (" + to_text(found_n) + " problems reported in one pass, not one per round trip)")
+        else:
+            push(report_lines, "errors   FAILED: only " + to_text(found_n) + " of 4 problems came back")
+            ok = False
+    sh = cli_doc_check(self_path, doc_dir, "shapes", 'xs = list()' + "\n" + 'xs.append(1)' + "\n")
+    if as_bool(get(sh, "ok", False)):
+        push(report_lines, "shapes   FAILED: a dot call was accepted")
+        ok = False
+    elif not contains(as_text(get(sh, "error", "")), "push(xs"):
+        push(report_lines, "shapes   FAILED: " + as_text(get(sh, "error", "")))
+        ok = False
+    else:
+        push(report_lines, "shapes   ok  (`xs.append(1)` answers with the Roy way)")
+    if ok:
+        push(report_lines, "status   ready")
+    else:
+        push(report_lines, "status   incomplete")
+    code = 0
+    if not ok:
+        code = 1
+    return {"ok": ok, "report": join(report_lines, "\n") + "\n", "code": code}
+
+def cli_doctor(args: val, json_mode: bool) -> int:
+    report_row = cli_doctor_report()
+    report = as_text(get(report_row, "report", ""))
+    code = as_int(get(report_row, "code", 1))
+    if json_mode:
+        data = dict()
+        data["code"] = code
+        if as_bool(get(report_row, "ok", False)):
+            data["status"] = "ready"
+        else:
+            data["status"] = "incomplete"
+        data["checks"] = phaseb_doctor_rows(report)
+        data["version"] = cli_version_text()
+        data["report"] = report
+        data["ok"] = as_bool(get(report_row, "ok", False))
+        phaseb_json_out(phaseb_envelope("doctor", data))
+        return code
+    cli_stream(report, False)
+    return code
+
+
+# Command names still refused at this level: repl only.
+# The other deferrals live inside their own handlers, not here:
+# debug --trace runs without trace output, html link anchors come
+# out escaped, and gdb/lldb batch runs cannot stop at a Roy line,
+# because gen_roy_c always sets html and debug False.
+def cli_is_python_only(cmd: str) -> bool:
+    names = ["repl"]
+    for n in names:
+        if as_text(n) == cmd:
+            return True
+    return False
+
+def cli_android(args: val) -> int:
+    if cli_has(args, "--ui"):
+        return android_cmd(args)
+    return phaseb_android(args)
+
+def cli_repl_refuse() -> int:
+    warn("roy: error: the interactive repl is not in the self-hosted CLI yet\n  fix: use the Python toolchain for `roy repl`")
+    return 2
+
+def cli_main(args: val) -> int:
+    rest = list()
+    has_json = False
+    for a in args:
+        if as_text(a) == "--json":
+            has_json = True
+        push(rest, as_text(a))
+    if len(rest) == 0:
+        print(cli_help_text())
+        return 2
+    cmd = as_text(rest[0])
+    if cmd == "version" or cmd == "--version" or cmd == "-v":
+        if has_json:
+            data = dict()
+            data["version"] = cli_version_text()
+            data["protocol"] = 1
+            data["toolchain"] = "roy"
+            phaseb_json_out(phaseb_envelope("version", data))
+            return 0
+        print(cli_version_text())
+        return 0
+    if cmd == "help" or cmd == "--help" or cmd == "-h":
+        print(cli_help_text())
+        return 0
+    if cmd == "check":
+        return cli_check(cli_tail(rest, 1), has_json)
+    if cmd == "emit":
+        return cli_emit_cmd(cli_tail(rest, 1), has_json)
+    if cmd == "build":
+        return phaseb_build(cli_tail(rest, 1), has_json)
+    if cmd == "run":
+        return phaseb_run(cli_tail(rest, 1), has_json)
+    if cmd == "js":
+        return phaseb_js(cli_tail(rest, 1))
+    if cmd == "test":
+        return cli_test(cli_tail(rest, 1), has_json)
+    if cmd == "fmt":
+        return cli_fmt(cli_tail(rest, 1), has_json)
+    if cmd == "doctor":
+        return cli_doctor(cli_tail(rest, 1), has_json)
+    if cmd == "fix":
+        return phaseb_fix(cli_tail(rest, 1), has_json)
+    if cmd == "lib":
+        return phaseb_cmd_lib(cli_tail(rest, 1), has_json)
+    if cmd == "api":
+        return phaseb_cmd_api(cli_tail(rest, 1), has_json)
+    if cmd == "prompt":
+        return phaseb_cmd_prompt(cli_tail(rest, 1), has_json)
+    if cmd == "agents":
+        return phaseb_cmd_agents(cli_tail(rest, 1), has_json)
+    if cmd == "explain":
+        return phaseb_cmd_explain(cli_tail(rest, 1), has_json)
+    if cmd == "new":
+        return phaseb_cmd_new(cli_tail(rest, 1), has_json)
+    if cmd == "project":
+        return phaseb_cmd_project(cli_tail(rest, 1), has_json)
+    if cmd == "doc":
+        return phaseb_cmd_doc(cli_tail(rest, 1), has_json)
+    if cmd == "debug":
+        return phaseb_debug(cli_tail(rest, 1))
+    if cmd == "learn":
+        return phaseb_cmd_learn(cli_tail(rest, 1), has_json)
+    if cmd == "practice":
+        return phaseb_cmd_practice(cli_tail(rest, 1), has_json)
+    if cmd == "try":
+        return phaseb_cmd_try(cli_tail(rest, 1), has_json)
+    if cmd == "publish":
+        return phaseb_cmd_publish(cli_tail(rest, 1), has_json)
+    if cmd == "install":
+        return phaseb_cmd_install(cli_tail(rest, 1), has_json)
+    if cmd == "list":
+        return phaseb_cmd_list(cli_tail(rest, 1), has_json)
+    if cmd == "registry":
+        return phaseb_cmd_registry(cli_tail(rest, 1), has_json)
+    if cmd == "keys":
+        return phaseb_cmd_keys(cli_tail(rest, 1), has_json)
+    if cmd == "verify":
+        return phaseb_cmd_verify(cli_tail(rest, 1), has_json)
+    if cmd == "untrust":
+        return phaseb_cmd_untrust(cli_tail(rest, 1), has_json)
+    if cmd == "update":
+        return phaseb_cmd_update(cli_tail(rest, 1), has_json)
+    if cmd == "agent":
+        return phaseb_cmd_agent(cli_tail(rest, 1), has_json)
+    if cmd == "repl":
+        return cli_repl_refuse()
+    if cmd == "ci":
+        return phaseb_ci(cli_tail(rest, 1))
+    if cmd == "bench":
+        return phaseb_bench()
+    if cmd == "gdb":
+        return phaseb_debugger(cli_tail(rest, 1), "gdb")
+    if cmd == "lldb":
+        return phaseb_debugger(cli_tail(rest, 1), "lldb")
+    if cmd == "android":
+        return cli_android(cli_tail(rest, 1))
+    if cmd == "html":
+        return phaseb_html(cli_tail(rest, 1), has_json)
+    if cmd == "__phaseb_test_one":
+        row = phaseb_test_one_file(as_text(rest[1]), as_text(rest[2]), as_text(rest[3]) == "1", as_text(rest[4]) == "1")
+        for ln in get(row, "lines", list()):
+            print(as_text(ln))
+        if as_bool(get(row, "ok", False)):
+            return 0
+        return 1
+    if cmd == "__test_one_json":
+        phaseb_json_out(cli_test_one_json(as_text(rest[1])))
+        return 0
+    if ends_with(cmd, ".roy") or file_exists(cmd):
+        return phaseb_run(rest, has_json)
+    if cli_is_python_only(cmd):
+        warn("roy: error: '" + cmd + "' is not in the self-hosted CLI yet\n  fix: use the Python toolchain for " + cmd)
+        return 2
+    print(cli_help_text())
+    return 2

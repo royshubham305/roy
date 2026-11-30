@@ -1,0 +1,101 @@
+# validate.roy - input checks for forms, logins and sign-ups.
+# Import with:  import "lib/validate.roy"
+
+def is_blank(s: str) -> bool:
+    i = 0
+    while i < len(s):
+        ch = char_at(s, i)
+        if ch != " " and ch != "\t" and ch != "\n":
+            return False
+        i = i + 1
+    return True
+
+def only_digits(s: str) -> bool:
+    if len(s) == 0:
+        return False
+    i = 0
+    while i < len(s):
+        if not contains("0123456789", char_at(s, i)):
+            return False
+        i = i + 1
+    return True
+
+def only_letters(s: str) -> bool:
+    if len(s) == 0:
+        return False
+    i = 0
+    while i < len(s):
+        if not contains("abcdefghijklmnopqrstuvwxyz", lower(char_at(s, i))):
+            return False
+        i = i + 1
+    return True
+
+def is_username(s: str) -> bool:
+    if len(s) < 3 or len(s) > 16:
+        return False
+    if not contains("abcdefghijklmnopqrstuvwxyz", lower(char_at(s, 0))):
+        return False
+    i = 1
+    while i < len(s):
+        ch = lower(char_at(s, i))
+        if not contains("abcdefghijklmnopqrstuvwxyz0123456789_", ch):
+            return False
+        i = i + 1
+    return True
+
+def looks_like_email(s: str) -> bool:
+    ats = 0
+    pos = -1
+    i = 0
+    while i < len(s):
+        ch = char_at(s, i)
+        if ch == " " or ch == "\t":
+            return False
+        if ch == "@":
+            ats = ats + 1
+            pos = i
+        i = i + 1
+    if ats != 1:
+        return False
+    if pos <= 0 or pos == len(s) - 1:
+        return False
+    dot = -1
+    i = pos + 1
+    while i < len(s):
+        if char_at(s, i) == ".":
+            dot = i
+        i = i + 1
+    return dot > pos + 1 and dot < len(s) - 1
+
+def password_strength(s: str) -> int:
+    # 0 = very weak ... 4 = strong. One point for length, two character
+    # kinds, a digit and a symbol.
+    score = 0
+    if len(s) >= 8:
+        score = score + 1
+    has_lower = False
+    has_upper = False
+    has_digit = False
+    has_symbol = False
+    i = 0
+    while i < len(s):
+        ch = char_at(s, i)
+        if contains("abcdefghijklmnopqrstuvwxyz", lower(ch)):
+            has_lower = True
+        if contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ch):
+            has_upper = True
+        if contains("0123456789", ch):
+            has_digit = True
+        if not contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", ch):
+            has_symbol = True
+        i = i + 1
+    if has_lower and has_upper:
+        score = score + 1
+    if has_digit:
+        score = score + 1
+    if has_symbol:
+        score = score + 1
+    return score
+
+def is_strong_password(s: str) -> bool:
+    return password_strength(s) >= 3

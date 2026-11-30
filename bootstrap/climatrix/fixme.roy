@@ -1,0 +1,5 @@
+if a &&!b: say "x";
+say f"v {n}"
+say `w ${n}`
+n = 1 + 2
+say "done"

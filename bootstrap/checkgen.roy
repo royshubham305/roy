@@ -1,0 +1,3728 @@
+# The checker and C codegen, written in Roy. This is stage 3 of the
+# bootstrap: the Roy port of the Gen class in roy.py, the part that
+# checks a parsed program and writes the C for it. It reads the same
+# AST the Roy parser makes, and it must give the same answers as the
+# Python Gen: the same problems, in the same order, and byte for byte
+# the same C. The C runtime text comes from c_data.roy and the builtin
+# tables from tables.roy, both generated from roy.py.
+import "lexer.roy"
+import "parser.roy"
+import "tables.roy"
+import "c_data.roy"
+import "hint_tables.roy"
+
+# -- string helpers -------------------------------------------------------
+# c_escape is the Python function of the same name. Only four control
+# characters can reach a Roy string value from source (the escapes
+# \0 \n \t \r); any other control character would have to be typed raw
+# into the file, and no file in the repo holds one.
+
+def g_c_escape_body(s: str) -> str:
+    out = ""
+    for c in chars(s):
+        if c == "\\":
+            out = out + "\\\\"
+        else:
+            if c == '"':
+                out = out + '\\"'
+            else:
+                if c == "\n":
+                    out = out + "\\n"
+                else:
+                    if c == "\t":
+                        out = out + "\\t"
+                    else:
+                        if c == "\r":
+                            out = out + "\\r"
+                        else:
+                            if c == "\0":
+                                out = out + "\\000"
+                            else:
+                                out = out + c
+    return out
+
+def g_c_escape(s: str) -> str:
+    return 'roy_str_new("' + g_c_escape_body(s) + '", ' + to_text(len(s)) + ')'
+
+def g_no_control(s: str) -> str:
+    out = ""
+    for c in chars(s):
+        if c == "\n" or c == "\t" or c == "\r" or c == "\0":
+            continue
+        out = out + c
+    return out
+
+def g_safe_href(url: str) -> str:
+    u = strip(g_no_control(url))
+    low = lower(u)
+    if starts_with(low, "http://") or starts_with(low, "https://") or starts_with(low, "mailto:"):
+        return u
+    while starts_with(u, "/"):
+        u = substr(u, 1, len(u) - 1)
+    return "https://" + u
+
+def g_html_escape(s: str) -> str:
+    out = replace(s, "&", "&amp;")
+    out = replace(out, "<", "&lt;")
+    out = replace(out, ">", "&gt;")
+    out = replace(out, '"', "&quot;")
+    return out
+
+def g_tag(node: val) -> str:
+    if kind_of(node) != "list":
+        return ""
+    if len(node) == 0:
+        return ""
+    if kind_of(node[0]) != "str":
+        return ""
+    return as_text(node[0])
+
+# -- hints ----------------------------------------------------------------
+# The sentences come from hint_tables.roy, generated from roy.py.
+
+def g_foreign_hint(name: str) -> str:
+    return as_text(get(foreign_table(), name, ""))
+
+def g_dot_hint(name: str) -> str:
+    if not contains(name, "."):
+        return ""
+    dot_at = find(name, ".")
+    head = substr(name, 0, dot_at)
+    tail = substr(name, dot_at + 1, len(name) - dot_at - 1)
+    if tail == "":
+        return ""
+    key = lower(replace(tail, "_", ""))
+    found = as_text(get(dot_table(), key, ""))
+    if found != "":
+        return '`' + head + '.' + tail + '` is another language' + "'" + 's shape: in Roy ' + found
+    return '`' + head + '.' + tail + '` is another language' + "'" + 's shape: Roy has no objects with methods, so the value goes inside the function - upper(name), len(items), get(d, "key", spare)'
+
+def g_b2j(b: val) -> val:
+    table = dict()
+    i = 0
+    for c in b:
+        key = as_text(c)
+        lst = get(table, key, list())
+        push(lst, i)
+        table[key] = lst
+        i = i + 1
+    return table
+
+def g_find_longest(a: val, b: val, b2j: val, alo: int, ahi: int, blo: int, bhi: int) -> val:
+    besti = alo
+    bestj = blo
+    bestsize = 0
+    j2len = dict()
+    i = alo
+    while i < ahi:
+        newj2len = dict()
+        js = get(b2j, as_text(a[i]), list())
+        for jv in js:
+            j = as_int(jv)
+            if j < blo:
+                continue
+            if j >= bhi:
+                break
+            prev = as_int(get(j2len, to_text(j - 1), 0))
+            k = prev + 1
+            newj2len[to_text(j)] = k
+            if k > bestsize:
+                besti = i - k + 1
+                bestj = j - k + 1
+                bestsize = k
+        j2len = newj2len
+        i = i + 1
+    while besti > alo and bestj > blo and as_text(a[besti - 1]) == as_text(b[bestj - 1]):
+        besti = besti - 1
+        bestj = bestj - 1
+        bestsize = bestsize + 1
+    while besti + bestsize < ahi and bestj + bestsize < bhi and as_text(a[besti + bestsize]) == as_text(b[bestj + bestsize]):
+        bestsize = bestsize + 1
+    return [besti, bestj, bestsize]
+
+def g_matching_blocks(a: val, b: val) -> val:
+    la = len(a)
+    lb = len(b)
+    b2j = g_b2j(b)
+    queue = list()
+    push(queue, [0, la, 0, lb])
+    blocks = list()
+    while len(queue) > 0:
+        span = pop(queue)
+        alo = as_int(span[0])
+        ahi = as_int(span[1])
+        blo = as_int(span[2])
+        bhi = as_int(span[3])
+        m = g_find_longest(a, b, b2j, alo, ahi, blo, bhi)
+        i = as_int(m[0])
+        j = as_int(m[1])
+        k = as_int(m[2])
+        if k > 0:
+            push(blocks, [i, j, k])
+            if alo < i and blo < j:
+                push(queue, [alo, i, blo, j])
+            if i + k < ahi and j + k < bhi:
+                push(queue, [i + k, ahi, j + k, bhi])
+    keyed = list()
+    for blk in blocks:
+        push(keyed, [pad_num(as_int(blk[0])) + "|" + pad_num(as_int(blk[1])) + "|" + pad_num(as_int(blk[2])), blk])
+    sort_pairs(keyed)
+    merged = list()
+    i1 = 0
+    j1 = 0
+    k1 = 0
+    for pair in keyed:
+        blk = pair[1]
+        i2 = as_int(blk[0])
+        j2 = as_int(blk[1])
+        k2 = as_int(blk[2])
+        if i1 + k1 == i2 and j1 + k1 == j2:
+            k1 = k1 + k2
+        else:
+            if k1 > 0:
+                push(merged, [i1, j1, k1])
+            i1 = i2
+            j1 = j2
+            k1 = k2
+    if k1 > 0:
+        push(merged, [i1, j1, k1])
+    push(merged, [la, lb, 0])
+    return merged
+
+def g_seq_ratio(a_word: str, b_word: str) -> float:
+    a = chars(a_word)
+    b = chars(b_word)
+    total = len(a) + len(b)
+    if total == 0:
+        return 1.0
+    blocks = g_matching_blocks(a, b)
+    matches = 0
+    for blk in blocks:
+        matches = matches + as_int(blk[2])
+    return 2.0 * matches / total
+
+def g_did_you_mean(word: str, choices: val) -> str:
+    best_score = 0.0
+    best_word = ""
+    for cand in choices:
+        c = as_text(cand)
+        score = g_seq_ratio(c, word)
+        if score >= 0.6 and (score > best_score or (score == best_score and g_str_less(best_word, c))):
+            best_score = score
+            best_word = c
+    return best_word
+
+def g_var_hint(word: str, env: val, in_func: bool) -> str:
+    choices = list()
+    for k in keys(env):
+        push(choices, as_text(k))
+    near = g_did_you_mean(word, choices)
+    if near != "":
+        return "did you mean '" + near + "'? names are case-sensitive"
+    if in_func:
+        return "declare it in this function or pass it as an argument; top-level variables are not visible inside functions"
+    return "declare it first with `x = 5`, or check the spelling"
+
+def g_has_jump(node: val) -> bool:
+    if kind_of(node) != "list":
+        return False
+    tag = g_tag(node)
+    if tag == "break" or tag == "return":
+        return True
+    if tag == "def":
+        return False
+    for x in node:
+        if g_has_jump(x):
+            return True
+    return False
+
+def g_has_defer(node: val) -> bool:
+    if kind_of(node) != "list":
+        return False
+    tag = g_tag(node)
+    if tag == "call" and len(node) > 1 and kind_of(node[1]) == "str" and as_text(node[1]) == "defer":
+        return True
+    if tag == "def":
+        return False
+    for x in node:
+        if g_has_defer(x):
+            return True
+    return False
+
+def g_fixed_or_sci(s: str) -> str:
+    neg = starts_with(s, "-")
+    work = s
+    if neg:
+        work = substr(s, 1, len(s) - 1)
+    epos = find(work, "e")
+    mant = substr(work, 0, epos)
+    expstr = substr(work, epos + 1, len(work) - epos - 1)
+    if starts_with(expstr, "+"):
+        expstr = substr(expstr, 1, len(expstr) - 1)
+    exp = to_int(expstr)
+    if exp < -4 or exp >= 16:
+        return s
+    digits = replace(mant, ".", "")
+    if exp >= 0:
+        need = exp + 1
+        if len(digits) > need:
+            out = substr(digits, 0, need) + "." + substr(digits, need, len(digits) - need)
+        else:
+            out = digits + str_repeat("0", need - len(digits)) + ".0"
+    else:
+        out = "0." + str_repeat("0", -exp - 1) + digits
+    if neg:
+        out = "-" + out
+    return out
+
+def g_float_repr(v: float) -> str:
+    prec = 1
+    out = ""
+    while prec <= 17:
+        s = format(v, "%." + to_text(prec) + "g")
+        if to_float(s) == v:
+            out = s
+            break
+        prec = prec + 1
+    if out == "":
+        out = format(v, "%.17g")
+    if contains(out, "e"):
+        return g_fixed_or_sci(out)
+    if not contains(out, "."):
+        out = out + ".0"
+    return out
+
+def g_join_path(base: str, p: str) -> str:
+    if starts_with(p, "/"):
+        return p
+    if base == "":
+        return p
+    return base + "/" + p
+
+def g_normpath(p: str) -> str:
+    absolute = starts_with(p, "/")
+    parts = list()
+    for piece in split(p, "/"):
+        if piece == "" or piece == ".":
+            continue
+        if piece == "..":
+            if len(parts) > 0 and as_text(parts[len(parts) - 1]) != "..":
+                pop(parts)
+            else:
+                if not absolute:
+                    push(parts, "..")
+            continue
+        push(parts, piece)
+    out = join(parts, "/")
+    if absolute:
+        out = "/" + out
+    if out == "":
+        out = "."
+    return out
+
+# -- the Gen state ------------------------------------------------------
+# One record, kept in the store so the zero argument recipes that
+# attempt() needs can reach it. The shape mirrors Gen.__init__.
+
+def new_gen_state(stmts: val, lines: val, src_name: str) -> val:
+    st = dict()
+    st["ast"] = stmts
+    st["lines"] = lines
+    st["funcs"] = dict()
+    st["main_stmts"] = list()
+    st["out"] = list()
+    st["ind"] = 0
+    st["errors"] = list()
+    st["line"] = 0
+    st["file"] = ""
+    st["func_name"] = "main"
+    st["in_func"] = False
+    st["lambda_n"] = 0
+    st["lambda_funcs"] = list()
+    st["lambda_by_name"] = dict()
+    st["defer_active"] = False
+    st["defer_ret"] = "int"
+    st["html"] = False
+    st["debug"] = False
+    st["src_name"] = src_name
+    st["last_line"] = 0
+    st["last_hint"] = ""
+    st["last_diagnostics"] = list()
+    st["builtins"] = builtins_list()
+    st["val_args"] = val_args_table()
+    st["val_shape"] = val_shape_table()
+    return st
+
+def g_state() -> val:
+    return recall("roy_gen_state")
+
+def g_is_none(v: val) -> bool:
+    if kind_of(v) != "list":
+        return False
+    if len(v) != 1:
+        return False
+    return as_text(v[0]) == "__none__"
+
+def g_ctype(t: str) -> str:
+    if t == "int":
+        return "int64_t"
+    if t == "bool":
+        return "int64_t"
+    if t == "float":
+        return "double"
+    if t == "str":
+        return "char*"
+    if t == "link":
+        return "char*"
+    if t == "[int]":
+        return "int64_t*"
+    if t == "[float]":
+        return "double*"
+    if t == "[str]":
+        return "char**"
+    if t == "[bool]":
+        return "int64_t*"
+    if t == "void":
+        return "void"
+    return "NV*"
+
+def g_is_numeric(t: str) -> bool:
+    return t == "int" or t == "bool" or t == "float"
+
+def g_is_textish(t: str) -> bool:
+    return t == "str" or t == "link"
+
+def g_is_valish(t: str) -> bool:
+    return t == "dict" or t == "val" or t == "set" or t == "tuple" or t == "struct"
+
+def g_char_rank(c: str) -> int:
+    alpha = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    rank_at = find(alpha, c)
+    if rank_at >= 0:
+        return rank_at
+    return 1000
+
+def g_str_less(a: str, b: str) -> bool:
+    if a == b:
+        return False
+    ca = chars(a)
+    cb = chars(b)
+    i = 0
+    while i < len(ca) and i < len(cb):
+        x = as_text(ca[i])
+        y = as_text(cb[i])
+        if x != y:
+            return g_char_rank(x) < g_char_rank(y)
+        i = i + 1
+    return len(ca) < len(cb)
+
+def g_parse_line(msg: str) -> int:
+    if not starts_with(msg, "line "):
+        return 0
+    rest = substr(msg, 5, len(msg) - 5)
+    digits = ""
+    for c in chars(rest):
+        if is_digit(as_text(c)):
+            digits = digits + as_text(c)
+        else:
+            break
+    if digits == "":
+        return 0
+    return to_int(digits)
+
+def g_fail(st: val, msg: str, hint: str) -> val:
+    line = g_parse_line(msg)
+    if line == 0:
+        line = as_int(get(st, "line", 0))
+    st["last_line"] = line
+    st["last_hint"] = hint
+    fail(msg)
+    return ""
+
+def g_note(st: val, err_text: str) -> val:
+    diags = get(st, "last_diagnostics", list())
+    if len(diags) > 0:
+        errs = get(st, "errors", list())
+        for d in diags:
+            push(errs, d)
+        return ""
+    line = g_parse_line(err_text)
+    if line == 0:
+        line = as_int(get(st, "last_line", 0))
+    hint = as_text(get(st, "last_hint", ""))
+    errs = get(st, "errors", list())
+    push(errs, {"line": line, "file": as_text(get(st, "file", "")), "message": err_text, "hint": hint})
+    return ""
+
+def g_where(st: val, path: str) -> val:
+    lines = get(st, "lines", dict())
+    spot = get(lines, path, dict())
+    if has(spot, "line"):
+        st["line"] = as_int(get(spot, "line", 0))
+        st["file"] = as_text(get(spot, "file", ""))
+    return ""
+
+def g_emit(st: val, code: str) -> val:
+    out = get(st, "out", list())
+    push(out, str_repeat("    ", as_int(get(st, "ind", 0))) + code)
+    return ""
+
+def g_mangle(name: str) -> str:
+    return "b_" + name
+
+def g_combine_list(st: val, errs: val) -> val:
+    items = list()
+    spots = set()
+    order = list()
+    pos = 0
+    for d in errs:
+        if as_text(get(d, "message", "")) == "":
+            continue
+        push(order, [as_text(get(d, "file", "")) + "|" + pad_num(as_int(get(d, "line", 0))) + "|" + pad_num(pos), d])
+        pos = pos + 1
+    sort_pairs(order)
+    for pair in order:
+        d = pair[1]
+        spot = as_text(get(d, "file", "")) + "|" + to_text(as_int(get(d, "line", 0)))
+        if has(spots, spot):
+            continue
+        add(spots, spot)
+        push(items, {"line": as_int(get(d, "line", 0)), "file": as_text(get(d, "file", "")), "message": as_text(get(d, "message", "")), "hint": as_text(get(d, "hint", ""))})
+        if len(items) >= 12:
+            break
+    return items
+
+def g_combine(st: val, errs: val, note: str) -> val:
+    items = g_combine_list(st, errs)
+    st["last_diagnostics"] = items
+    if len(items) == 0:
+        return g_fail(st, "unknown error", "")
+    first = items[0]
+    return g_fail(st, as_text(get(first, "message", "")), as_text(get(first, "hint", "")))
+
+def sort_pairs(rows: val) -> val:
+    n = len(rows)
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n:
+            if g_str_less(as_text(rows[j][0]), as_text(rows[i][0])):
+                tmp = rows[i]
+                rows[i] = rows[j]
+                rows[j] = tmp
+            j = j + 1
+        i = i + 1
+    return ""
+
+def pad_num(n: int) -> str:
+    s = to_text(n)
+    while len(s) < 12:
+        s = "0" + s
+    return s
+
+# -- type inference -------------------------------------------------------
+# The port of Gen.infer and Gen.val_bin_type. It returns a type string
+# ("int", "str", "val", "dict", "[int]" and so on) and fails with the
+# same sentence the Python checker gives. Note what it does NOT do,
+# on purpose: a comparison gives back "bool" without looking at its
+# sides, and most builtins give back their type without looking at
+# their arguments. The emission pass is what catches those names.
+
+def g_infer(st: val, e: val, env: val) -> str:
+    k = g_tag(e)
+    if k == "lambda":
+        return g_fail(st, "a lambda is only a callback, it cannot be stored or printed", "write it where a function name goes, like map(xs, x => x * 2)")
+    if k == "int":
+        return "int"
+    if k == "float":
+        return "float"
+    if k == "str":
+        return "str"
+    if k == "link":
+        return "link"
+    if k == "bool":
+        return "bool"
+    if k == "name":
+        name = as_text(e[1])
+        if not has(env, name):
+            fh = g_foreign_hint(name)
+            if fh == "":
+                fh = g_dot_hint(name)
+            if fh == "":
+                fh = g_var_hint(name, env, as_bool(get(st, "in_func", False)))
+            return g_fail(st, "unknown variable '" + name + "'", fh)
+        return as_text(get(env, name, ""))
+    if k == "list":
+        for x in e[1]:
+            g_infer(st, x, env)
+        return "val"
+    if k == "dictlit":
+        for pair in e[1]:
+            kt = g_infer(st, pair[0], env)
+            if kt != "str":
+                return g_fail(st, "a record key must be text", 'write {"name": "Asha"} with the key in quotes')
+            g_infer(st, pair[1], env)
+        return "dict"
+    if k == "index":
+        bt = g_infer(st, e[1], env)
+        if bt == "[int]":
+            return "int"
+        if bt == "[float]":
+            return "float"
+        if bt == "[str]":
+            return "str"
+        if bt == "[bool]":
+            return "bool"
+        if bt == "set":
+            return g_fail(st, "a set has no numbered slots", "walk it with `for x in s:` or turn it into a list with to_list(s)")
+        if bt == "str":
+            return "str"
+        if g_is_valish(bt):
+            return "val"
+        return g_fail(st, "cannot index value of type " + bt, "")
+    if k == "un":
+        if as_text(e[1]) == "not":
+            return "bool"
+        t = g_infer(st, e[2], env)
+        if not g_is_numeric(t):
+            return g_fail(st, "cannot negate " + t, "")
+        return t
+    if k == "bin":
+        op = as_text(e[1])
+        if op == "and" or op == "or":
+            for side in [e[2], e[3]]:
+                stype = g_infer(st, side, env)
+                if stype == "str" or stype == "link" or stype == "[int]" or stype == "[float]" or stype == "[str]" or stype == "[bool]":
+                    return g_fail(st, "`" + op + "` joins true/false values, not " + stype, 'write the test you mean: `if name is not "" and len(name) > 2:` instead of `if name and ...`')
+            return "bool"
+        if op == "==" or op == "!=" or op == "<" or op == ">" or op == "<=" or op == ">=":
+            return "bool"
+        tl = g_infer(st, e[2], env)
+        tr = g_infer(st, e[3], env)
+        if g_is_valish(tl) or g_is_valish(tr):
+            return g_val_bin_type(st, op, tl, tr)
+        if op == "+" and (g_is_textish(tl) or g_is_textish(tr)):
+            return "str"
+        if (op == "-" or op == "*" or op == "/" or op == "//" or op == "%" or op == "+") and (g_is_textish(tl) or g_is_textish(tr)):
+            return g_fail(st, "operator " + op + " not defined for text", "")
+        if op == "/":
+            return "float"
+        if tl == "float" or tr == "float":
+            return "float"
+        return "int"
+    if k == "call":
+        name = as_text(e[1])
+        args = e[2]
+        if name == "print":
+            return "void"
+        if name == "len":
+            return "int"
+        if name == "ints":
+            return "[int]"
+        if name == "floats":
+            return "[float]"
+        if name == "strs":
+            return "[str]"
+        if name == "bools":
+            return "[bool]"
+        if name == "db_open" or name == "db_exec" or name == "db_close":
+            return "int"
+        if name == "db_query":
+            return "val"
+        if name == "socket_connect" or name == "socket_send" or name == "socket_close":
+            return "int"
+        if name == "socket_recv":
+            return "str"
+        if name == "dict":
+            return "dict"
+        if name == "list" or name == "keys" or name == "get" or name == "json_parse" or name == "recall":
+            return "val"
+        if name == "as_int":
+            return "int"
+        if name == "as_float":
+            return "float"
+        if name == "as_text" or name == "kind_of" or name == "json_text" or name == "key_at":
+            return "str"
+        if name == "has" or name == "same" or name == "json_ok" or name == "del_key" or name == "as_bool":
+            return "bool"
+        if name == "push":
+            return "void"
+        if name == "set":
+            return "set"
+        if name == "pair" or name == "triple" or name == "to_tuple":
+            return "tuple"
+        if name == "first" or name == "third":
+            return "val"
+        if name == "second":
+            at_type = g_infer(st, args[0], env)
+            if at_type == "int" or at_type == "float":
+                return "int"
+            return "val"
+        if name == "struct" or name == "as_struct":
+            return "struct"
+        if name == "struct_name":
+            return "str"
+        if name == "to_dict":
+            return "dict"
+        if name == "format" or name == "describe":
+            return "str"
+        if name == "csv_parse" or name == "csv_parse_line" or name == "csv_read" or name == "csv_dicts" or name == "csv_from_dicts":
+            return "val"
+        if name == "csv_text" or name == "csv_quote":
+            return "str"
+        if name == "csv_write":
+            return "int"
+        if name == "pop" or name == "remove":
+            return "val"
+        if name == "min_of" or name == "max_of":
+            ct = g_infer(st, args[0], env)
+            if ct == "[int]":
+                return "int"
+            if ct == "[float]":
+                return "float"
+            return "val"
+        if name == "insert" or name == "clear" or name == "reverse" or name == "sort" or name == "merge" or name == "add" or name == "sort_by":
+            return "void"
+        if name == "slice" or name == "concat" or name == "values" or name == "items" or name == "to_pairs" or name == "to_list" or name == "split" or name == "box":
+            return "val"
+        if name == "from_pairs":
+            return "dict"
+        if name == "index_of":
+            return "int"
+        if name == "contains_item" or name == "discard" or name == "any" or name == "all":
+            return "bool"
+        if name == "sum":
+            return "float"
+        if name == "union" or name == "intersect" or name == "diff":
+            return "set"
+        if name == "join":
+            return "str"
+        if name == "map" or name == "filter":
+            ct = g_infer(st, args[0], env)
+            if ct == "[int]" or ct == "[float]" or ct == "[str]" or ct == "[bool]":
+                return ct
+            if g_is_valish(ct):
+                return "val"
+            return g_fail(st, name + "() needs a list or an array", "start with `xs = list()` or `a = ints(n)`")
+        if name == "reduce":
+            return g_infer(st, args[2], env)
+        if name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "exp" or name == "log" or name == "log10" or name == "asin" or name == "acos" or name == "atan" or name == "sinh" or name == "cosh" or name == "tanh" or name == "log2" or name == "cbrt" or name == "atan2" or name == "hypot" or name == "pi" or name == "e" or name == "to_float" or name == "now" or name == "rand_float" or name == "pow" or name == "ask_float":
+            return "float"
+        if name == "is_nan" or name == "is_inf" or name == "is_digit" or name == "is_alpha" or name == "is_space" or name == "rand_bool" or name == "password_check" or name == "csrf_check" or name == "session_valid" or name == "ed25519_verify":
+            return "bool"
+        if name == "gcd" or name == "lcm" or name == "trunc" or name == "last_index_of" or name == "count_sub":
+            return "int"
+        if name == "trim_start" or name == "trim_end" or name == "replace_all" or name == "pad_left" or name == "pad_right" or name == "to_upper_first" or name == "uuid" or name == "sha256" or name == "hmac_sha256" or name == "password_hash" or name == "csrf_token" or name == "session_new" or name == "session_user" or name == "chacha_key" or name == "chacha_encrypt" or name == "chacha_decrypt" or name == "password_key" or name == "sha512" or name == "sha256_file" or name == "ed25519_new_seed" or name == "ed25519_publickey" or name == "ed25519_sign" or name == "ed25519_fingerprint":
+            return "str"
+        if name == "monotonic":
+            return "float"
+        if name == "year" or name == "month" or name == "day" or name == "hour" or name == "minute" or name == "weekday" or name == "from_iso" or name == "parse_time" or name == "http_status":
+            return "int"
+        if name == "add_seconds" or name == "diff_seconds":
+            return "float"
+        if name == "time_parts":
+            return "dict"
+        if name == "date_today" or name == "iso" or name == "format_time" or name == "url_encode" or name == "url_decode" or name == "resolve":
+            return "str"
+        if name == "args":
+            return "val"
+        if name == "json_pretty":
+            return "str"
+        if name == "http_headers":
+            return "dict"
+        if name == "db_begin" or name == "db_commit" or name == "db_rollback" or name == "log_set_level" or name == "log_to_file" or name == "store":
+            return "int"
+        if name == "log_debug" or name == "log_info" or name == "log_warn" or name == "log_error":
+            return "void"
+        if name == "db_param":
+            return "val"
+        if name == "re_match":
+            return "bool"
+        if name == "re_find" or name == "re_replace":
+            return "str"
+        if name == "re_find_all" or name == "re_split" or name == "re_groups":
+            return "val"
+        if name == "assert_eq" or name == "assert_true" or name == "assert_throws" or name == "test_summary":
+            return "void"
+        if name == "group_by":
+            return "dict"
+        if name == "lines" or name == "chars" or name == "choice" or name == "sample":
+            return "val"
+        if name == "shuffle":
+            return "void"
+        if name == "clamp" or name == "abs" or name == "min" or name == "max":
+            has_float = False
+            for a in args:
+                if g_infer(st, a, env) == "float":
+                    has_float = True
+            if has_float:
+                return "float"
+            return "int"
+        if name == "upper" or name == "lower" or name == "strip" or name == "replace" or name == "repeat" or name == "substr" or name == "char_at" or name == "to_text" or name == "read_file" or name == "env_var" or name == "str_repeat" or name == "ask" or name == "read_line" or name == "read_stdin" or name == "arg" or name == "line_at":
+            return "str"
+        if name == "find" or name == "to_int" or name == "round" or name == "floor" or name == "ceil" or name == "sign" or name == "rand_int" or name == "write_file" or name == "delete_file" or name == "ask_int" or name == "arg_count" or name == "write_append" or name == "file_size" or name == "line_count":
+            return "int"
+        if name == "contains" or name == "starts_with" or name == "ends_with" or name == "file_exists" or name == "ask_bool":
+            return "bool"
+        if name == "sleep" or name == "seed" or name == "check" or name == "exit" or name == "warn":
+            return "void"
+        if name == "attempt":
+            return "dict"
+        if name == "fail" or name == "defer":
+            return "void"
+        if name == "parse_int":
+            return "int"
+        if name == "parse_float":
+            return "float"
+        if name == "is_number" or name == "is_dir":
+            return "bool"
+        if name == "memory_used" or name == "write_lines" or name == "append_lines" or name == "make_dir" or name == "rename_file" or name == "copy_file" or name == "arena_begin" or name == "arena_end":
+            return "int"
+        if name == "copy":
+            return "val"
+        if name == "read_lines" or name == "list_dir" or name == "zip" or name == "enumerate":
+            return "val"
+        if name == "set_env" or name == "chdir" or name == "rmdir":
+            return "int"
+        if name == "cwd" or name == "path_abs" or name == "tmp_dir" or name == "platform":
+            return "str"
+        if name == "spawn" or name == "wait" or name == "mutex" or name == "channel" or name == "async" or name == "serve":
+            return "int"
+        if name == "lock" or name == "unlock" or name == "send":
+            return "void"
+        if name == "recv" or name == "await":
+            return "val"
+        if name == "http_get" or name == "http_post" or name == "run_command":
+            return "dict"
+        if name == "path_join" or name == "path_base" or name == "path_dir" or name == "path_ext":
+            return "str"
+        if name == "ui_screen" or name == "ui_text" or name == "ui_heading" or name == "ui_button" or name == "ui_input" or name == "ui_choice" or name == "ui_card" or name == "ui_image" or name == "ui_toast" or name == "ui_open" or name == "ui_show":
+            return "int"
+        if name == "ui_value":
+            return "str"
+        funcs = get(st, "funcs", dict())
+        if has(funcs, name):
+            return as_text(get(get(funcs, name, dict()), "ret", ""))
+        choices = builtins_list()
+        for fname in keys(funcs):
+            push(choices, as_text(fname))
+        near = g_did_you_mean(name, choices)
+        fh = g_foreign_hint(name)
+        if fh == "":
+            fh = g_dot_hint(name)
+        if fh == "":
+            if near != "":
+                fh = "did you mean '" + near + "'?"
+            else:
+                fh = "builtins are listed in `roy prompt`; user functions must be defined before use"
+        return g_fail(st, "unknown function '" + name + "'", fh)
+    return g_fail(st, "cannot infer type of " + k, "")
+
+def g_val_bin_type(st: val, op: str, tl: str, tr: str) -> str:
+    other = tr
+    if not g_is_valish(tl):
+        other = tl
+    if op == "==" or op == "!=" or op == "<" or op == "<=" or op == ">" or op == ">=":
+        if g_is_textish(other) and op != "==" and op != "!=":
+            return g_fail(st, "cannot order text with " + op, "")
+        return "bool"
+    if op == "+" and (g_is_textish(tl) or g_is_textish(tr)):
+        return "str"
+    if (op == "-" or op == "*" or op == "//" or op == "%") and g_is_textish(tl):
+        return g_fail(st, "text on the left of " + op + " needs a number on the right", "turn the value into a number first: `as_int(v)` or `as_float(v)`")
+    if (op == "+" or op == "-" or op == "*" or op == "//" or op == "%") and g_is_textish(tr):
+        return g_fail(st, "operator " + op + " not defined for text", "")
+    if op == "/":
+        return "float"
+    if other == "float":
+        return "float"
+    return "int"
+# -- statement paths --------------------------------------------------------
+# The parser records each statement's start line under a path. A body
+# hanging off a statement at path P records its statements at P.0, P.1
+# and so on. An if or a match gives each branch or case its own base,
+# P.0, P.1 and so on, and the else body hangs off P.else, so two
+# statements never share a path. The generator walks the same scheme.
+
+def g_stmt_path(base: str, i: int) -> str:
+    if base == "":
+        return to_text(i)
+    return base + "." + to_text(i)
+
+def g_match_var(st: val, path: str) -> str:
+    lines = get(st, "lines", dict())
+    spot = get(lines, path, dict())
+    return "__match_" + to_text(as_int(get(spot, "line", 0)))
+
+def g_array_elem_type(bt: str) -> str:
+    if bt == "[int]":
+        return "int"
+    if bt == "[float]":
+        return "float"
+    if bt == "[str]":
+        return "str"
+    if bt == "[bool]":
+        return "bool"
+    return ""
+
+def g_foreach_elem_type(ct: str) -> str:
+    if ct == "[int]":
+        return "int"
+    if ct == "[float]":
+        return "float"
+    if ct == "[str]":
+        return "str"
+    if ct == "[bool]":
+        return "bool"
+    if ct == "dict":
+        return "str"
+    if ct == "set":
+        return "val"
+    if ct == "val":
+        return "val"
+    if ct == "str":
+        return "str"
+    if ct == "tuple":
+        return "val"
+    if ct == "struct":
+        return "str"
+    return ""
+
+def g_prepass(st: val, stmts: val, env: val, decls: val, base: str) -> val:
+    i = 0
+    for s in stmts:
+        g_prepass_stmt(st, s, env, decls, g_stmt_path(base, i))
+        i = i + 1
+    return ""
+
+def g_prepass_stmt(st: val, s: val, env: val, decls: val, path: str) -> val:
+    g_where(st, path)
+    k = g_tag(s)
+    if k == "assign":
+        name = as_text(s[1])
+        t = g_infer(st, s[2], env)
+        if t == "void":
+            return g_fail(st, "cannot assign the result of a void call", "print, check and exit do not give back a value")
+        if has(env, name):
+            if as_text(get(env, name, "")) != t:
+                return g_fail(st, "variable '" + name + "' is " + as_text(get(env, name, "")) + ", cannot assign " + t, "convert first: to_int(x), to_float(x), to_text(x)")
+        else:
+            env[name] = t
+            push(decls, [name, t])
+    else:
+        if k == "setindex":
+            bt = g_infer(st, s[1], env)
+            if bt == "set":
+                return g_fail(st, "a set has no slots to assign into", "add a member with add(s, value)")
+            if bt == "tuple":
+                return g_fail(st, "a tuple cannot be changed", "make a list with list() if the items need to change")
+            if g_is_valish(bt):
+                g_infer(st, s[3], env)
+            else:
+                if bt != "[int]" and bt != "[float]" and bt != "[str]" and bt != "[bool]":
+                    return g_fail(st, "cannot assign into " + bt, "only an array, a record or a list has slots to assign into; make a record with d = dict()")
+                elem = g_array_elem_type(bt)
+                got = g_infer(st, s[3], env)
+                if got != elem and not (bt == "[bool]" and got == "int"):
+                    return g_fail(st, "cannot store " + got + " in " + bt, "store a " + elem + " value in that slot")
+        else:
+            if k == "if":
+                bi = 0
+                for branch in s[1]:
+                    g_prepass(st, branch[1], env, decls, path + "." + to_text(bi))
+                    bi = bi + 1
+                if not g_is_none(s[2]):
+                    g_prepass(st, s[2], env, decls, path + ".else")
+            else:
+                if k == "while":
+                    g_prepass(st, s[2], env, decls, path)
+                else:
+                    if k == "for" or k == "pfor":
+                        var = as_text(s[1])
+                        if not has(env, var):
+                            env[var] = "int"
+                            push(decls, [var, "int"])
+                        if k == "pfor" and g_has_jump(s[3]):
+                            return g_fail(st, "a parallel for cannot break or return", "the iterations run on different threads, so one cannot stop the others; use a plain `for` if the loop must stop early")
+                        g_prepass(st, s[3], env, decls, path)
+                    else:
+                        if k == "foreach":
+                            ct = g_infer(st, s[2], env)
+                            vt = g_foreach_elem_type(ct)
+                            if vt == "":
+                                return g_fail(st, "cannot walk a " + ct + " value", "walk a list, an array, a record, a set, a tuple or text: `for x in xs:`")
+                            var = as_text(s[1])
+                            if not has(env, var):
+                                env[var] = vt
+                                push(decls, [var, vt])
+                            else:
+                                if as_text(get(env, var, "")) != vt:
+                                    return g_fail(st, "loop variable '" + var + "' is " + as_text(get(env, var, "")) + ", cannot walk " + ct + " with it", "use a different loop variable for this collection")
+                            g_prepass(st, s[3], env, decls, path)
+                        else:
+                            if k == "match":
+                                mtype = g_infer(st, s[1], env)
+                                if mtype == "[int]" or mtype == "[float]" or mtype == "[str]" or mtype == "[bool]":
+                                    return g_fail(st, "match cannot read an array directly", "match on one item, like `match a[0]:`, or a value from a list")
+                                var = g_match_var(st, path)
+                                if not has(env, var):
+                                    env[var] = mtype
+                                    push(decls, [var, mtype])
+                                else:
+                                    if as_text(get(env, var, "")) != mtype:
+                                        return g_fail(st, "match on " + mtype + " clashes with an earlier match", "match on the same kind of value in this function")
+                                ci = 0
+                                for cs in s[2]:
+                                    g_prepass(st, cs[1], env, decls, path + "." + to_text(ci))
+                                    ci = ci + 1
+                                if not g_is_none(s[3]):
+                                    g_prepass(st, s[3], env, decls, path + ".else")
+    return ""
+
+# -- function table ---------------------------------------------------------
+# collect_defs fills the table and works out the return type of every
+# function without a hint, iterating to a fixpoint. A failure here
+# leaves the checker before any code is written, so it carries no
+# line number, unlike a failure during emission. The entry point
+# reproduces that split.
+
+def g_body_returns(stmts: val) -> bool:
+    for s in stmts:
+        k = g_tag(s)
+        if k == "return" and not g_is_none(s[1]):
+            return True
+        if k == "if":
+            for branch in s[1]:
+                if g_body_returns(branch[1]):
+                    return True
+            if not g_is_none(s[2]) and g_body_returns(s[2]):
+                return True
+        if k == "while" and g_body_returns(s[2]):
+            return True
+        if (k == "for" or k == "pfor" or k == "foreach") and g_body_returns(s[3]):
+            return True
+        if k == "match":
+            for cs in s[2]:
+                if g_body_returns(cs[1]):
+                    return True
+            if not g_is_none(s[3]) and g_body_returns(s[3]):
+                return True
+    return False
+
+def g_collect_return_types(st: val, stmts: val, env: val, out: val) -> val:
+    for s in stmts:
+        k = g_tag(s)
+        if k == "return" and not g_is_none(s[1]):
+            push(out, g_infer(st, s[1], env))
+        else:
+            if k == "if":
+                for branch in s[1]:
+                    g_collect_return_types(st, branch[1], env, out)
+                if not g_is_none(s[2]):
+                    g_collect_return_types(st, s[2], env, out)
+            else:
+                if k == "while":
+                    g_collect_return_types(st, s[2], env, out)
+                else:
+                    if k == "for" or k == "pfor" or k == "foreach":
+                        g_collect_return_types(st, s[3], env, out)
+                    else:
+                        if k == "match":
+                            for cs in s[2]:
+                                g_collect_return_types(st, cs[1], env, out)
+                            if not g_is_none(s[3]):
+                                g_collect_return_types(st, s[3], env, out)
+    return ""
+
+def g_infer_return_types(st: val) -> val:
+    funcs = get(st, "funcs", dict())
+    order = get(st, "func_order", list())
+    round = 0
+    while round < 25:
+        changed = False
+        for fname in order:
+            f = get(funcs, as_text(fname), dict())
+            if as_text(get(f, "ret_hint", "")) != "":
+                continue
+            if not as_bool(get(f, "has_value_return", False)):
+                new_ret = "void"
+            else:
+                env = dict()
+                for pair in get(f, "params", list()):
+                    env[as_text(pair[0])] = as_text(pair[1])
+                g_prepass(st, get(f, "body", list()), env, list(), as_text(get(f, "path", "")))
+                types = list()
+                g_collect_return_types(st, get(f, "body", list()), env, types)
+                if len(types) == 0:
+                    new_ret = "int"
+                else:
+                    all_str = True
+                    all_bool = True
+                    any_float = False
+                    for t in types:
+                        if as_text(t) != "str":
+                            all_str = False
+                        if as_text(t) != "bool":
+                            all_bool = False
+                        if as_text(t) == "float":
+                            any_float = True
+                    if all_str:
+                        new_ret = "str"
+                    else:
+                        if all_bool:
+                            new_ret = "bool"
+                        else:
+                            if any_float:
+                                new_ret = "float"
+                            else:
+                                new_ret = "int"
+            if new_ret != as_text(get(f, "ret", "")):
+                f["ret"] = new_ret
+                changed = True
+        if not changed:
+            break
+        round = round + 1
+    return ""
+
+def g_collect_defs(st: val, stmts: val) -> val:
+    funcs = get(st, "funcs", dict())
+    order = list()
+    main_stmts = list()
+    main_paths = list()
+    top_i = 0
+    for s in stmts:
+        if g_tag(s) == "def":
+            name = as_text(s[1])
+            if has(funcs, name):
+                return g_fail(st, "duplicate function '" + name + "'", "two functions cannot share a name; rename one")
+            ret_hint = ""
+            if not g_is_none(s[3]):
+                ret_hint = as_text(s[3])
+            has_ret = g_body_returns(s[4])
+            if ret_hint == "":
+                if has_ret:
+                    f_ret = "int"
+                else:
+                    f_ret = "void"
+            else:
+                f_ret = ret_hint
+            f = {"name": name, "params": s[2], "ret_hint": ret_hint, "body": s[4], "ret": f_ret, "has_value_return": has_ret, "path": to_text(top_i)}
+            funcs[name] = f
+            push(order, name)
+        else:
+            push(main_stmts, s)
+            push(main_paths, to_text(top_i))
+        top_i = top_i + 1
+    st["func_order"] = order
+    st["main_stmts"] = main_stmts
+    st["main_paths"] = main_paths
+    return g_infer_return_types(st)
+# -- use scans --------------------------------------------------------------
+# True when a call to one of the named builtins appears anywhere in
+# the program. The generator uses these to decide which C helpers the
+# prelude carries, so a plain program gets no helper it does not use.
+
+def g_uses(node: val, names: val) -> bool:
+    if kind_of(node) != "list":
+        return False
+    if g_tag(node) == "call" and len(node) > 1 and kind_of(node[1]) == "str":
+        called = as_text(node[1])
+        for n in names:
+            if as_text(n) == called:
+                return True
+    for x in node:
+        if g_uses(x, names):
+            return True
+    return False
+
+def g_params_text(params: val) -> str:
+    parts = list()
+    for pair in params:
+        push(parts, g_ctype(as_text(pair[1])) + " " + g_mangle(as_text(pair[0])))
+    out = join(parts, ", ")
+    if out == "":
+        return "void"
+    return out
+
+def g_emit_func_wrap() -> val:
+    st = g_state()
+    f = recall("roy_cur_func")
+    return g_emit_func_inner(st, f)
+
+def g_emit_func(st: val, f: val) -> val:
+    out = get(st, "out", list())
+    mark = len(out)
+    ind = as_int(get(st, "ind", 0))
+    store("roy_cur_func", f)
+    r = attempt(g_emit_func_wrap)
+    if not as_bool(get(r, "ok", False)):
+        g_note(st, as_text(get(r, "error", "")))
+        st["out"] = slice(get(st, "out", list()), 0, mark)
+        st["ind"] = ind
+    return ""
+
+def g_emit_func_inner(st: val, f: val) -> val:
+    st["in_func"] = True
+    st["func_name"] = as_text(get(f, "name", ""))
+    st["defer_active"] = g_has_defer(get(f, "body", list()))
+    st["defer_ret"] = as_text(get(f, "ret", ""))
+    env = dict()
+    decls = list()
+    for pair in get(f, "params", list()):
+        env[as_text(pair[0])] = as_text(pair[1])
+    fpath = as_text(get(f, "path", ""))
+    g_prepass(st, get(f, "body", list()), env, decls, fpath)
+    params = g_params_text(get(f, "params", list()))
+    g_emit(st, "static " + g_ctype(as_text(get(f, "ret", ""))) + " " + g_mangle(as_text(get(f, "name", ""))) + "(" + params + ") {")
+    st["ind"] = as_int(get(st, "ind", 0)) + 1
+    if as_bool(get(st, "defer_active", False)):
+        g_emit(st, "int64_t _defer_mark = roy_defer_mark();")
+    for pair in decls:
+        dtype = as_text(pair[1])
+        init = "0"
+        if g_is_textish(dtype):
+            init = "NULL"
+        g_emit(st, g_ctype(dtype) + " " + g_mangle(as_text(pair[0])) + " = " + init + ";")
+    bi = 0
+    for s in get(f, "body", list()):
+        g_stmt(st, s, env, g_stmt_path(fpath, bi))
+        bi = bi + 1
+    if as_text(get(f, "ret", "")) == "void":
+        if as_bool(get(st, "defer_active", False)):
+            g_emit(st, "roy_defer_run_to(_defer_mark);")
+        g_pop(st)
+        g_emit(st, "return;")
+    st["ind"] = as_int(get(st, "ind", 0)) - 1
+    g_emit(st, "}")
+    return ""
+
+def g_prepass_main_wrap() -> val:
+    st = g_state()
+    s = recall("roy_cur_stmt")
+    env = recall("roy_main_env")
+    decls = recall("roy_main_decls")
+    path = as_text(recall("roy_cur_path"))
+    return g_prepass_stmt(st, s, env, decls, path)
+
+def g_stmt_main_wrap() -> val:
+    st = g_state()
+    s = recall("roy_cur_stmt")
+    env = recall("roy_main_env")
+    path = as_text(recall("roy_cur_path"))
+    return g_stmt(st, s, env, path)
+
+def g_emit_main(st: val) -> val:
+    st["in_func"] = False
+    st["func_name"] = "main"
+    env = dict()
+    decls = list()
+    store("roy_main_env", env)
+    store("roy_main_decls", decls)
+    blocked = False
+    main_stmts = get(st, "main_stmts", list())
+    main_paths = get(st, "main_paths", list())
+    mi = 0
+    for s in main_stmts:
+        store("roy_cur_stmt", s)
+        store("roy_cur_path", as_text(main_paths[mi]))
+        r = attempt(g_prepass_main_wrap)
+        if not as_bool(get(r, "ok", False)):
+            g_note(st, as_text(get(r, "error", "")))
+            blocked = True
+            k = g_tag(s)
+            if k == "assign" or k == "for" or k == "pfor" or k == "foreach" or k == "match":
+                break
+        mi = mi + 1
+    st["defer_active"] = g_has_defer(main_stmts)
+    st["defer_ret"] = "int"
+    g_emit(st, "int main(int argc, char **argv) {")
+    st["ind"] = as_int(get(st, "ind", 0)) + 1
+    g_emit(st, "roy_argc = argc > 1 ? argc - 1 : 0;")
+    g_emit(st, "roy_argv = argv + 1;")
+    if as_bool(get(st, "defer_active", False)):
+        g_emit(st, "int64_t _defer_mark = roy_defer_mark();")
+    for pair in decls:
+        dtype = as_text(pair[1])
+        init = "0"
+        if g_is_textish(dtype):
+            init = "NULL"
+        g_emit(st, g_ctype(dtype) + " " + g_mangle(as_text(pair[0])) + " = " + init + ";")
+    if not blocked:
+        mi = 0
+        for s in main_stmts:
+            store("roy_cur_stmt", s)
+            store("roy_cur_path", as_text(main_paths[mi]))
+            r = attempt(g_stmt_main_wrap)
+            if not as_bool(get(r, "ok", False)):
+                g_note(st, as_text(get(r, "error", "")))
+                k = g_tag(s)
+                if k != "expr" and k != "pass" and k != "return" and k != "break" and k != "continue":
+                    break
+            mi = mi + 1
+    if as_bool(get(st, "defer_active", False)):
+        g_emit(st, "roy_defer_run_to(_defer_mark);")
+    g_pop(st)
+    g_emit(st, "return roy_failures > 0 ? 1 : 0;")
+    st["ind"] = as_int(get(st, "ind", 0)) - 1
+    g_emit(st, "}")
+    return ""
+
+def g_gen(st: val) -> str:
+    ast = get(st, "ast", list())
+    known = set()
+    st["known"] = known
+    prelude = c_prelude()
+    if g_uses(ast, ["http_get", "http_post"]):
+        prelude = replace(prelude, "/*__TLS__*/", c_tls())
+    else:
+        prelude = replace(prelude, "/*__TLS__*/", c_tls_stub())
+    if g_uses(ast, ["db_open", "db_exec", "db_query", "db_close", "db_param", "db_begin", "db_commit", "db_rollback"]):
+        prelude = replace(prelude, "/*__SQLITE__*/", c_sqlite())
+    else:
+        prelude = replace(prelude, "/*__SQLITE__*/", "")
+    if g_uses(ast, ["socket_connect", "socket_send", "socket_recv", "socket_close"]):
+        prelude = replace(prelude, "/*__SOCKET__*/", c_socket())
+    else:
+        prelude = replace(prelude, "/*__SOCKET__*/", "")
+    if g_uses(ast, ["ui_screen", "ui_text", "ui_heading", "ui_button", "ui_input", "ui_choice", "ui_value", "ui_card", "ui_image", "ui_toast", "ui_open", "ui_show"]):
+        prelude = replace(prelude, "/*__UI__*/", c_ui())
+    else:
+        prelude = replace(prelude, "/*__UI__*/", "")
+    if g_uses(ast, ["re_match", "re_find", "re_find_all", "re_replace", "re_split", "re_groups"]):
+        prelude = replace(prelude, "/*__REGEX__*/", c_regex())
+    else:
+        prelude = replace(prelude, "/*__REGEX__*/", "")
+    if g_uses(ast, ["sha256", "hmac_sha256", "password_hash", "password_check", "sha512"]) or g_uses(ast, ["csrf_token", "csrf_check", "session_new", "session_user", "session_valid"]) or g_uses(ast, ["chacha_key", "chacha_encrypt", "chacha_decrypt", "password_key"]) or g_uses(ast, ["sha512", "sha256_file", "ed25519_new_seed", "ed25519_publickey", "ed25519_sign", "ed25519_verify", "ed25519_fingerprint"]):
+        prelude = replace(prelude, "/*__CRYPTO__*/", c_crypto())
+    else:
+        prelude = replace(prelude, "/*__CRYPTO__*/", "")
+    if g_uses(ast, ["csrf_token", "csrf_check", "session_new", "session_user", "session_valid"]):
+        prelude = replace(prelude, "/*__AUTH__*/", c_auth())
+    else:
+        prelude = replace(prelude, "/*__AUTH__*/", "")
+    if g_uses(ast, ["chacha_key", "chacha_encrypt", "chacha_decrypt", "password_key"]):
+        prelude = replace(prelude, "/*__ENCRYPT__*/", c_encrypt())
+    else:
+        prelude = replace(prelude, "/*__ENCRYPT__*/", "")
+    if g_uses(ast, ["store", "recall"]):
+        prelude = replace(prelude, "/*__STORE__*/", c_store())
+    else:
+        prelude = replace(prelude, "/*__STORE__*/", "")
+    if g_uses(ast, ["run_command"]):
+        prelude = replace(prelude, "/*__RUN__*/", c_run())
+    else:
+        prelude = replace(prelude, "/*__RUN__*/", "")
+    if g_uses(ast, ["sha512", "sha256_file", "ed25519_new_seed", "ed25519_publickey", "ed25519_sign", "ed25519_verify", "ed25519_fingerprint"]):
+        prelude = replace(prelude, "/*__ED25519__*/", c_ed25519())
+    else:
+        prelude = replace(prelude, "/*__ED25519__*/", "")
+    funcs = get(st, "funcs", dict())
+    order = get(st, "func_order", list())
+    round = 0
+    while round < 5:
+        st["out"] = list()
+        st["ind"] = 0
+        st["errors"] = list()
+        st["lambda_n"] = 0
+        st["lambda_funcs"] = list()
+        g_emit(st, prelude)
+        for fname in order:
+            f = get(funcs, as_text(fname), dict())
+            params = g_params_text(get(f, "params", list()))
+            g_emit(st, "static " + g_ctype(as_text(get(f, "ret", ""))) + " " + g_mangle(as_text(get(f, "name", ""))) + "(" + params + ");")
+        known_names = list()
+        for kn in known:
+            push(known_names, as_text(kn))
+        sort(known_names)
+        by_name = get(st, "lambda_by_name", dict())
+        for kname in known_names:
+            f = get(by_name, as_text(kname), dict())
+            params = g_params_text(get(f, "params", list()))
+            g_emit(st, "static " + g_ctype(as_text(get(f, "ret", ""))) + " " + g_mangle(as_text(get(f, "name", ""))) + "(" + params + ");")
+        g_emit(st, "")
+        for fname in order:
+            f = get(funcs, as_text(fname), dict())
+            g_emit_func(st, f)
+            g_emit(st, "")
+        g_emit_main(st)
+        for f in get(st, "lambda_funcs", list()):
+            g_emit_func(st, f)
+            g_emit(st, "")
+        discovered = set()
+        for f in get(st, "lambda_funcs", list()):
+            add(discovered, as_text(get(f, "name", "")))
+        subset = True
+        for dname in discovered:
+            if not has(known, as_text(dname)):
+                subset = False
+        if subset:
+            break
+        for dname in discovered:
+            add(known, as_text(dname))
+        round = round + 1
+    errs = get(st, "errors", list())
+    if len(errs) > 0:
+        return g_combine(st, errs, "fix them in file order; a later one can be caused by an earlier line")
+    return join(get(st, "out", list()), "\n")
+# -- value helpers ----------------------------------------------------------
+# The small translators between a Roy value and its C form.
+
+def g_val_of(st: val, code: str, t: str) -> str:
+    if g_is_valish(t):
+        return code
+    if t == "int":
+        return "roy_nv_int(" + code + ")"
+    if t == "bool":
+        return "roy_nv_bool(" + code + ")"
+    if t == "float":
+        return "roy_nv_num(" + code + ")"
+    if g_is_textish(t):
+        return "roy_nv_txt(" + code + ")"
+    return g_fail(st, "cannot store " + t + " in a record or list", "")
+
+def g_unbox(st: val, code: str, t: str, want: str) -> str:
+    if t != "val":
+        return code
+    if want == "str":
+        return g_to_c_str(st, code, t)
+    if want == "int":
+        return "roy_nv_whole(" + code + ")"
+    if want == "float":
+        return "roy_nv_real(" + code + ")"
+    if want == "bool":
+        return "roy_nv_truth(" + code + ")"
+    return code
+
+def g_whole(st: val, code: str, t: str) -> str:
+    if g_is_valish(t):
+        return "roy_nv_as_i(" + code + ")"
+    return "((int64_t)(" + code + "))"
+
+def g_real(st: val, code: str, t: str) -> str:
+    if g_is_valish(t):
+        return "roy_nv_as_f(" + code + ")"
+    return "((double)(" + code + "))"
+
+def g_to_c_str(st: val, code: str, t: str) -> str:
+    if g_is_valish(t):
+        return "roy_nv_text(" + code + ")"
+    if g_is_textish(t):
+        return code
+    if t == "float":
+        return "roy_dbl_str(" + code + ")"
+    if t == "bool":
+        return "((" + code + ") ? (char *)\"true\" : (char *)\"false\")"
+    return "roy_int_str(" + code + ")"
+
+def g_pop(st: val) -> val:
+    if as_bool(get(st, "debug", False)):
+        g_emit(st, "roy_call_pop();")
+    return ""
+
+def g_cond(st: val, e: val, env: val) -> str:
+    t = g_infer(st, e, env)
+    if t == "str" or t == "link":
+        return g_fail(st, "a text value is always true, so this test never fails", 'test the text itself: `if name is ""` or `if len(name) > 0`')
+    if t == "[int]" or t == "[float]" or t == "[str]" or t == "[bool]":
+        return g_fail(st, "an array value is always true, so this test never fails", "compare a length or an element: `if len(a) > 0`")
+    if g_is_valish(t):
+        return g_fail(st, "a stored value is not a yes/no answer, so this test is unclear", 'test it plainly: `if has(d, "name")`, `if len(d) > 0` or `if d["n"] > 0`')
+    pair = g_expr(st, e, env)
+    return as_text(pair[0])
+
+def g_emit_if(st: val, branches: val, else_body: val, env: val, path: str) -> val:
+    i = 0
+    for branch in branches:
+        c = g_cond(st, branch[0], env)
+        head = "if ("
+        if i != 0:
+            head = "} else if ("
+        g_emit(st, head + c + ") {")
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        bi = 0
+        for bst in branch[1]:
+            g_stmt(st, bst, env, g_stmt_path(path + "." + to_text(i), bi))
+            bi = bi + 1
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        i = i + 1
+    if not g_is_none(else_body):
+        g_emit(st, "} else {")
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        ei = 0
+        for bst in else_body:
+            g_stmt(st, bst, env, g_stmt_path(path + ".else", ei))
+            ei = ei + 1
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        g_emit(st, "}")
+    else:
+        g_emit(st, "}")
+    return ""
+
+def g_emit_print(st: val, args: val, env: val) -> val:
+    if len(args) == 0:
+        g_emit(st, 'printf("\\n");')
+        return ""
+    g_emit(st, "{")
+    st["ind"] = as_int(get(st, "ind", 0)) + 1
+    g_emit(st, "char *_roy_p;")
+    i = 0
+    for a in args:
+        if i > 0:
+            g_emit(st, "fputc(' ', stdout);")
+        pair = g_expr(st, a, env)
+        code = as_text(pair[0])
+        t = as_text(pair[1])
+        if g_is_valish(t):
+            nv_text = "roy_nv_text(" + code + ")"
+            if as_bool(get(st, "html", False)):
+                nv_text = "roy_html_escape(" + nv_text + ")"
+            g_emit(st, "_roy_p = " + nv_text + ";")
+            g_emit(st, "fwrite(_roy_p, 1, roy_str_len(_roy_p), stdout);")
+        else:
+            if t == "link":
+                g_emit(st, "_roy_p = " + code + ";")
+                g_emit(st, "fwrite(_roy_p, 1, roy_str_len(_roy_p), stdout);")
+            else:
+                if t == "str":
+                    val = code
+                    if as_bool(get(st, "html", False)):
+                        val = "roy_html_escape(" + code + ")"
+                    g_emit(st, "_roy_p = " + val + ";")
+                    g_emit(st, "fwrite(_roy_p, 1, roy_str_len(_roy_p), stdout);")
+                else:
+                    if t == "float":
+                        g_emit(st, 'printf("%g", ' + code + ");")
+                    else:
+                        if t == "bool":
+                            g_emit(st, 'printf("%s", ((' + code + ') ? "true" : "false"));')
+                        else:
+                            if t == "[int]":
+                                g_emit(st, "_roy_p = roy_iarr_text(" + code + ");")
+                                g_emit(st, "fwrite(_roy_p, 1, roy_str_len(_roy_p), stdout);")
+                            else:
+                                if t == "[float]":
+                                    g_emit(st, "_roy_p = roy_farr_text(" + code + ");")
+                                    g_emit(st, "fwrite(_roy_p, 1, roy_str_len(_roy_p), stdout);")
+                                else:
+                                    if t == "[str]":
+                                        g_emit(st, "_roy_p = roy_sarr_text(" + code + ");")
+                                        g_emit(st, "fwrite(_roy_p, 1, roy_str_len(_roy_p), stdout);")
+                                    else:
+                                        if t == "[bool]":
+                                            g_emit(st, "_roy_p = roy_barr_text(" + code + ");")
+                                            g_emit(st, "fwrite(_roy_p, 1, roy_str_len(_roy_p), stdout);")
+                                        else:
+                                            g_emit(st, 'printf("%lld", (long long)(' + code + "));")
+        i = i + 1
+    g_emit(st, "fputc('\\n', stdout);")
+    st["ind"] = as_int(get(st, "ind", 0)) - 1
+    g_emit(st, "}")
+    return ""
+def g_val_bin(st: val, op: str, l: str, lt: str, r: str, rt: str) -> val:
+    other = rt
+    if not g_is_valish(lt):
+        other = lt
+    if op == "==" or op == "!=":
+        same = "roy_nv_same(" + g_val_of(st, l, lt) + ", " + g_val_of(st, r, rt) + ")"
+        if op == "!=":
+            return ["(!(" + same + "))", "bool"]
+        return ["((" + same + ") ? 1 : 0)", "bool"]
+    if op == "<" or op == "<=" or op == ">" or op == ">=":
+        if other == "float":
+            return ["((" + g_real(st, l, lt) + ") " + op + " (" + g_real(st, r, rt) + "))", "bool"]
+        return ["((" + g_whole(st, l, lt) + ") " + op + " (" + g_whole(st, r, rt) + "))", "bool"]
+    if op == "+" and (g_is_textish(lt) or g_is_textish(rt)):
+        return ["roy_cat(" + g_to_c_str(st, l, lt) + ", " + g_to_c_str(st, r, rt) + ")", "str"]
+    if op == "/":
+        return ["roy_divf(" + g_real(st, l, lt) + ", " + g_real(st, r, rt) + ")", "float"]
+    if op == "//":
+        return ["roy_divi(" + g_whole(st, l, lt) + ", " + g_whole(st, r, rt) + ")", "int"]
+    if op == "%":
+        return ["roy_mod(" + g_whole(st, l, lt) + ", " + g_whole(st, r, rt) + ")", "int"]
+    if op == "+" and other == "float":
+        return ["((" + g_real(st, l, lt) + ") + (" + g_real(st, r, rt) + "))", "float"]
+    if (op == "-" or op == "*") and other == "float":
+        return ["((" + g_real(st, l, lt) + ") " + op + " (" + g_real(st, r, rt) + "))", "float"]
+    return ["((" + g_whole(st, l, lt) + ") " + op + " (" + g_whole(st, r, rt) + "))", "int"]
+# -- statement emission -----------------------------------------------------
+# The port of Gen.stmt. Each statement is written at the current
+# indent, and the path it carries is the one the parser recorded, so
+# a failure inside it is reported on the line it was written on.
+
+def g_stmt(st: val, s: val, env: val, path: str) -> val:
+    g_where(st, path)
+    k = g_tag(s)
+    if k == "assign":
+        pair = g_expr(st, s[2], env)
+        g_emit(st, g_mangle(as_text(s[1])) + " = " + as_text(pair[0]) + ";")
+    else:
+        if k == "setindex":
+            bpair = g_expr(st, s[1], env)
+            ipair = g_expr(st, s[2], env)
+            vpair = g_expr(st, s[3], env)
+            b = as_text(bpair[0])
+            bt = as_text(bpair[1])
+            i = as_text(ipair[0])
+            it = as_text(ipair[1])
+            v = as_text(vpair[0])
+            vt = as_text(vpair[1])
+            if bt == "set":
+                return g_fail(st, "a set has no slots to assign into", "add a member with add(s, value)")
+            if bt == "tuple":
+                return g_fail(st, "a tuple cannot be changed", "make a list with list() if the items need to change")
+            if g_is_valish(bt):
+                stored = g_val_of(st, v, vt)
+                if g_is_textish(it):
+                    g_emit(st, "roy_nv_put(" + b + ", " + i + ", " + stored + ");")
+                else:
+                    g_emit(st, "roy_nv_setat(" + b + ", " + g_whole(st, i, it) + ", " + stored + ");")
+            else:
+                what = '"this array"'
+                if g_tag(s[1]) == "name":
+                    what = '"' + as_text(s[1][1]) + '"'
+                fn = "roy_ip"
+                if bt == "[float]":
+                    fn = "roy_fp"
+                if bt == "[str]":
+                    fn = "roy_sp"
+                g_emit(st, "*" + fn + "(" + b + ", " + i + ", " + what + ") = " + v + ";")
+        else:
+            if k == "expr":
+                e = s[1]
+                if g_tag(e) == "call" and as_text(e[1]) == "print":
+                    g_emit_print(st, e[2], env)
+                else:
+                    if g_tag(e) == "call":
+                        pair = g_expr(st, e, env)
+                        code = as_text(pair[0])
+                        t = as_text(pair[1])
+                        if t == "void":
+                            g_emit(st, code + ";")
+                        else:
+                            g_emit(st, "(void)(" + code + ");")
+                    else:
+                        pair = g_expr(st, e, env)
+                        g_emit(st, "(void)(" + as_text(pair[0]) + ");")
+            else:
+                if k == "if":
+                    g_emit_if(st, s[1], s[2], env, path)
+                else:
+                    if k == "match":
+                        var = g_match_var(st, path)
+                        g_stmt(st, ["assign", var, s[1]], env, path)
+                        branches = list()
+                        for cs in s[2]:
+                            cond = ["__none__"]
+                            for mv in cs[0]:
+                                one = ["bin", "==", ["name", var], mv]
+                                if g_is_none(cond):
+                                    cond = one
+                                else:
+                                    cond = ["bin", "or", cond, one]
+                            push(branches, [cond, cs[1]])
+                        g_emit_if(st, branches, s[3], env, path)
+                    else:
+                        if k == "while":
+                            c = g_cond(st, s[1], env)
+                            g_emit(st, "while (" + c + ") {")
+                            st["ind"] = as_int(get(st, "ind", 0)) + 1
+                            wi = 0
+                            for bst in s[2]:
+                                g_stmt(st, bst, env, g_stmt_path(path, wi))
+                                wi = wi + 1
+                            st["ind"] = as_int(get(st, "ind", 0)) - 1
+                            g_emit(st, "}")
+                        else:
+                            if k == "for" or k == "pfor":
+                                var = as_text(s[1])
+                                codes = list()
+                                for a in s[2]:
+                                    pair = g_expr(st, a, env)
+                                    push(codes, as_text(pair[0]))
+                                start = "0"
+                                stop_code = "1"
+                                step = "1"
+                                if len(codes) == 1:
+                                    stop_code = as_text(codes[0])
+                                else:
+                                    if len(codes) == 2:
+                                        start = as_text(codes[0])
+                                        stop_code = as_text(codes[1])
+                                    else:
+                                        if len(codes) == 3:
+                                            start = as_text(codes[0])
+                                            stop_code = as_text(codes[1])
+                                            step = as_text(codes[2])
+                                        else:
+                                            return g_fail(st, "range() takes 1 to 3 arguments", "")
+                                v = g_mangle(var)
+                                if k == "pfor":
+                                    g_emit(st, "#pragma omp parallel for")
+                                g_emit(st, "for (" + v + " = " + start + "; " + v + " < " + stop_code + "; " + v + " += " + step + ") {")
+                                st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                fi = 0
+                                for bst in s[3]:
+                                    g_stmt(st, bst, env, g_stmt_path(path, fi))
+                                    fi = fi + 1
+                                st["ind"] = as_int(get(st, "ind", 0)) - 1
+                                g_emit(st, "}")
+                            else:
+                                if k == "foreach":
+                                    var = as_text(s[1])
+                                    pair = g_expr(st, s[2], env)
+                                    code = as_text(pair[0])
+                                    ct = as_text(pair[1])
+                                    v = g_mangle(var)
+                                    g_emit(st, "{")
+                                    st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                    if ct == "[int]" or ct == "[float]" or ct == "[str]" or ct == "[bool]":
+                                        et = "int64_t"
+                                        if ct == "[float]":
+                                            et = "double"
+                                        if ct == "[str]":
+                                            et = "char **"
+                                        g_emit(st, et + " *_xs = " + code + ";")
+                                        if ct == "[int]" or ct == "[bool]":
+                                            g_emit(st, "int64_t _n = _xs ? _xs[-1] : 0;")
+                                        else:
+                                            g_emit(st, "int64_t _n = _xs ? ((int64_t *)_xs)[-1] : 0;")
+                                        g_emit(st, "int64_t _i;")
+                                        g_emit(st, "for (_i = 0; _i < _n; _i++) {")
+                                        st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                        g_emit(st, v + " = _xs[_i];")
+                                    else:
+                                        if ct == "dict" or ct == "struct":
+                                            g_emit(st, "NV *_xs = " + code + ";")
+                                            g_emit(st, "int64_t _n = _xs ? _xs->n : 0;")
+                                            g_emit(st, "int64_t _i;")
+                                            g_emit(st, "for (_i = 0; _i < _n; _i++) {")
+                                            st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                            g_emit(st, v + " = roy_nv_keyname(_xs, _i);")
+                                        else:
+                                            if ct == "tuple" or ct == "set":
+                                                g_emit(st, "NV *_xs = " + code + ";")
+                                                g_emit(st, "int64_t _n = _xs ? _xs->n : 0;")
+                                                g_emit(st, "int64_t _i;")
+                                                g_emit(st, "for (_i = 0; _i < _n; _i++) {")
+                                                st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                                g_emit(st, v + " = _xs->items[_i];")
+                                            else:
+                                                if ct == "str":
+                                                    g_emit(st, "char *_xs = " + code + ";")
+                                                    g_emit(st, "int64_t _n = _xs ? (int64_t)roy_str_len(_xs) : 0;")
+                                                    g_emit(st, "int64_t _i;")
+                                                    g_emit(st, "for (_i = 0; _i < _n; _i++) {")
+                                                    st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                                    g_emit(st, v + " = roy_char_at(_xs, _i);")
+                                                else:
+                                                    g_emit(st, "NV *_xs = " + code + ";")
+                                                    g_emit(st, "int64_t _n = _xs ? _xs->n : 0;")
+                                                    g_emit(st, "int64_t _i;")
+                                                    g_emit(st, "for (_i = 0; _i < _n; _i++) {")
+                                                    st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                                    g_emit(st, v + " = roy_nv_at(_xs, _i, \"this list\");")
+                                    fei = 0
+                                    for bst in s[3]:
+                                        g_stmt(st, bst, env, g_stmt_path(path, fei))
+                                        fei = fei + 1
+                                    st["ind"] = as_int(get(st, "ind", 0)) - 1
+                                    g_emit(st, "}")
+                                    st["ind"] = as_int(get(st, "ind", 0)) - 1
+                                    g_emit(st, "}")
+                                else:
+                                    if k == "return":
+                                        if g_is_none(s[1]):
+                                            if as_bool(get(st, "defer_active", False)):
+                                                g_emit(st, '{ roy_defer_run_to(_defer_mark); return; }')
+                                            else:
+                                                g_pop(st)
+                                                g_emit(st, "return;")
+                                        else:
+                                            if as_bool(get(st, "defer_active", False)) and as_text(get(st, "defer_ret", "")) != "void":
+                                                pair = g_expr(st, s[1], env)
+                                                code = as_text(pair[0])
+                                                ct = as_text(pair[1])
+                                                if as_text(get(st, "defer_ret", "")) == "val" and not g_is_valish(ct):
+                                                    code = g_val_of(st, code, ct)
+                                                code = g_unbox(st, code, ct, as_text(get(st, "defer_ret", "")))
+                                                g_emit(st, "{")
+                                                st["ind"] = as_int(get(st, "ind", 0)) + 1
+                                                g_emit(st, g_ctype(as_text(get(st, "defer_ret", ""))) + " _defer_ret = " + code + ";")
+                                                g_emit(st, "roy_defer_run_to(_defer_mark);")
+                                                g_pop(st)
+                                                g_emit(st, "return _defer_ret;")
+                                                st["ind"] = as_int(get(st, "ind", 0)) - 1
+                                                g_emit(st, "}")
+                                            else:
+                                                pair = g_expr(st, s[1], env)
+                                                code = as_text(pair[0])
+                                                ct = as_text(pair[1])
+                                                if as_text(get(st, "defer_ret", "")) == "val" and not g_is_valish(ct):
+                                                    code = g_val_of(st, code, ct)
+                                                code = g_unbox(st, code, ct, as_text(get(st, "defer_ret", "")))
+                                                g_emit(st, "return " + code + ";")
+                                    else:
+                                        if k == "pass":
+                                            g_emit(st, ";")
+                                        else:
+                                            if k == "break" or k == "continue":
+                                                g_emit(st, k + ";")
+                                            else:
+                                                return g_fail(st, "cannot emit statement " + k, "")
+    return ""
+# -- expression emission ------------------------------------------------------
+# The port of Gen.expr, Gen.callback and Gen.binary. An expression
+# gives back a pair: the C text and its Roy type.
+
+def g_expr(st: val, e: val, env: val) -> val:
+    k = g_tag(e)
+    if k == "lambda":
+        return g_fail(st, "a lambda is only a callback, it cannot be stored or printed", "write it where a function name goes, like map(xs, x => x * 2)")
+    if k == "int":
+        return [to_text(as_int(e[1])) + "LL", "int"]
+    if k == "float":
+        return [g_float_repr(as_float(e[1])), "float"]
+    if k == "str":
+        return [g_c_escape(as_text(e[1])), "str"]
+    if k == "link":
+        url = g_no_control(as_text(e[1]))
+        label_src = as_text(e[1])
+        if not g_is_none(e[2]):
+            label_src = as_text(e[2])
+        label = g_no_control(label_src)
+        href = g_safe_href(as_text(e[1]))
+        if as_bool(get(st, "html", False)):
+            s = '<a href="' + g_html_escape(href) + '">' + g_html_escape(label) + '</a>'
+            return [g_c_escape(s), "link"]
+        body = '\\033]8;;' + g_c_escape_body(href) + '\\033\\\\' + g_c_escape_body(label) + '\\033]8;;\\033\\\\'
+        return ['roy_str_new("' + body + '", ' + to_text(len(href) + len(label) + 14) + ')', "link"]
+    if k == "bool":
+        if as_bool(e[1]):
+            return ["1", "bool"]
+        return ["0", "bool"]
+    if k == "name":
+        name = as_text(e[1])
+        if not has(env, name):
+            fh = g_foreign_hint(name)
+            if fh == "":
+                fh = g_dot_hint(name)
+            if fh == "":
+                fh = g_var_hint(name, env, as_bool(get(st, "in_func", False)))
+            return g_fail(st, "unknown variable '" + name + "'", fh)
+        return [g_mangle(name), as_text(get(env, name, ""))]
+    if k == "index":
+        bpair = g_expr(st, e[1], env)
+        ipair = g_expr(st, e[2], env)
+        b = as_text(bpair[0])
+        bt = as_text(bpair[1])
+        i = as_text(ipair[0])
+        it = as_text(ipair[1])
+        if bt == "set":
+            return g_fail(st, "a set has no numbered slots", "walk it with `for x in s:` or turn it into a list with to_list(s)")
+        if bt == "str":
+            return ["roy_char_at(" + b + ", " + g_whole(st, i, it) + ")", "str"]
+        if g_is_valish(bt):
+            what = '"this value"'
+            if g_tag(e[1]) == "name":
+                what = '"' + as_text(e[1][1]) + '"'
+            if g_is_textish(it):
+                return ["roy_nv_key(" + b + ", " + i + ", " + what + ")", "val"]
+            if it == "int" or it == "bool":
+                return ["roy_nv_at(" + b + ", " + g_whole(st, i, it) + ", " + what + ")", "val"]
+            return g_fail(st, "a record is looked up with text, a list with a number", 'use d["name"] for a record or a[i] for a list')
+        t = g_infer(st, e, env)
+        what = '"this array"'
+        if g_tag(e[1]) == "name":
+            what = '"' + as_text(e[1][1]) + '"'
+        fn = "roy_ip"
+        if t == "float":
+            fn = "roy_fp"
+        if t == "str":
+            fn = "roy_sp"
+        return ["(*" + fn + "(" + b + ", " + i + ", " + what + "))", t]
+    if k == "un":
+        pair = g_expr(st, e[2], env)
+        v = as_text(pair[0])
+        t = as_text(pair[1])
+        if as_text(e[1]) == "not":
+            if g_is_valish(t) or starts_with(t, "["):
+                return ["(!roy_nv_truth(" + v + "))", "bool"]
+            if g_is_textish(t):
+                return ["(!(roy_str_len(" + v + ") > 0))", "bool"]
+            return ["(!(" + v + "))", "bool"]
+        return ["(-(" + v + "))", t]
+    if k == "call":
+        return g_call(st, e, env)
+    if k == "bin":
+        return g_binary(st, e, env)
+    if k == "list":
+        if len(e[1]) == 0:
+            return ["roy_nv_list()", "val"]
+        parts = list()
+        for x in e[1]:
+            pair = g_expr(st, x, env)
+            push(parts, g_val_of(st, as_text(pair[0]), as_text(pair[1])))
+        return ["roy_nv_list_of((NV*[]){" + join(parts, ", ") + "}, " + to_text(len(parts)) + ")", "val"]
+    if k == "dictlit":
+        if len(e[1]) == 0:
+            return ["roy_nv_dict()", "dict"]
+        keys = list()
+        vals = list()
+        for pair in e[1]:
+            kpair = g_expr(st, pair[0], env)
+            if as_text(kpair[1]) != "str":
+                return g_fail(st, "a record key must be text", 'write {"name": "Asha"} with the key in quotes')
+            vpair = g_expr(st, pair[1], env)
+            push(keys, as_text(kpair[0]))
+            push(vals, g_val_of(st, as_text(vpair[0]), as_text(vpair[1])))
+        return ["roy_nv_dict_of((const char*[]){" + join(keys, ", ") + "}, (NV*[]){" + join(vals, ", ") + "}, " + to_text(len(keys)) + ")", "dict"]
+    return g_fail(st, "cannot emit expression " + k, "")
+
+def g_py_list_str(items: val) -> str:
+    parts = list()
+    for x in items:
+        push(parts, "'" + as_text(x) + "'")
+    return "[" + join(parts, ", ") + "]"
+
+def g_type_list_eq(a: val, b: val) -> bool:
+    if len(a) != len(b):
+        return False
+    i = 0
+    while i < len(a):
+        if as_text(a[i]) != as_text(b[i]):
+            return False
+        i = i + 1
+    return True
+
+def g_callback_infer_wrap() -> val:
+    st = g_state()
+    body = recall("roy_cb_body")
+    env = recall("roy_cb_env")
+    return g_infer(st, body, env)
+
+def g_callback(st: val, arg: val, op: str, params: val, ret: val) -> str:
+    if g_tag(arg) == "lambda":
+        names = arg[1]
+        body = arg[2]
+        if len(names) != len(params):
+            return g_fail(st, op + "() needs a recipe with " + to_text(len(params)) + " parameter(s), the lambda has " + to_text(len(names)), "give the lambda the same parameters the recipe would take")
+        env = dict()
+        i = 0
+        for n in names:
+            env[as_text(n)] = as_text(params[i])
+            i = i + 1
+        store("roy_cb_body", body)
+        store("roy_cb_env", env)
+        r = attempt(g_callback_infer_wrap)
+        if not as_bool(get(r, "ok", False)):
+            err = as_text(get(r, "error", ""))
+            if contains(err, "unknown variable"):
+                return g_fail(st, err, "a lambda uses only its own parameters; pass the value in as a parameter, or define a recipe")
+            return g_fail(st, err, as_text(get(st, "last_hint", "")))
+        rt = as_text(get(r, "value", ""))
+        if not g_is_none(ret):
+            found = False
+            for allowed in ret:
+                if as_text(allowed) == rt:
+                    found = True
+            if not found:
+                return g_fail(st, "the lambda gives back " + rt + ", " + op + "() needs " + join(ret, " or "), "wrap the value with box(...) when the recipe must give back a stored value")
+        st["lambda_n"] = as_int(get(st, "lambda_n", 0)) + 1
+        name = "lambda_" + to_text(as_int(get(st, "lambda_n", 0)))
+        zipped = list()
+        i = 0
+        for n in names:
+            push(zipped, [as_text(n), as_text(params[i])])
+            i = i + 1
+        f = {"name": name, "params": zipped, "ret_hint": "", "body": [["return", body]], "ret": rt, "has_value_return": True, "path": "lambda"}
+        lfuncs = get(st, "lambda_funcs", list())
+        push(lfuncs, f)
+        by_name = get(st, "lambda_by_name", dict())
+        by_name[name] = f
+        return g_mangle(name)
+    if g_tag(arg) != "name":
+        return g_fail(st, op + "() takes a function name, not a value", "define a recipe first, then pass its name, or write a lambda: map(xs, x => x * 2)")
+    fname = as_text(arg[1])
+    funcs = get(st, "funcs", dict())
+    if not has(funcs, fname):
+        return g_fail(st, op + "() needs a defined function '" + fname + "'", "define `" + fname + "` before use, with the parameters " + op + "() expects")
+    named_f = get(funcs, fname, dict())
+    have_params = list()
+    for pair in get(named_f, "params", list()):
+        push(have_params, as_text(pair[1]))
+    if not g_type_list_eq(have_params, params):
+        want = join(params, ", ")
+        if want == "":
+            want = "no parameters"
+        return g_fail(st, fname + "() takes " + g_py_list_str(have_params) + ", " + op + "() needs (" + want + ")", "change `" + fname + "` to take " + want)
+    if not g_is_none(ret):
+        fret = as_text(get(named_f, "ret", ""))
+        found = False
+        for allowed in ret:
+            if as_text(allowed) == fret:
+                found = True
+        if not found:
+            first = as_text(ret[0])
+            return g_fail(st, fname + "() gives back " + fret + ", " + op + "() needs " + first, "change `" + fname + "` to give back " + first)
+    return g_mangle(fname)
+
+def g_binary(st: val, e: val, env: val) -> val:
+    op = as_text(e[1])
+    lpair = g_expr(st, e[2], env)
+    rpair = g_expr(st, e[3], env)
+    l = as_text(lpair[0])
+    lt = as_text(lpair[1])
+    r = as_text(rpair[0])
+    rt = as_text(rpair[1])
+    if op == "and" or op == "or":
+        lop = l
+        if g_is_valish(lt) or starts_with(lt, "["):
+            lop = "roy_nv_truth(" + l + ")"
+        if g_is_textish(lt):
+            lop = "(roy_str_len(" + l + ") > 0)"
+        rop = r
+        if g_is_valish(rt) or starts_with(rt, "["):
+            rop = "roy_nv_truth(" + r + ")"
+        if g_is_textish(rt):
+            rop = "(roy_str_len(" + r + ") > 0)"
+        joiner = "&&"
+        if op == "or":
+            joiner = "||"
+        return ["((" + lop + ") " + joiner + " (" + rop + "))", "bool"]
+    if g_is_valish(lt) or g_is_valish(rt):
+        return g_val_bin(st, op, l, lt, r, rt)
+    if op == "==" or op == "!=" or op == "<" or op == ">" or op == "<=" or op == ">=":
+        if g_is_textish(lt) or g_is_textish(rt):
+            if op != "==" and op != "!=":
+                return g_fail(st, "cannot order text with " + op, "")
+            return ["(roy_str_cmp(" + l + ", " + r + ") " + op + " 0)", "bool"]
+        return ["((" + l + ") " + op + " (" + r + "))", "bool"]
+    if op == "+" and (g_is_textish(lt) or g_is_textish(rt)):
+        return ["roy_cat(" + g_to_c_str(st, l, lt) + ", " + g_to_c_str(st, r, rt) + ")", "str"]
+    if op == "/":
+        return ["roy_divf((double)(" + l + "), (double)(" + r + "))", "float"]
+    if op == "//":
+        return ["roy_divi((int64_t)(" + l + "), (int64_t)(" + r + "))", "int"]
+    if op == "%":
+        return ["roy_mod((int64_t)(" + l + "), (int64_t)(" + r + "))", "int"]
+    if op == "-":
+        if lt == "float" or rt == "float":
+            return ["((" + l + ") - (" + r + "))", "float"]
+        return ["((" + l + ") - (" + r + "))", "int"]
+    if op == "*":
+        if lt == "float" or rt == "float":
+            return ["((" + l + ") * (" + r + "))", "float"]
+        return ["((" + l + ") * (" + r + "))", "int"]
+    if op == "+":
+        if lt == "float" or rt == "float":
+            return ["((" + l + ") + (" + r + "))", "float"]
+        return ["((" + l + ") + (" + r + "))", "int"]
+    return g_fail(st, "unsupported operator " + op, "")
+# -- call emission ------------------------------------------------------------
+# The port of Gen.call, the per-builtin dispatch. It checks the
+# argument count first, then each builtin in turn, in the same order
+# as the Python code, so the first failure is the same failure.
+
+def g_call(st: val, e: val, env: val) -> val:
+    name = as_text(e[1])
+    args = e[2]
+    val_args = get(st, "val_args", dict())
+    if has(val_args, name) and name != "spawn" and name != "async":
+        n = as_int(get(val_args, name, 0))
+        if len(args) != n:
+            plural = "s"
+            if n == 1:
+                plural = ""
+            shape = as_text(get(get(st, "val_shape", dict()), name, ""))
+            return g_fail(st, name + "() takes exactly " + to_text(n) + " argument" + plural + ", got " + to_text(len(args)), "write it like `" + shape + "`")
+    if name == "len":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        t = as_text(pair[1])
+        if t == "str":
+            return ["((int64_t) roy_str_len(" + a + "))", "int"]
+        if t == "[int]" or t == "[float]" or t == "[str]" or t == "[bool]":
+            return ["roy_ilen(" + a + ")", "int"]
+        if g_is_valish(t):
+            return ["roy_nv_len(" + a + ")", "int"]
+        return g_fail(st, "len() expects text, an array, a record or a list", "len(name) for text, len(numbers) for an array, len(d) for a record")
+    if name == "ints":
+        pair = g_expr(st, args[0], env)
+        return ["roy_iarr(" + as_text(pair[0]) + ")", "[int]"]
+    if name == "floats":
+        pair = g_expr(st, args[0], env)
+        return ["roy_farr(" + as_text(pair[0]) + ")", "[float]"]
+    if name == "strs":
+        pair = g_expr(st, args[0], env)
+        return ["roy_sarr(" + as_text(pair[0]) + ")", "[str]"]
+    if name == "bools":
+        pair = g_expr(st, args[0], env)
+        return ["roy_iarr(" + as_text(pair[0]) + ")", "[bool]"]
+    if name == "db_open":
+        pair = g_expr(st, args[0], env)
+        return ["roy_db_open(" + as_text(pair[0]) + ")", "int"]
+    if name == "db_exec":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return ["roy_db_exec(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "db_query":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return ["roy_db_query(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "val"]
+    if name == "db_close":
+        pair = g_expr(st, args[0], env)
+        return ["roy_db_close(" + as_text(pair[0]) + ")", "int"]
+    if name == "socket_connect":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return ["roy_sock_open(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "socket_send":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return ["roy_sock_send(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "socket_recv":
+        pair = g_expr(st, args[0], env)
+        return ["roy_sock_recv(" + as_text(pair[0]) + ")", "str"]
+    if name == "socket_close":
+        pair = g_expr(st, args[0], env)
+        return ["roy_sock_close(" + as_text(pair[0]) + ")", "int"]
+    if name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "exp" or name == "log" or name == "log10" or name == "asin" or name == "acos" or name == "atan" or name == "sinh" or name == "cosh" or name == "tanh" or name == "log2" or name == "cbrt":
+        pair = g_expr(st, args[0], env)
+        return [name + "((double)(" + as_text(pair[0]) + "))", "float"]
+    if name == "atan2" or name == "hypot":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return [name + "((double)(" + as_text(pair[0]) + "), (double)(" + as_text(pair2[0]) + "))", "float"]
+    if name == "is_nan" or name == "is_inf":
+        pair = g_expr(st, args[0], env)
+        fn = "isnan"
+        if name == "is_inf":
+            fn = "isinf"
+        return ["(" + fn + "((double)(" + as_text(pair[0]) + ")) ? 1 : 0)", "bool"]
+    if name == "gcd" or name == "lcm":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return ["roy_" + name + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "clamp":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        a = as_text(pair[0])
+        ta = as_text(pair[1])
+        b = as_text(pair2[0])
+        c = as_text(pair3[0])
+        if ta == "float":
+            return ["(fmin(fmax((double)(" + a + "), (double)(" + b + ")), (double)(" + c + ")))", "float"]
+        return ["(((" + a + ") < (" + b + ")) ? (" + b + ") : (((" + a + ") > (" + c + ")) ? (" + c + ") : (" + a + ")))", "int"]
+    if name == "pi":
+        return ["3.141592653589793", "float"]
+    if name == "e":
+        return ["2.718281828459045", "float"]
+    if name == "pow":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return ["pow((double)(" + as_text(pair[0]) + "), (double)(" + as_text(pair2[0]) + "))", "float"]
+    if name == "abs":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        arg_type = g_infer(st, args[0], env)
+        if arg_type == "float":
+            return ["fabs(" + a + ")", "float"]
+        return ["((" + a + ") < 0 ? -(" + a + ") : (" + a + "))", "int"]
+    if name == "min" or name == "max":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        a = as_text(pair[0])
+        ta = as_text(pair[1])
+        b = as_text(pair2[0])
+        tb = as_text(pair2[1])
+        if ta == "float" or tb == "float":
+            fn = "fmin"
+            if name == "max":
+                fn = "fmax"
+            return ["(" + fn + "((double)(" + a + "), (double)(" + b + ")))", "float"]
+        cmp = "<"
+        if name == "max":
+            cmp = ">"
+        return ["(((" + a + ") " + cmp + " (" + b + ")) ? (" + a + ") : (" + b + "))", "int"]
+    if name == "round" or name == "floor" or name == "ceil" or name == "trunc":
+        pair = g_expr(st, args[0], env)
+        fn = "llround"
+        if name == "floor":
+            fn = "floor"
+        if name == "ceil":
+            fn = "ceil"
+        if name == "trunc":
+            fn = "trunc"
+        return ["((int64_t) " + fn + "((double)(" + as_text(pair[0]) + ")))", "int"]
+    if name == "sign":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        return ["(((" + a + ") > 0) - ((" + a + ") < 0))", "int"]
+    if name == "upper" or name == "lower" or name == "strip":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        t = as_text(pair[1])
+        if t != "str":
+            return g_fail(st, name + "() expects text", "")
+        return ["roy_" + name + "(" + a + ")", "str"]
+    if name == "contains" or name == "starts_with" or name == "ends_with":
+        fn = "roy_contains"
+        if name == "starts_with":
+            fn = "roy_starts"
+        if name == "ends_with":
+            fn = "roy_ends"
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        ta = as_text(pair[1])
+        tb = as_text(pair2[1])
+        if ta != "str" or tb != "str":
+            return g_fail(st, name + "() expects two texts", "")
+        return [fn + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "bool"]
+    if name == "find":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "find() expects two texts", "")
+        return ["roy_find(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "trim_start" or name == "trim_end":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        return ["roy_" + name + "(" + as_text(pair[0]) + ")", "str"]
+    if name == "replace_all" or name == "replace":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str" or as_text(pair3[1]) != "str":
+            return g_fail(st, name + "() expects three texts", "")
+        return ["roy_replace(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", " + as_text(pair3[0]) + ")", "str"]
+    if name == "last_index_of":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "last_index_of() expects two texts", "")
+        return ["roy_last_index(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "pad_left" or name == "pad_right":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text and a width", "")
+        return ["roy_" + name + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "str"]
+    if name == "count_sub":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "count_sub() expects two texts", "")
+        return ["roy_count_sub(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "is_digit" or name == "is_alpha" or name == "is_space":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        return ["roy_" + name + "(" + as_text(pair[0]) + ")", "bool"]
+    if name == "to_upper_first":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "to_upper_first() expects text", "")
+        return ["roy_upper_first(" + as_text(pair[0]) + ")", "str"]
+    if name == "lines" or name == "chars":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        return ["roy_" + name + "(" + as_text(pair[0]) + ")", "val"]
+    if name == "str_repeat":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "str_repeat() expects text and a number", "")
+        return ["roy_repeat(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "str"]
+    if name == "substr":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "substr() expects text, start, length", "")
+        return ["roy_substr(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", " + as_text(pair3[0]) + ")", "str"]
+    if name == "char_at":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "char_at() expects text and an index", "")
+        return ["roy_char_at(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "str"]
+    if name == "to_text":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        arg_type = as_text(pair[1])
+        if arg_type == "str":
+            return [a, "str"]
+        if g_is_valish(arg_type):
+            return ["roy_nv_text(" + a + ")", "str"]
+        if arg_type == "float":
+            return ["roy_dbl_str(" + a + ")", "str"]
+        if arg_type == "bool":
+            return ["((" + a + ") ? \"true\" : \"false\")", "str"]
+        return ["roy_int_str(" + a + ")", "str"]
+    if name == "to_int":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        arg_type = as_text(pair[1])
+        if arg_type == "str":
+            return ["((int64_t) strtoll(" + a + ", NULL, 10))", "int"]
+        if g_is_valish(arg_type):
+            return ["roy_nv_whole(" + a + ")", "int"]
+        return ["((int64_t)(" + a + "))", "int"]
+    if name == "to_float":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        arg_type = as_text(pair[1])
+        if arg_type == "str":
+            return ["strtod(" + a + ", NULL)", "float"]
+        if g_is_valish(arg_type):
+            return ["roy_nv_real(" + a + ")", "float"]
+        return ["((double)(" + a + "))", "float"]
+    if name == "dict":
+        return ["roy_nv_dict()", "dict"]
+    if name == "list":
+        return ["roy_nv_list()", "val"]
+    if name == "push":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        v = g_val_of(st, as_text(pair2[0]), as_text(pair2[1]))
+        if ct == "set":
+            return g_fail(st, "push() is for lists, not sets", "add to a set with add(s, value)")
+        if ct == "tuple":
+            return g_fail(st, "push() is for lists, not tuples", "make a list with list() and copy the items with to_list(t)")
+        if ct == "struct":
+            return g_fail(st, "push() is for lists, not records", "store into a record with d[key] = value")
+        if not g_is_valish(ct):
+            return g_fail(st, "push() works on a list made by list() or JSON", "start with `xs = list()` or `xs = json_parse(text)`")
+        return ["(roy_nv_push(" + c + ", " + v + "), 0)", "void"]
+    if name == "has":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        k = as_text(pair2[0])
+        kt = as_text(pair2[1])
+        if ct == "set":
+            v = g_val_of(st, k, kt)
+            return ["roy_nv_set_has(" + c + ", " + v + ")", "bool"]
+        if ct == "tuple":
+            return g_fail(st, "has() on a tuple needs a list first", "turn it into a list with to_list(t), then use contains_item")
+        if not g_is_valish(ct):
+            return g_fail(st, "has() asks a record for a key", "make one with `d = dict()` or `d = json_parse(text)`")
+        if kt != "str":
+            return g_fail(st, 'has() takes a text key: has(d, "name")', "")
+        return ["roy_nv_has(" + c + ", " + k + ")", "bool"]
+    if name == "get":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        k = as_text(pair2[0])
+        kt = as_text(pair2[1])
+        if ct == "set":
+            return g_fail(st, "get() is for records, not sets", "test a set with has(s, value) or walk it with to_list(s)")
+        if not g_is_valish(ct):
+            return g_fail(st, "get() asks a record for a key", "make one with `d = dict()` or `d = json_parse(text)`")
+        if kt != "str":
+            return g_fail(st, 'get() takes a text key: get(d, "name", 0)', "")
+        pair3 = g_expr(st, args[2], env)
+        v = g_val_of(st, as_text(pair3[0]), as_text(pair3[1]))
+        return ["roy_nv_get(" + c + ", " + k + ", " + v + ")", "val"]
+    if name == "del_key":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        k = as_text(pair2[0])
+        kt = as_text(pair2[1])
+        if ct == "set":
+            return g_fail(st, "del_key() is for records, not sets", "take a value out of a set with discard(s, value)")
+        if not g_is_valish(ct) or kt != "str":
+            return g_fail(st, "del_key() removes a text key from a record", 'like `del_key(d, "age")`')
+        return ["roy_nv_drop(" + c + ", " + k + ")", "bool"]
+    if name == "keys":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "set":
+            return g_fail(st, "keys() is for records, not sets", "turn a set into a list with to_list(s)")
+        if not g_is_valish(ct):
+            return g_fail(st, "keys() works on a record", "like `keys(d)` after `d = dict()`")
+        return ["roy_nv_keys(" + c + ")", "val"]
+    if name == "key_at":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        i = as_text(pair2[0])
+        if ct == "set":
+            return g_fail(st, "key_at() is for records, not sets", "turn a set into a list with to_list(s)")
+        if not g_is_valish(ct):
+            return g_fail(st, "key_at() works on a record", "use it with keys: `k = key_at(d, i)`")
+        return ["roy_nv_keyname(" + c + ", " + g_whole(st, i, g_infer(st, args[1], env)) + ")", "str"]
+    if name == "same":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        av = g_val_of(st, as_text(pair[0]), g_infer(st, args[0], env))
+        bv = g_val_of(st, as_text(pair2[0]), g_infer(st, args[1], env))
+        return ["roy_nv_same(" + av + ", " + bv + ")", "bool"]
+    if name == "kind_of":
+        pair = g_expr(st, args[0], env)
+        return ["roy_nv_kind(" + g_val_of(st, as_text(pair[0]), g_infer(st, args[0], env)) + ")", "str"]
+    if name == "as_int":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        t = as_text(pair[1])
+        if t == "str":
+            return ["((int64_t) strtoll(" + a + ", NULL, 10))", "int"]
+        if g_is_valish(t):
+            return ["roy_nv_whole(" + a + ")", "int"]
+        return ["((int64_t)(" + a + "))", "int"]
+    if name == "as_float":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        t = as_text(pair[1])
+        if t == "str":
+            return ["strtod(" + a + ", NULL)", "float"]
+        if g_is_valish(t):
+            return ["roy_nv_real(" + a + ")", "float"]
+        return ["((double)(" + a + "))", "float"]
+    if name == "as_bool":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        t = as_text(pair[1])
+        if g_is_valish(t):
+            return ["roy_nv_truth(" + a + ")", "bool"]
+        if t == "str":
+            return ["(roy_str_len(" + a + ") > 0)", "bool"]
+        return ["((" + a + ") != 0)", "bool"]
+    if name == "as_text":
+        pair = g_expr(st, args[0], env)
+        return [g_to_c_str(st, as_text(pair[0]), as_text(pair[1])), "str"]
+    if name == "json_parse" or name == "json_ok":
+        pair = g_expr(st, args[0], env)
+        a = as_text(pair[0])
+        arg_type = as_text(pair[1])
+        if arg_type != "str":
+            return g_fail(st, name + "() expects text", 'like `data = json_parse(read_file("f.json"))`')
+        if name == "json_parse":
+            return ["roy_json_parse(" + a + ")", "val"]
+        return ["roy_json_ok(" + a + ")", "bool"]
+    if name == "json_text":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "json_text() turns a record or list into JSON text", "like `say json_text(d)`")
+        return ["roy_nv_json(" + as_text(pair[0]) + ")", "str"]
+    return g_call_rest(st, e, env)
+def g_call_rest(st: val, e: val, env: val) -> val:
+    name = as_text(e[1])
+    args = e[2]
+    if name == "pop":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "pop() takes the last item off a list", "start with `xs = list()`")
+        return ["roy_nv_pop(" + c + ")", "val"]
+    if name == "insert":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        i = as_text(pair2[0])
+        v = g_val_of(st, as_text(pair3[0]), as_text(pair3[1]))
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "insert() puts a value into a list", "start with `xs = list()`")
+        return ["(roy_nv_insert(" + c + ", " + g_whole(st, i, g_infer(st, args[1], env)) + ", " + v + "), 0)", "void"]
+    if name == "remove":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        i = as_text(pair2[0])
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "remove() takes an item out of a list", "start with `xs = list()`")
+        return ["roy_nv_remove(" + c + ", " + g_whole(st, i, g_infer(st, args[1], env)) + ")", "val"]
+    if name == "clear":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "clear() empties a list or a set", "start with `xs = list()` or `s = set()`")
+        return ["(roy_nv_clear(" + as_text(pair[0]) + "), 0)", "void"]
+    if name == "slice":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        lo = as_text(pair2[0])
+        hi = as_text(pair3[0])
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "slice() takes a piece of a list", "start with `xs = list()`")
+        return ["roy_nv_slice(" + c + ", " + g_whole(st, lo, g_infer(st, args[1], env)) + ", " + g_whole(st, hi, g_infer(st, args[2], env)) + ")", "val"]
+    if name == "concat":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        a = as_text(pair[0])
+        arg_type = as_text(pair[1])
+        b = as_text(pair2[0])
+        bt = as_text(pair2[1])
+        if not g_is_valish(arg_type) or arg_type == "dict" or not g_is_valish(bt) or bt == "dict":
+            return g_fail(st, "concat() joins two lists", "start with `a = list()` and `b = list()`")
+        return ["roy_nv_concat(" + a + ", " + b + ")", "val"]
+    if name == "index_of":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "str":
+            pair2 = g_expr(st, args[1], env)
+            if as_text(pair2[1]) != "str":
+                return g_fail(st, "index_of() on text needs a text needle", "")
+            return ["roy_find(" + c + ", " + as_text(pair2[0]) + ")", "int"]
+        if ct == "[int]":
+            pair2 = g_expr(st, args[1], env)
+            return ["roy_iarr_index(" + c + ", " + as_text(pair2[0]) + ")", "int"]
+        if ct == "[float]":
+            pair2 = g_expr(st, args[1], env)
+            return ["roy_farr_index(" + c + ", " + as_text(pair2[0]) + ")", "int"]
+        if ct == "[str]":
+            pair2 = g_expr(st, args[1], env)
+            return ["roy_sarr_index(" + c + ", " + as_text(pair2[0]) + ")", "int"]
+        if ct == "[bool]":
+            pair2 = g_expr(st, args[1], env)
+            return ["roy_iarr_index(" + c + ", " + as_text(pair2[0]) + ")", "int"]
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "index_of() searches a list", "start with `xs = list()`")
+        pair2 = g_expr(st, args[1], env)
+        v = g_val_of(st, as_text(pair2[0]), as_text(pair2[1]))
+        return ["roy_nv_index_of(" + c + ", " + v + ")", "int"]
+    if name == "contains_item":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "[int]":
+            pair2 = g_expr(st, args[1], env)
+            return ["(roy_iarr_index(" + c + ", " + as_text(pair2[0]) + ") >= 0)", "bool"]
+        if ct == "[float]":
+            pair2 = g_expr(st, args[1], env)
+            return ["(roy_farr_index(" + c + ", " + as_text(pair2[0]) + ") >= 0)", "bool"]
+        if ct == "[str]":
+            pair2 = g_expr(st, args[1], env)
+            return ["(roy_sarr_index(" + c + ", " + as_text(pair2[0]) + ") >= 0)", "bool"]
+        if ct == "[bool]":
+            pair2 = g_expr(st, args[1], env)
+            return ["(roy_iarr_index(" + c + ", " + as_text(pair2[0]) + ") >= 0)", "bool"]
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "contains_item() searches a list", "start with `xs = list()`")
+        pair2 = g_expr(st, args[1], env)
+        v = g_val_of(st, as_text(pair2[0]), as_text(pair2[1]))
+        return ["roy_nv_contains_item(" + c + ", " + v + ")", "bool"]
+    if name == "reverse":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "[int]":
+            return ["(roy_iarr_reverse(" + c + "), 0)", "void"]
+        if ct == "[float]":
+            return ["(roy_farr_reverse(" + c + "), 0)", "void"]
+        if ct == "[str]":
+            return ["(roy_sarr_reverse(" + c + "), 0)", "void"]
+        if ct == "[bool]":
+            return ["(roy_iarr_reverse(" + c + "), 0)", "void"]
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "reverse() turns a list or an array around", "start with `xs = list()` or `a = ints(n)`")
+        return ["(roy_nv_reverse(" + c + "), 0)", "void"]
+    if name == "min_of":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "[int]":
+            return ["roy_iarr_min(" + c + ")", "int"]
+        if ct == "[float]":
+            return ["roy_farr_min(" + c + ")", "float"]
+        if ct == "[str]":
+            return ["roy_sarr_min(" + c + ")", "str"]
+        if ct == "[bool]":
+            return ["(roy_iarr_min(" + c + ") != 0)", "bool"]
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "min_of() needs a list or an array", "start with `xs = list()` or `a = ints(n)`")
+        return ["roy_nv_min_of(" + c + ")", "val"]
+    if name == "max_of":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "[int]":
+            return ["roy_iarr_max(" + c + ")", "int"]
+        if ct == "[float]":
+            return ["roy_farr_max(" + c + ")", "float"]
+        if ct == "[str]":
+            return ["roy_sarr_max(" + c + ")", "str"]
+        if ct == "[bool]":
+            return ["(roy_iarr_max(" + c + ") != 0)", "bool"]
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "max_of() needs a list or an array", "start with `xs = list()` or `a = ints(n)`")
+        return ["roy_nv_max_of(" + c + ")", "val"]
+    if name == "sum":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "[int]":
+            return ["roy_iarr_sum(" + c + ")", "float"]
+        if ct == "[float]":
+            return ["roy_farr_sum(" + c + ")", "float"]
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "sum() adds up a list or an array", "start with `xs = list()` or `a = ints(n)`")
+        return ["roy_nv_sum(" + c + ")", "float"]
+    if name == "sort":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct == "[int]":
+            return ["(roy_iarr_sort(" + c + "), 0)", "void"]
+        if ct == "[float]":
+            return ["(roy_farr_sort(" + c + "), 0)", "void"]
+        if ct == "[str]":
+            return ["(roy_sarr_sort(" + c + "), 0)", "void"]
+        if ct == "[bool]":
+            return ["(roy_iarr_sort(" + c + "), 0)", "void"]
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "sort() sorts a list or an array in place", "start with `xs = list()` or `a = ints(n)`")
+        return ["(roy_nv_sort(" + c + "), 0)", "void"]
+    if name == "values":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "dict" and as_text(pair[1]) != "struct":
+            return g_fail(st, "values() works on a record made by dict()", "like `values(d)` after `d = dict()`")
+        return ["roy_nv_values(" + as_text(pair[0]) + ")", "val"]
+    if name == "items" or name == "to_pairs":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "dict" and as_text(pair[1]) != "struct":
+            return g_fail(st, name + "() works on a record made by dict()", "like `items(d)` after `d = dict()`")
+        return ["roy_nv_items(" + as_text(pair[0]) + ")", "val"]
+    if name == "merge":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        arg_type = as_text(pair[1])
+        bt = as_text(pair2[1])
+        if (arg_type != "dict" and arg_type != "struct") or (bt != "dict" and bt != "struct"):
+            return g_fail(st, "merge() copies one record into another", "like `merge(d, other)` after `d = dict()`")
+        return ["(roy_nv_merge(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + "), 0)", "void"]
+    if name == "from_pairs":
+        pair = g_expr(st, args[0], env)
+        ct = as_text(pair[1])
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "from_pairs() needs a list of [key, value] pairs", 'like `from_pairs([["a", 1]])`')
+        return ["roy_nv_from_pairs(" + as_text(pair[0]) + ")", "dict"]
+    if name == "set":
+        return ["roy_nv_set()", "set"]
+    if name == "add":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct != "set":
+            return g_fail(st, "add() puts a value into a set", "start with `s = set()`")
+        pair2 = g_expr(st, args[1], env)
+        v = g_val_of(st, as_text(pair2[0]), as_text(pair2[1]))
+        return ["(roy_nv_set_add(" + c + ", " + v + "), 0)", "void"]
+    if name == "discard":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if ct != "set":
+            return g_fail(st, "discard() takes a value out of a set", "start with `s = set()`")
+        pair2 = g_expr(st, args[1], env)
+        v = g_val_of(st, as_text(pair2[0]), as_text(pair2[1]))
+        return ["roy_nv_set_discard(" + c + ", " + v + ")", "bool"]
+    if name == "union" or name == "intersect" or name == "diff":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        arg_type = as_text(pair[1])
+        bt = as_text(pair2[1])
+        if arg_type != "set" or bt != "set":
+            return g_fail(st, name + "() needs two sets made by set()", "like `union(a, b)` after `a = set()`")
+        fn = "roy_nv_set_union"
+        if name == "intersect":
+            fn = "roy_nv_set_intersect"
+        if name == "diff":
+            fn = "roy_nv_set_diff"
+        return [fn + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "set"]
+    if name == "to_list":
+        pair = g_expr(st, args[0], env)
+        ct = as_text(pair[1])
+        if ct != "set" and ct != "tuple":
+            return g_fail(st, "to_list() turns a set or a tuple into a list", "start with `s = set()` or `t = pair(a, b)`")
+        return ["roy_nv_set_to_list(" + as_text(pair[0]) + ")", "val"]
+    if name == "split":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, 'split() cuts text at a separator: split("a,b", ",")', "")
+        return ["roy_split(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "val"]
+    if name == "join":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        sep = as_text(pair2[0])
+        stype = as_text(pair2[1])
+        if not g_is_valish(ct) or ct == "dict" or stype != "str":
+            return g_fail(st, 'join() joins a list with text between items: join(xs, ", ")', "")
+        return ["roy_join(" + c + ", " + sep + ")", "str"]
+    if name == "box":
+        pair = g_expr(st, args[0], env)
+        return [g_val_of(st, as_text(pair[0]), as_text(pair[1])), "val"]
+    if name == "map" or name == "filter" or name == "any" or name == "all" or name == "sort_by" or name == "group_by":
+        return g_call_callback(st, name, args, env)
+    if name == "reduce":
+        return g_call_reduce(st, name, args, env)
+    if name == "zip":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        ta = as_text(pair[1])
+        tb = as_text(pair2[1])
+        if not g_is_valish(ta) or not g_is_valish(tb):
+            return g_fail(st, "zip() needs two lists", "start with `xs = list()` and `ys = list()`")
+        return ["roy_nv_zip(" + g_val_of(st, as_text(pair[0]), ta) + ", " + g_val_of(st, as_text(pair2[0]), tb) + ")", "val"]
+    if name == "enumerate":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "enumerate() needs a list", "start with `xs = list()`")
+        return ["roy_nv_enumerate(" + g_val_of(st, as_text(pair[0]), as_text(pair[1])) + ")", "val"]
+    if name == "pair" or name == "triple":
+        codes = list()
+        for elem in args:
+            pair = g_expr(st, elem, env)
+            push(codes, g_val_of(st, as_text(pair[0]), as_text(pair[1])))
+        fn = "roy_nv_pair"
+        if name == "triple":
+            fn = "roy_nv_triple"
+        return [fn + "(" + join(codes, ", ") + ")", "tuple"]
+    if name == "to_tuple":
+        pair = g_expr(st, args[0], env)
+        ct = as_text(pair[1])
+        if ct != "val" and ct != "tuple":
+            return g_fail(st, "to_tuple() turns a list into a tuple", "start with `xs = list()`")
+        return ["roy_nv_to_tuple(" + as_text(pair[0]) + ")", "tuple"]
+    if name == "first" or name == "second" or name == "third":
+        pair = g_expr(st, args[0], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        if name == "second" and (ct == "int" or ct == "float"):
+            return ["roy_time_second((int64_t)(" + c + "))", "int"]
+        if ct != "tuple" and ct != "val":
+            return g_fail(st, name + "() takes a tuple or a list", "make one with pair(a, b) or list()")
+        fn = "roy_nv_first"
+        if name == "second":
+            fn = "roy_nv_second"
+        if name == "third":
+            fn = "roy_nv_third"
+        return [fn + "(" + c + ")", "val"]
+    if name == "struct":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        n = as_text(pair[0])
+        nt = as_text(pair[1])
+        c = as_text(pair2[0])
+        ct = as_text(pair2[1])
+        if nt != "str":
+            return g_fail(st, 'struct() needs a name first: struct("Point", pairs)', "")
+        if not g_is_valish(ct) or ct == "dict":
+            return g_fail(st, "struct() needs a list of [key, value] pairs", 'like `struct("Point", [["x", 1], ["y", 2]])`')
+        return ["roy_nv_struct(" + n + ", " + c + ")", "struct"]
+    if name == "as_struct":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        c = as_text(pair[0])
+        ct = as_text(pair[1])
+        n = as_text(pair2[0])
+        nt = as_text(pair2[1])
+        if ct != "dict" and ct != "struct" and ct != "val":
+            return g_fail(st, "as_struct() needs a record made by dict() or JSON", "")
+        if nt != "str":
+            return g_fail(st, 'as_struct() needs a name: as_struct(d, "Point")', "")
+        return ["roy_nv_as_struct(" + c + ", " + n + ")", "struct"]
+    if name == "struct_name":
+        pair = g_expr(st, args[0], env)
+        ct = as_text(pair[1])
+        if ct != "struct" and ct != "dict" and ct != "val":
+            return g_fail(st, "struct_name() needs a struct made by struct()", "")
+        return ["roy_nv_struct_name(" + as_text(pair[0]) + ")", "str"]
+    if name == "to_dict":
+        pair = g_expr(st, args[0], env)
+        ct = as_text(pair[1])
+        if ct != "struct" and ct != "dict" and ct != "val":
+            return g_fail(st, "to_dict() needs a struct made by struct()", "")
+        return ["roy_nv_to_dict(" + as_text(pair[0]) + ")", "dict"]
+    if name == "format":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair2[1]) != "str":
+            return g_fail(st, 'format() needs a pattern as text: format(1234.5, "money")', "")
+        return ["roy_format_val(" + g_val_of(st, as_text(pair[0]), as_text(pair[1])) + ", " + as_text(pair2[0]) + ")", "str"]
+    if name == "csv_parse":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "csv_parse() needs CSV text", "")
+        return ["roy_csv_parse_text(" + as_text(pair[0]) + ")", "val"]
+    if name == "csv_parse_line":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "csv_parse_line() needs one CSV line as text", "")
+        return ["roy_csv_parse_line(" + as_text(pair[0]) + ")", "val"]
+    if name == "csv_text":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "csv_text() needs a list of rows, like csv_parse(text) gives back", "")
+        return ["roy_csv_text(" + as_text(pair[0]) + ")", "str"]
+    if name == "csv_quote":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "csv_quote() needs one field as text", "")
+        return ["roy_csv_quote(" + as_text(pair[0]) + ")", "str"]
+    if name == "csv_read":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'csv_read() needs a file path: csv_read("sheet.csv")', "")
+        return ["roy_csv_read(" + as_text(pair[0]) + ")", "val"]
+    if name == "csv_write":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'csv_write() needs a file path first: csv_write("out.csv", rows)', "")
+        if not g_is_valish(as_text(pair2[1])):
+            return g_fail(st, "csv_write() needs a list of rows", "")
+        return ["roy_csv_write(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "csv_dicts":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "csv_dicts() needs rows from csv_parse(), with the first row as headers", "")
+        return ["roy_csv_dicts(" + as_text(pair[0]) + ")", "val"]
+    if name == "csv_from_dicts":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "csv_from_dicts() needs a list of records, like csv_dicts() gives back", "")
+        return ["roy_csv_from_dicts(" + as_text(pair[0]) + ")", "val"]
+    if name == "describe":
+        pair = g_expr(st, args[0], env)
+        return ["roy_describe(" + g_val_of(st, as_text(pair[0]), as_text(pair[1])) + ")", "str"]
+    return g_call_rest2(st, e, env)
+def g_call_callback(st: val, name: str, args: val, env: val) -> val:
+    pair = g_expr(st, args[0], env)
+    c = as_text(pair[0])
+    ct = as_text(pair[1])
+    if ct == "[int]":
+        if name == "map":
+            fn = g_callback(st, args[1], name, ["int"], ["int"])
+            return ["roy_map_ints(" + c + ", " + fn + ")", "[int]"]
+        if name == "filter":
+            fn = g_callback(st, args[1], name, ["int"], ["bool", "int"])
+            return ["roy_filter_ints(" + c + ", " + fn + ")", "[int]"]
+        if name == "any":
+            fn = g_callback(st, args[1], name, ["int"], ["bool", "int"])
+            return ["roy_any_ints(" + c + ", " + fn + ")", "bool"]
+        if name == "all":
+            fn = g_callback(st, args[1], name, ["int"], ["bool", "int"])
+            return ["roy_all_ints(" + c + ", " + fn + ")", "bool"]
+        if name == "sort_by":
+            fn = g_callback(st, args[1], name, ["int"], ["int"])
+            return ["(roy_sort_by_ints(" + c + ", " + fn + "), 0)", "void"]
+    if ct == "[float]":
+        if name == "map":
+            fn = g_callback(st, args[1], name, ["float"], ["float"])
+            return ["roy_map_floats(" + c + ", " + fn + ")", "[float]"]
+        if name == "filter":
+            fn = g_callback(st, args[1], name, ["float"], ["bool"])
+            return ["roy_filter_floats(" + c + ", " + fn + ")", "[float]"]
+        if name == "any":
+            fn = g_callback(st, args[1], name, ["float"], ["bool"])
+            return ["roy_any_floats(" + c + ", " + fn + ")", "bool"]
+        if name == "all":
+            fn = g_callback(st, args[1], name, ["float"], ["bool"])
+            return ["roy_all_floats(" + c + ", " + fn + ")", "bool"]
+        if name == "sort_by":
+            fn = g_callback(st, args[1], name, ["float"], ["float"])
+            return ["(roy_sort_by_floats(" + c + ", " + fn + "), 0)", "void"]
+    if ct == "[str]":
+        if name == "map":
+            fn = g_callback(st, args[1], name, ["str"], ["str"])
+            return ["roy_map_strs(" + c + ", " + fn + ")", "[str]"]
+        if name == "filter":
+            fn = g_callback(st, args[1], name, ["str"], ["bool"])
+            return ["roy_filter_strs(" + c + ", " + fn + ")", "[str]"]
+        if name == "any":
+            fn = g_callback(st, args[1], name, ["str"], ["bool"])
+            return ["roy_any_strs(" + c + ", " + fn + ")", "bool"]
+        if name == "all":
+            fn = g_callback(st, args[1], name, ["str"], ["bool"])
+            return ["roy_all_strs(" + c + ", " + fn + ")", "bool"]
+        if name == "sort_by":
+            fn = g_callback(st, args[1], name, ["str"], ["str"])
+            return ["(roy_sort_by_strs(" + c + ", " + fn + "), 0)", "void"]
+    if ct == "[bool]":
+        if name == "map":
+            fn = g_callback(st, args[1], name, ["bool"], ["bool"])
+            return ["roy_map_ints(" + c + ", " + fn + ")", "[bool]"]
+        if name == "filter":
+            fn = g_callback(st, args[1], name, ["bool"], ["bool", "bool"])
+            return ["roy_filter_ints(" + c + ", " + fn + ")", "[bool]"]
+        if name == "any":
+            fn = g_callback(st, args[1], name, ["bool"], ["bool", "bool"])
+            return ["roy_any_ints(" + c + ", " + fn + ")", "bool"]
+        if name == "all":
+            fn = g_callback(st, args[1], name, ["bool"], ["bool", "bool"])
+            return ["roy_all_ints(" + c + ", " + fn + ")", "bool"]
+        if name == "sort_by":
+            fn = g_callback(st, args[1], name, ["bool"], ["bool"])
+            return ["(roy_sort_by_ints(" + c + ", " + fn + "), 0)", "void"]
+    if not g_is_valish(ct) or ct == "dict":
+        return g_fail(st, name + "() needs a list or an [int] array", "start with `xs = list()` or `a = ints(n)`")
+    if name == "map":
+        fn = g_callback(st, args[1], name, ["val"], ["val"])
+        return ["roy_map_val(" + c + ", " + fn + ")", "val"]
+    if name == "group_by":
+        fn = g_callback(st, args[1], name, ["val"], ["val"])
+        return ["roy_group_by_val(" + c + ", " + fn + ")", "dict"]
+    if name == "filter":
+        fn = g_callback(st, args[1], name, ["val"], ["bool", "int"])
+        return ["roy_filter_val(" + c + ", " + fn + ")", "val"]
+    if name == "any":
+        fn = g_callback(st, args[1], name, ["val"], ["bool", "int"])
+        return ["roy_any_val(" + c + ", " + fn + ")", "bool"]
+    if name == "all":
+        fn = g_callback(st, args[1], name, ["val"], ["bool", "int"])
+        return ["roy_all_val(" + c + ", " + fn + ")", "bool"]
+    if name == "sort_by":
+        fn = g_callback(st, args[1], name, ["val"], ["val"])
+        return ["(roy_sort_by_val(" + c + ", " + fn + "), 0)", "void"]
+    return g_fail(st, name + "() needs a list or an [int] array", "start with `xs = list()` or `a = ints(n)`")
+
+def g_call_reduce(st: val, name: str, args: val, env: val) -> val:
+    pair = g_expr(st, args[0], env)
+    c = as_text(pair[0])
+    ct = as_text(pair[1])
+    if ct == "[int]":
+        fn = g_callback(st, args[1], name, ["int", "int"], ["int"])
+        pair2 = g_expr(st, args[2], env)
+        if as_text(pair2[1]) != "int":
+            return g_fail(st, "reduce() over [int] needs a whole number start", "like `reduce(a, add_up, 0)`")
+        return ["roy_reduce_ints(" + c + ", " + fn + ", " + as_text(pair2[0]) + ")", "int"]
+    if ct == "[float]":
+        fn = g_callback(st, args[1], name, ["float", "float"], ["float"])
+        pair2 = g_expr(st, args[2], env)
+        if as_text(pair2[1]) != "float":
+            return g_fail(st, "reduce() over [float] needs a decimal start", "like `reduce(a, add_up, 0.0)`")
+        return ["roy_reduce_floats(" + c + ", " + fn + ", " + as_text(pair2[0]) + ")", "float"]
+    if ct == "[str]":
+        fn = g_callback(st, args[1], name, ["str", "str"], ["str"])
+        pair2 = g_expr(st, args[2], env)
+        if as_text(pair2[1]) != "str":
+            return g_fail(st, "reduce() over [str] needs a text start", 'like `reduce(a, join_up, "")`')
+        return ["roy_reduce_strs(" + c + ", " + fn + ", " + as_text(pair2[0]) + ")", "str"]
+    if ct == "[bool]":
+        fn = g_callback(st, args[1], name, ["bool", "bool"], ["bool"])
+        pair2 = g_expr(st, args[2], env)
+        if as_text(pair2[1]) != "bool" and as_text(pair2[1]) != "int":
+            return g_fail(st, "reduce() over [bool] needs a true/false start", "like `reduce(a, either, false)`")
+        return ["roy_reduce_ints(" + c + ", " + fn + ", " + as_text(pair2[0]) + ")", "bool"]
+    if not g_is_valish(ct) or ct == "dict":
+        return g_fail(st, "reduce() needs a list or an [int] array", "start with `xs = list()` or `a = ints(n)`")
+    fn = g_callback(st, args[1], name, ["val", "val"], ["val"])
+    pair2 = g_expr(st, args[2], env)
+    init = g_val_of(st, as_text(pair2[0]), as_text(pair2[1]))
+    return ["roy_reduce_val(" + c + ", " + fn + ", " + init + ")", "val"]
+def g_call_rest2(st: val, e: val, env: val) -> val:
+    name = as_text(e[1])
+    args = e[2]
+    if name == "attempt":
+        fn = g_callback(st, args[0], "attempt", list(), ["val"])
+        return ["roy_attempt(" + fn + ")", "dict"]
+    if name == "fail":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'fail() needs the problem as text: fail("what went wrong")', "")
+        return ["(roy_panic(" + as_text(pair[0]) + "), 0)", "void"]
+    if name == "defer":
+        fn = g_callback(st, args[0], "defer", list(), ["void"])
+        return ["roy_defer_push(" + fn + ")", "void"]
+    if name == "parse_int":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'parse_int() needs text: parse_int("42")', "")
+        return ["roy_parse_int(" + as_text(pair[0]) + ")", "int"]
+    if name == "parse_float":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'parse_float() needs text: parse_float("3.5")', "")
+        return ["roy_parse_float(" + as_text(pair[0]) + ")", "float"]
+    if name == "is_number":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'is_number() needs text: is_number("42")', "")
+        return ["roy_is_number(" + as_text(pair[0]) + ")", "bool"]
+    if name == "memory_used":
+        return ["roy_bytes", "int"]
+    if name == "arena_begin":
+        return ["roy_arena_begin()", "int"]
+    if name == "arena_end":
+        return ["roy_arena_end()", "int"]
+    if name == "copy":
+        pair = g_expr(st, args[0], env)
+        return ["roy_nv_copy(" + g_val_of(st, as_text(pair[0]), as_text(pair[1])) + ")", "val"]
+    if name == "read_lines":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'read_lines() needs a file path: read_lines("log.txt")', "")
+        return ["roy_read_lines(" + as_text(pair[0]) + ")", "val"]
+    if name == "write_lines":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'write_lines() needs a file path first: write_lines("out.txt", lines)', "")
+        if not g_is_valish(as_text(pair2[1])):
+            return g_fail(st, "write_lines() needs a list of lines", "")
+        return ["roy_write_lines(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", 0)", "int"]
+    if name == "append_lines":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'append_lines() needs a file path first: append_lines("log.txt", lines)', "")
+        if not g_is_valish(as_text(pair2[1])):
+            return g_fail(st, "append_lines() needs a list of lines", "")
+        return ["roy_write_lines(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", 1)", "int"]
+    if name == "path_join":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, 'path_join() needs two parts as text: path_join("data", "sheet.csv")', "")
+        return ["roy_path_join(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "str"]
+    if name == "path_base":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'path_base() needs a path as text: path_base("data/sheet.csv")', "")
+        return ["roy_path_base(" + as_text(pair[0]) + ")", "str"]
+    if name == "path_dir":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'path_dir() needs a path as text: path_dir("data/sheet.csv")', "")
+        return ["roy_path_dir(" + as_text(pair[0]) + ")", "str"]
+    if name == "path_ext":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'path_ext() needs a path as text: path_ext("data/sheet.csv")', "")
+        return ["roy_path_ext(" + as_text(pair[0]) + ")", "str"]
+    if name == "list_dir":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'list_dir() needs a folder path: list_dir("data")', "")
+        return ["roy_list_dir(" + as_text(pair[0]) + ")", "val"]
+    if name == "is_dir":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'is_dir() needs a path as text: is_dir("data")', "")
+        return ["roy_is_dir(" + as_text(pair[0]) + ")", "bool"]
+    if name == "make_dir":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, 'make_dir() needs a folder path: make_dir("data")', "")
+        return ["roy_make_dir(" + as_text(pair[0]) + ")", "int"]
+    if name == "rename_file" or name == "copy_file":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, name + "() needs two paths: " + name + '("a.csv", "b.csv")', "")
+        return ["roy_" + name + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "spawn":
+        nargs = len(args) - 1
+        if nargs > 2:
+            return g_fail(st, "spawn() takes a recipe and at most two numbers", "pass a channel or mutex number, like spawn(sender, ch)")
+        ps = list()
+        pi = 0
+        while pi < nargs:
+            push(ps, "int")
+            pi = pi + 1
+        fn = g_callback(st, args[0], name, ps, ["void"])
+        ai = 1
+        while ai < len(args):
+            if g_infer(st, args[ai], env) != "int":
+                return g_fail(st, "spawn() only passes whole numbers to a thread", "pass a channel or mutex number, like spawn(sender, ch)")
+            ai = ai + 1
+        codes = list()
+        ai = 1
+        while ai < len(args):
+            pair = g_expr(st, args[ai], env)
+            push(codes, as_text(pair[0]))
+            ai = ai + 1
+        if nargs == 0:
+            return ["roy_spawn(" + fn + ")", "int"]
+        if nargs == 1:
+            return ["roy_spawn1(" + fn + ", " + as_text(codes[0]) + ")", "int"]
+        return ["roy_spawn2(" + fn + ", " + as_text(codes[0]) + ", " + as_text(codes[1]) + ")", "int"]
+    if name == "wait":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "int":
+            return g_fail(st, "wait() expects a thread number", "")
+        return ["roy_thread_join(" + as_text(pair[0]) + ")", "int"]
+    if name == "mutex":
+        return ["roy_mutex()", "int"]
+    if name == "lock":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "int":
+            return g_fail(st, "lock() expects a mutex number", "")
+        return ["(roy_lock(" + as_text(pair[0]) + "), 0)", "void"]
+    if name == "unlock":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "int":
+            return g_fail(st, "unlock() expects a mutex number", "")
+        return ["(roy_unlock(" + as_text(pair[0]) + "), 0)", "void"]
+    if name == "channel":
+        return ["roy_channel()", "int"]
+    if name == "send":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "int":
+            return g_fail(st, "send() expects a channel number first", "")
+        return ["(roy_send(" + as_text(pair[0]) + ", " + g_val_of(st, as_text(pair2[0]), as_text(pair2[1])) + "), 0)", "void"]
+    if name == "recv":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "int":
+            return g_fail(st, "recv() expects a channel number", "")
+        return ["roy_recv(" + as_text(pair[0]) + ")", "val"]
+    if name == "async":
+        nargs = len(args) - 1
+        if nargs > 1:
+            return g_fail(st, "async() takes a recipe and at most one number", "pass a channel or mutex number, like async(work, ch)")
+        ps = list()
+        pi = 0
+        while pi < nargs:
+            push(ps, "int")
+            pi = pi + 1
+        fn = g_callback(st, args[0], name, ps, ["val"])
+        if nargs == 0:
+            return ["roy_async(" + fn + ")", "int"]
+        if g_infer(st, args[1], env) != "int":
+            return g_fail(st, "async() only passes a whole number to a thread", "pass a channel or mutex number, like async(work, ch)")
+        pair = g_expr(st, args[1], env)
+        return ["roy_async1(" + fn + ", " + as_text(pair[0]) + ")", "int"]
+    if name == "await":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "int":
+            return g_fail(st, "await() expects a future number", "")
+        return ["roy_await(" + as_text(pair[0]) + ")", "val"]
+    if name == "http_get":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "http_get() expects an address as text", "")
+        return ['roy_http_do("GET", ' + as_text(pair[0]) + ", NULL)", "dict"]
+    if name == "http_post":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "http_post() expects an address and a body as text", "")
+        return ['roy_http_do("POST", ' + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "dict"]
+    if name == "serve":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "int":
+            return g_fail(st, "serve() expects a port number first", "")
+        fn = g_callback(st, args[1], name, ["dict"], ["val"])
+        pair2 = g_expr(st, args[2], env)
+        if as_text(pair2[1]) != "int":
+            return g_fail(st, "serve() expects a number of requests last", "")
+        return ["roy_serve(" + as_text(pair[0]) + ", " + fn + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "ui_screen":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_screen() needs the screen title as text", "")
+        return ["roy_ui_screen(" + as_text(pair[0]) + ")", "int"]
+    if name == "ui_text":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_text() needs the text as text", "")
+        return ["roy_ui_text(" + as_text(pair[0]) + ")", "int"]
+    if name == "ui_heading":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_heading() needs the heading as text", "")
+        return ["roy_ui_heading(" + as_text(pair[0]) + ")", "int"]
+    if name == "ui_image":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_image() needs the image name as text", "")
+        return ["roy_ui_image(" + as_text(pair[0]) + ")", "int"]
+    if name == "ui_toast":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_toast() needs the message as text", "")
+        return ["roy_ui_toast(" + as_text(pair[0]) + ")", "int"]
+    if name == "ui_open":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_open() needs the link as text", "")
+        return ["roy_ui_open(" + as_text(pair[0]) + ")", "int"]
+    if name == "ui_value":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_value() needs the field name as text", "")
+        return ["roy_ui_value(" + as_text(pair[0]) + ")", "str"]
+    if name == "ui_button":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_button() needs the button label as text", "")
+        fn = g_callback(st, args[1], name, list(), ["void"])
+        return ["roy_ui_button(" + as_text(pair[0]) + ", " + fn + ")", "int"]
+    if name == "ui_input":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "ui_input() needs a name and a hint as text", "")
+        return ["roy_ui_input(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "ui_choice":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "ui_choice() needs the field name as text", "")
+        if not g_is_valish(as_text(pair2[1])):
+            return g_fail(st, "ui_choice() needs a list of options", "")
+        return ["roy_ui_choice(" + as_text(pair[0]) + ", " + g_val_of(st, as_text(pair2[0]), as_text(pair2[1])) + ")", "int"]
+    if name == "ui_card":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str" or as_text(pair3[1]) != "str":
+            return g_fail(st, "ui_card() needs a title, a line and a price as text", "")
+        return ["roy_ui_card(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", " + as_text(pair3[0]) + ")", "int"]
+    if name == "ui_show":
+        return ["roy_ui_show()", "int"]
+    if name == "ask" or name == "ask_int" or name == "ask_float" or name == "ask_bool":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects the question as text", "")
+        a = as_text(pair[0])
+        if as_bool(get(st, "html", False)):
+            a = "roy_html_escape(" + a + ")"
+        if name == "ask_int":
+            return ["((int64_t) strtoll(roy_ask(" + a + "), NULL, 10))", "int"]
+        if name == "ask_float":
+            return ["strtod(roy_ask(" + a + "), NULL)", "float"]
+        if name == "ask_bool":
+            return ["roy_ask_bool(" + a + ")", "bool"]
+        return ["roy_ask(" + a + ")", "str"]
+    if name == "read_line":
+        return ["roy_read_line()", "str"]
+    if name == "read_stdin":
+        return ["roy_read_stdin()", "str"]
+    if name == "arg":
+        pair = g_expr(st, args[0], env)
+        return ["roy_arg(" + as_text(pair[0]) + ")", "str"]
+    if name == "arg_count":
+        return ["roy_argc", "int"]
+    if name == "write_append":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "write_append() expects path and text", "")
+        return ["roy_write_append(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "warn":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "warn() expects text", "")
+        return ["roy_warn(" + as_text(pair[0]) + ")", "void"]
+    if name == "file_size":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "file_size() expects a path", "")
+        return ["roy_file_size(" + as_text(pair[0]) + ")", "int"]
+    if name == "line_count":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "line_count() expects a path", "")
+        return ["roy_line_count(" + as_text(pair[0]) + ")", "int"]
+    if name == "line_at":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "line_at() expects a path and a line number", "")
+        return ["roy_line_at(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "str"]
+    if name == "read_file" or name == "env_var":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        return ["roy_" + name + "(" + as_text(pair[0]) + ")", "str"]
+    if name == "run_command":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "run_command() expects a command as text", "")
+        return ["roy_run_command(" + as_text(pair[0]) + ")", "dict"]
+    if name == "write_file":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "write_file() expects path and text", "")
+        return ["roy_write_file(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "file_exists":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "file_exists() expects text", "")
+        return ["roy_file_exists(" + as_text(pair[0]) + ")", "bool"]
+    if name == "delete_file":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "delete_file() expects text", "")
+        return ["roy_delete_file(" + as_text(pair[0]) + ")", "int"]
+    if name == "cwd":
+        return ["roy_cwd()", "str"]
+    if name == "chdir":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "chdir() expects a folder path as text", "")
+        return ["roy_chdir(" + as_text(pair[0]) + ")", "int"]
+    if name == "set_env":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "set_env() expects a name and a value as text", "")
+        return ["roy_set_env(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "rmdir":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "rmdir() expects a folder path as text", "")
+        return ["roy_rmdir(" + as_text(pair[0]) + ")", "int"]
+    if name == "path_abs":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "path_abs() expects a path", "")
+        return ["roy_path_abs(" + as_text(pair[0]) + ")", "str"]
+    if name == "tmp_dir":
+        return ["roy_tmp_dir()", "str"]
+    if name == "platform":
+        return ["roy_platform()", "str"]
+    if name == "now":
+        return ["roy_now()", "float"]
+    if name == "sleep":
+        pair = g_expr(st, args[0], env)
+        return ["roy_sleep(" + as_text(pair[0]) + ")", "void"]
+    if name == "seed":
+        pair = g_expr(st, args[0], env)
+        return ["roy_seed(" + as_text(pair[0]) + ")", "void"]
+    if name == "rand_float":
+        return ["roy_rand_float()", "float"]
+    if name == "rand_int":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        return ["roy_rand_int(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "choice":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "choice() needs a list", "")
+        return ["roy_choice(" + as_text(pair[0]) + ")", "val"]
+    if name == "shuffle":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "shuffle() needs a list", "")
+        return ["(roy_shuffle(" + as_text(pair[0]) + "), 0)", "void"]
+    if name == "sample":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "sample() needs a list", "")
+        return ["roy_sample(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "val"]
+    if name == "rand_bool":
+        return ["roy_rand_bool()", "bool"]
+    if name == "uuid":
+        return ["roy_uuid()", "str"]
+    if name == "sha256" or name == "password_hash":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        fn = "roy_sha256_hex"
+        if name == "password_hash":
+            fn = "roy_password_hash"
+        return [fn + "(" + as_text(pair[0]) + ")", "str"]
+    if name == "sha512" or name == "sha256_file" or name == "ed25519_publickey" or name == "ed25519_fingerprint":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        fn = "roy_sha512_hex"
+        if name == "sha256_file":
+            fn = "roy_sha256_file_hex"
+        if name == "ed25519_publickey":
+            fn = "roy_ed25519_publickey"
+        if name == "ed25519_fingerprint":
+            fn = "roy_ed25519_fingerprint"
+        return [fn + "(" + as_text(pair[0]) + ")", "str"]
+    if name == "ed25519_new_seed":
+        return ["roy_ed25519_new_seed()", "str"]
+    if name == "ed25519_sign":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "ed25519_sign() expects text, text", "")
+        return ["roy_ed25519_sign(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "str"]
+    if name == "ed25519_verify":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str" or as_text(pair3[1]) != "str":
+            return g_fail(st, "ed25519_verify() expects text, text, text", "")
+        return ["roy_ed25519_verify(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", " + as_text(pair3[0]) + ")", "bool"]
+    if name == "hmac_sha256" or name == "password_check" or name == "csrf_token" or name == "session_new" or name == "chacha_encrypt" or name == "chacha_decrypt" or name == "password_key":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, name + "() expects text, text", "")
+        fn = "roy_hmac_sha256_hex"
+        rt = "str"
+        if name == "password_check":
+            fn = "roy_password_check"
+            rt = "bool"
+        if name == "csrf_token":
+            fn = "roy_csrf_token"
+        if name == "session_new":
+            fn = "roy_session_new"
+        if name == "chacha_encrypt":
+            fn = "roy_chacha_encrypt"
+        if name == "chacha_decrypt":
+            fn = "roy_chacha_decrypt"
+        if name == "password_key":
+            fn = "roy_password_key"
+        return [fn + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", rt]
+    if name == "csrf_check":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        pair4 = g_expr(st, args[3], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str" or as_text(pair3[1]) != "str" or (as_text(pair4[1]) != "int" and as_text(pair4[1]) != "float"):
+            return g_fail(st, "csrf_check() expects text, text, text, a number", "")
+        return ["roy_csrf_check(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", " + as_text(pair3[0]) + ", (int64_t)(" + as_text(pair4[0]) + "))", "bool"]
+    if name == "session_user" or name == "session_valid":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str" or (as_text(pair3[1]) != "int" and as_text(pair3[1]) != "float"):
+            return g_fail(st, name + "() expects text, text, a number", "")
+        fn = "roy_session_user"
+        rt = "str"
+        if name == "session_valid":
+            fn = "roy_session_valid"
+            rt = "bool"
+        return [fn + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", (int64_t)(" + as_text(pair3[0]) + "))", rt]
+    if name == "chacha_key":
+        return ["roy_chacha_key()", "str"]
+    if name == "store":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        v = g_val_of(st, as_text(pair2[0]), as_text(pair2[1]))
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "store() expects text, a value", "")
+        return ["roy_store(" + as_text(pair[0]) + ", " + v + ")", "int"]
+    if name == "recall":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "recall() expects text", "")
+        return ["roy_recall(" + as_text(pair[0]) + ")", "val"]
+    if name == "monotonic":
+        return ["roy_monotonic()", "float"]
+    if name == "year" or name == "month" or name == "day" or name == "hour" or name == "minute" or name == "weekday":
+        pair = g_expr(st, args[0], env)
+        arg_type = as_text(pair[1])
+        if arg_type != "int" and arg_type != "float":
+            return g_fail(st, name + "() needs a timestamp, like now()", "")
+        return ["roy_time_" + name + "((int64_t)(" + as_text(pair[0]) + "))", "int"]
+    if name == "time_parts":
+        pair = g_expr(st, args[0], env)
+        arg_type = as_text(pair[1])
+        if arg_type != "int" and arg_type != "float":
+            return g_fail(st, "time_parts() needs a timestamp, like now()", "")
+        return ["roy_time_parts((int64_t)(" + as_text(pair[0]) + "))", "dict"]
+    if name == "add_seconds":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "int" and as_text(pair[1]) != "float":
+            return g_fail(st, "add_seconds() needs a timestamp first", "")
+        return ["((double)(" + as_text(pair[0]) + ") + (double)(" + as_text(pair2[0]) + "))", "float"]
+    if name == "diff_seconds":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if (as_text(pair[1]) != "int" and as_text(pair[1]) != "float") or (as_text(pair2[1]) != "int" and as_text(pair2[1]) != "float"):
+            return g_fail(st, "diff_seconds() needs two timestamps", "")
+        return ["((double)(" + as_text(pair[0]) + ") - (double)(" + as_text(pair2[0]) + "))", "float"]
+    if name == "date_today":
+        return ["roy_date_today()", "str"]
+    if name == "iso":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "int" and as_text(pair[1]) != "float":
+            return g_fail(st, "iso() needs a timestamp, like now()", "")
+        return ["roy_iso((int64_t)(" + as_text(pair[0]) + "))", "str"]
+    if name == "from_iso":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "from_iso() needs text like 2026-11-28", "")
+        return ["roy_from_iso(" + as_text(pair[0]) + ")", "int"]
+    if name == "format_time":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if (as_text(pair[1]) != "int" and as_text(pair[1]) != "float") or as_text(pair2[1]) != "str":
+            return g_fail(st, "format_time() needs a timestamp and a pattern", "")
+        return ["roy_format_time((int64_t)(" + as_text(pair[0]) + "), " + as_text(pair2[0]) + ")", "str"]
+    if name == "parse_time":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, "parse_time() needs text and a pattern", "")
+        return ["roy_parse_time(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", "int"]
+    if name == "args":
+        return ["roy_args()", "val"]
+    if name == "json_pretty":
+        pair = g_expr(st, args[0], env)
+        if not g_is_valish(as_text(pair[1])):
+            return g_fail(st, "json_pretty() needs a stored value", "")
+        return ["roy_nv_pretty(" + g_val_of(st, as_text(pair[0]), as_text(pair[1])) + ")", "str"]
+    if name == "url_encode" or name == "url_decode" or name == "resolve":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        return ["roy_" + name + "(" + as_text(pair[0]) + ")", "str"]
+    if name == "http_status":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "http_status() needs a web address", "")
+        return ["roy_http_status(" + as_text(pair[0]) + ")", "int"]
+    if name == "http_headers":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "http_headers() needs a web address", "")
+        return ["roy_http_headers(" + as_text(pair[0]) + ")", "dict"]
+    if name == "db_param":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair2[1]) != "str" or not g_is_valish(as_text(pair3[1])):
+            return g_fail(st, "db_param() needs a database, a statement and a list of values", "")
+        return ["roy_db_param(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", " + g_val_of(st, as_text(pair3[0]), as_text(pair3[1])) + ")", "val"]
+    if name == "db_begin" or name == "db_commit" or name == "db_rollback":
+        pair = g_expr(st, args[0], env)
+        sql = "BEGIN"
+        if name == "db_commit":
+            sql = "COMMIT"
+        if name == "db_rollback":
+            sql = "ROLLBACK"
+        return ['roy_db_exec(' + as_text(pair[0]) + ', "' + sql + '")', "int"]
+    if name == "log_debug" or name == "log_info" or name == "log_warn" or name == "log_error":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, name + "() expects text", "")
+        level = 0
+        if name == "log_info":
+            level = 1
+        if name == "log_warn":
+            level = 2
+        if name == "log_error":
+            level = 3
+        tag = substr(name, 4, len(name) - 4)
+        return ["(roy_log_msg(" + to_text(level) + ', "' + tag + '", ' + as_text(pair[0]) + "), 0)", "void"]
+    if name == "log_set_level":
+        pair = g_expr(st, args[0], env)
+        return ["roy_log_set_level(" + as_text(pair[0]) + ")", "int"]
+    if name == "log_to_file":
+        pair = g_expr(st, args[0], env)
+        if as_text(pair[1]) != "str":
+            return g_fail(st, "log_to_file() needs a path", "")
+        return ["roy_log_to_file(" + as_text(pair[0]) + ")", "int"]
+    if name == "re_match" or name == "re_find" or name == "re_find_all" or name == "re_split" or name == "re_groups":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str":
+            return g_fail(st, name + "() expects a pattern and text", "")
+        fn = "roy_re_match"
+        rt = "bool"
+        if name == "re_find":
+            fn = "roy_re_find"
+            rt = "str"
+        if name == "re_find_all":
+            fn = "roy_re_find_all"
+            rt = "val"
+        if name == "re_split":
+            fn = "roy_re_split"
+            rt = "val"
+        if name == "re_groups":
+            fn = "roy_re_groups"
+            rt = "val"
+        return [fn + "(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ")", rt]
+    if name == "re_replace":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair[1]) != "str" or as_text(pair2[1]) != "str" or as_text(pair3[1]) != "str":
+            return g_fail(st, "re_replace() expects a pattern, a replacement and text", "")
+        return ["roy_re_replace(" + as_text(pair[0]) + ", " + as_text(pair2[0]) + ", " + as_text(pair3[0]) + ")", "str"]
+    if name == "assert_eq":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        pair3 = g_expr(st, args[2], env)
+        if as_text(pair3[1]) != "str":
+            return g_fail(st, "assert_eq() expects two values and a text label", "")
+        av = g_val_of(st, as_text(pair[0]), g_infer(st, args[0], env))
+        bv = g_val_of(st, as_text(pair2[0]), g_infer(st, args[1], env))
+        return ["roy_check(roy_nv_same(" + av + ", " + bv + "), " + as_text(pair3[0]) + ")", "void"]
+    if name == "assert_true":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair2[1]) != "str":
+            return g_fail(st, "assert_true() expects a condition and a text label", "")
+        return ["roy_check((int64_t)(" + as_text(pair[0]) + "), " + as_text(pair2[0]) + ")", "void"]
+    if name == "assert_throws":
+        fn = g_callback(st, args[0], "assert_throws", list(), ["val"])
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair2[1]) != "str":
+            return g_fail(st, "assert_throws() expects a recipe and a text label", "")
+        return ["roy_check(roy_threw(" + fn + "), " + as_text(pair2[0]) + ")", "void"]
+    if name == "test_summary":
+        return ["(roy_test_summary(), 0)", "void"]
+    if name == "check":
+        pair = g_expr(st, args[0], env)
+        pair2 = g_expr(st, args[1], env)
+        if as_text(pair2[1]) != "str":
+            return g_fail(st, "check() expects a condition and a text label", "")
+        return ["roy_check((int64_t)(" + as_text(pair[0]) + "), " + as_text(pair2[0]) + ")", "void"]
+    if name == "exit":
+        pair = g_expr(st, args[0], env)
+        return ["roy_exit(" + as_text(pair[0]) + ")", "void"]
+    if name == "print":
+        return g_fail(st, "print() returns nothing and cannot be used as a value", "")
+    funcs = get(st, "funcs", dict())
+    if not has(funcs, name):
+        choices = builtins_list()
+        for fname in keys(funcs):
+            push(choices, as_text(fname))
+        near = g_did_you_mean(name, choices)
+        fh = g_foreign_hint(name)
+        if fh == "":
+            fh = g_dot_hint(name)
+        if fh == "":
+            if near != "":
+                fh = "did you mean '" + near + "'?"
+            else:
+                fh = "builtins are listed in `roy prompt`; user functions must be defined before use"
+        return g_fail(st, "unknown function '" + name + "'", fh)
+    f = get(funcs, name, dict())
+    params = get(f, "params", list())
+    if len(args) != len(params):
+        return g_fail(st, name + "() takes " + to_text(len(params)) + " args, got " + to_text(len(args)), "")
+    codes = list()
+    pi = 0
+    for arg_expr in args:
+        pair = g_expr(st, arg_expr, env)
+        pn = as_text(params[pi][0])
+        pt = as_text(params[pi][1])
+        arg_type = as_text(pair[1])
+        if arg_type != pt and pt != "val":
+            return g_fail(st, name + "(): arg " + pn + " expects " + pt + ", got " + arg_type, "")
+        c = as_text(pair[0])
+        if pt == "val":
+            c = g_val_of(st, c, arg_type)
+        push(codes, c)
+        pi = pi + 1
+    return [g_mangle(name) + "(" + join(codes, ", ") + ")", as_text(get(f, "ret", ""))]
+# -- import splice ------------------------------------------------------------
+# The port of splice_imports. Python keys a statement's line by the
+# statement object itself, so splicing just carries the lines along.
+# Roy has no object identity, so the splice rebuilds the lines dict
+# keyed by the final paths: each placed statement keeps the lines of
+# its own subtree, re-rooted under its final top-level path.
+
+def g_splice_expand(st: val, stmts: val, src_file: str, base_dir: str, seen: set, pkg_root: str, out: val) -> val:
+    files = get(st, "splice_files", dict())
+    i = 0
+    for s in stmts:
+        if g_tag(s) == "import":
+            path = as_text(s[1])
+            if starts_with(path, "pkg:"):
+                resolved = g_normpath(g_join_path(g_join_path(pkg_root, "roy_packages"), substr(path, 4, len(path) - 4) + "/main.roy"))
+            else:
+                resolved = g_normpath(g_join_path(base_dir, path))
+            if has(seen, resolved):
+                i = i + 1
+                continue
+            add(seen, resolved)
+            if not file_exists(resolved):
+                return g_fail(st, "cannot import '" + path + "': [Errno 2] No such file or directory: '" + resolved + "'", "")
+            sub_src = read_file(resolved)
+            sub_lex = lex_roy(sub_src)
+            sub_parse = parse_tokens(get(sub_lex, "toks", list()))
+            sub_errs = list()
+            for lp in get(sub_lex, "problems", list()):
+                lp["file"] = resolved
+                push(sub_errs, lp)
+            for pe in get(sub_parse, "errors", list()):
+                pe["file"] = resolved
+                push(sub_errs, pe)
+            if len(sub_errs) > 0:
+                return g_combine(st, sub_errs, "")
+            files[resolved] = sub_parse
+            g_splice_expand(st, get(sub_parse, "stmts", list()), resolved, path_dir(resolved), seen, pkg_root, out)
+        else:
+            push(out, [s, src_file, to_text(i)])
+        i = i + 1
+    return ""
+
+def g_splice_assign(st: val, out: val) -> val:
+    files = get(st, "splice_files", dict())
+    final_stmts = list()
+    final_lines = dict()
+    fi = 0
+    for triple in out:
+        s = triple[0]
+        src_file = as_text(triple[1])
+        orig_top = as_text(triple[2])
+        final_top = to_text(fi)
+        push(final_stmts, s)
+        sub_parse = get(files, src_file, dict())
+        sub_lines = get(sub_parse, "lines", dict())
+        for key in keys(sub_lines):
+            k = as_text(key)
+            if k == orig_top or starts_with(k, orig_top + "."):
+                final_key = final_top + substr(k, len(orig_top), len(k) - len(orig_top))
+                final_lines[final_key] = {"line": as_int(get(sub_lines, k, 0)), "file": src_file}
+        fi = fi + 1
+    return {"stmts": final_stmts, "lines": final_lines}
+
+def g_splice(st: val, main_stmts: val, main_lines: val, main_path: str, base_dir: str) -> val:
+    files = dict()
+    files[""] = {"stmts": main_stmts, "lines": main_lines}
+    st["splice_files"] = files
+    seen = set()
+    out = list()
+    g_splice_expand(st, main_stmts, "", base_dir, seen, base_dir, out)
+    return g_splice_assign(st, out)
+
+# -- entry point ---------------------------------------------------------------
+# Two phases, because the Python checker reports them differently. A
+# failure while collecting the functions (the __init__ phase) carries
+# no line number at all. A failure during emission is noted with the
+# line it was written on, and the whole list comes back sorted.
+
+def g_collect_defs_wrap() -> val:
+    st = g_state()
+    return g_collect_defs(st, get(st, "ast", list()))
+
+def g_gen_wrap() -> val:
+    st = g_state()
+    return g_gen(st)
+
+def gen_roy_c(stmts: val, lines: val, src_name: str) -> val:
+    st = new_gen_state(stmts, lines, src_name)
+    store("roy_gen_state", st)
+    r = attempt(g_collect_defs_wrap)
+    if not as_bool(get(r, "ok", False)):
+        prob = {"line": 0, "file": "", "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"c": "", "problems": [prob]}
+    r2 = attempt(g_gen_wrap)
+    if not as_bool(get(r2, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            return {"c": "", "problems": diags}
+        prob = {"line": as_int(get(st, "last_line", 0)), "file": as_text(get(st, "file", "")), "message": as_text(get(r2, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"c": "", "problems": [prob]}
+    return {"c": as_text(get(r2, "value", "")), "problems": []}

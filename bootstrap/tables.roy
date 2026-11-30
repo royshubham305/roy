@@ -1,0 +1,904 @@
+# Generated from roy.py by gen_tables.py. Do not edit by hand.
+# The C checker and codegen read these tables; `roy api` reads
+# the API table instead, which lives only in roy.py.
+
+def builtins_list() -> val:
+    b = list()
+    push(b, 'abs')
+    push(b, 'acos')
+    push(b, 'add')
+    push(b, 'add_seconds')
+    push(b, 'all')
+    push(b, 'any')
+    push(b, 'append_lines')
+    push(b, 'arena_begin')
+    push(b, 'arena_end')
+    push(b, 'arg')
+    push(b, 'arg_count')
+    push(b, 'args')
+    push(b, 'as_bool')
+    push(b, 'as_float')
+    push(b, 'as_int')
+    push(b, 'as_struct')
+    push(b, 'as_text')
+    push(b, 'asin')
+    push(b, 'ask')
+    push(b, 'ask_bool')
+    push(b, 'ask_float')
+    push(b, 'ask_int')
+    push(b, 'assert_eq')
+    push(b, 'assert_throws')
+    push(b, 'assert_true')
+    push(b, 'async')
+    push(b, 'atan')
+    push(b, 'atan2')
+    push(b, 'attempt')
+    push(b, 'await')
+    push(b, 'bools')
+    push(b, 'box')
+    push(b, 'cbrt')
+    push(b, 'ceil')
+    push(b, 'chacha_decrypt')
+    push(b, 'chacha_encrypt')
+    push(b, 'chacha_key')
+    push(b, 'channel')
+    push(b, 'char_at')
+    push(b, 'chars')
+    push(b, 'chdir')
+    push(b, 'check')
+    push(b, 'choice')
+    push(b, 'clamp')
+    push(b, 'clear')
+    push(b, 'concat')
+    push(b, 'contains')
+    push(b, 'contains_item')
+    push(b, 'copy')
+    push(b, 'copy_file')
+    push(b, 'cos')
+    push(b, 'cosh')
+    push(b, 'count_sub')
+    push(b, 'csrf_check')
+    push(b, 'csrf_token')
+    push(b, 'csv_dicts')
+    push(b, 'csv_from_dicts')
+    push(b, 'csv_parse')
+    push(b, 'csv_parse_line')
+    push(b, 'csv_quote')
+    push(b, 'csv_read')
+    push(b, 'csv_text')
+    push(b, 'csv_write')
+    push(b, 'cwd')
+    push(b, 'date_today')
+    push(b, 'day')
+    push(b, 'db_begin')
+    push(b, 'db_close')
+    push(b, 'db_commit')
+    push(b, 'db_exec')
+    push(b, 'db_open')
+    push(b, 'db_param')
+    push(b, 'db_query')
+    push(b, 'db_rollback')
+    push(b, 'defer')
+    push(b, 'del_key')
+    push(b, 'delete_file')
+    push(b, 'describe')
+    push(b, 'dict')
+    push(b, 'diff')
+    push(b, 'diff_seconds')
+    push(b, 'discard')
+    push(b, 'e')
+    push(b, 'ed25519_fingerprint')
+    push(b, 'ed25519_new_seed')
+    push(b, 'ed25519_publickey')
+    push(b, 'ed25519_sign')
+    push(b, 'ed25519_verify')
+    push(b, 'ends_with')
+    push(b, 'enumerate')
+    push(b, 'env_var')
+    push(b, 'exit')
+    push(b, 'exp')
+    push(b, 'fail')
+    push(b, 'file_exists')
+    push(b, 'file_size')
+    push(b, 'filter')
+    push(b, 'find')
+    push(b, 'first')
+    push(b, 'floats')
+    push(b, 'floor')
+    push(b, 'format')
+    push(b, 'format_time')
+    push(b, 'from_iso')
+    push(b, 'from_pairs')
+    push(b, 'gcd')
+    push(b, 'get')
+    push(b, 'group_by')
+    push(b, 'has')
+    push(b, 'hmac_sha256')
+    push(b, 'hour')
+    push(b, 'http_get')
+    push(b, 'http_headers')
+    push(b, 'http_post')
+    push(b, 'http_status')
+    push(b, 'hypot')
+    push(b, 'index_of')
+    push(b, 'insert')
+    push(b, 'intersect')
+    push(b, 'ints')
+    push(b, 'is_alpha')
+    push(b, 'is_digit')
+    push(b, 'is_dir')
+    push(b, 'is_inf')
+    push(b, 'is_nan')
+    push(b, 'is_number')
+    push(b, 'is_space')
+    push(b, 'iso')
+    push(b, 'items')
+    push(b, 'join')
+    push(b, 'json_ok')
+    push(b, 'json_parse')
+    push(b, 'json_pretty')
+    push(b, 'json_text')
+    push(b, 'key_at')
+    push(b, 'keys')
+    push(b, 'kind_of')
+    push(b, 'last_index_of')
+    push(b, 'lcm')
+    push(b, 'len')
+    push(b, 'line_at')
+    push(b, 'line_count')
+    push(b, 'lines')
+    push(b, 'list')
+    push(b, 'list_dir')
+    push(b, 'lock')
+    push(b, 'log')
+    push(b, 'log10')
+    push(b, 'log2')
+    push(b, 'log_debug')
+    push(b, 'log_error')
+    push(b, 'log_info')
+    push(b, 'log_set_level')
+    push(b, 'log_to_file')
+    push(b, 'log_warn')
+    push(b, 'lower')
+    push(b, 'make_dir')
+    push(b, 'map')
+    push(b, 'max')
+    push(b, 'max_of')
+    push(b, 'memory_used')
+    push(b, 'merge')
+    push(b, 'min')
+    push(b, 'min_of')
+    push(b, 'minute')
+    push(b, 'monotonic')
+    push(b, 'month')
+    push(b, 'mutex')
+    push(b, 'now')
+    push(b, 'pad_left')
+    push(b, 'pad_right')
+    push(b, 'pair')
+    push(b, 'parse_float')
+    push(b, 'parse_int')
+    push(b, 'parse_time')
+    push(b, 'password_check')
+    push(b, 'password_hash')
+    push(b, 'password_key')
+    push(b, 'path_abs')
+    push(b, 'path_base')
+    push(b, 'path_dir')
+    push(b, 'path_ext')
+    push(b, 'path_join')
+    push(b, 'pi')
+    push(b, 'platform')
+    push(b, 'pop')
+    push(b, 'pow')
+    push(b, 'print')
+    push(b, 'push')
+    push(b, 'rand_bool')
+    push(b, 'rand_float')
+    push(b, 'rand_int')
+    push(b, 're_find')
+    push(b, 're_find_all')
+    push(b, 're_groups')
+    push(b, 're_match')
+    push(b, 're_replace')
+    push(b, 're_split')
+    push(b, 'read_file')
+    push(b, 'read_line')
+    push(b, 'read_lines')
+    push(b, 'read_stdin')
+    push(b, 'recall')
+    push(b, 'recv')
+    push(b, 'reduce')
+    push(b, 'remove')
+    push(b, 'rename_file')
+    push(b, 'replace')
+    push(b, 'replace_all')
+    push(b, 'resolve')
+    push(b, 'reverse')
+    push(b, 'rmdir')
+    push(b, 'round')
+    push(b, 'run_command')
+    push(b, 'same')
+    push(b, 'sample')
+    push(b, 'second')
+    push(b, 'seed')
+    push(b, 'send')
+    push(b, 'serve')
+    push(b, 'session_new')
+    push(b, 'session_user')
+    push(b, 'session_valid')
+    push(b, 'set')
+    push(b, 'set_env')
+    push(b, 'sha256')
+    push(b, 'sha256_file')
+    push(b, 'sha512')
+    push(b, 'shuffle')
+    push(b, 'sign')
+    push(b, 'sin')
+    push(b, 'sinh')
+    push(b, 'sleep')
+    push(b, 'slice')
+    push(b, 'socket_close')
+    push(b, 'socket_connect')
+    push(b, 'socket_recv')
+    push(b, 'socket_send')
+    push(b, 'sort')
+    push(b, 'sort_by')
+    push(b, 'spawn')
+    push(b, 'split')
+    push(b, 'sqrt')
+    push(b, 'starts_with')
+    push(b, 'store')
+    push(b, 'str_repeat')
+    push(b, 'strip')
+    push(b, 'strs')
+    push(b, 'struct')
+    push(b, 'struct_name')
+    push(b, 'substr')
+    push(b, 'sum')
+    push(b, 'tan')
+    push(b, 'tanh')
+    push(b, 'test_summary')
+    push(b, 'third')
+    push(b, 'time_parts')
+    push(b, 'tmp_dir')
+    push(b, 'to_dict')
+    push(b, 'to_float')
+    push(b, 'to_int')
+    push(b, 'to_list')
+    push(b, 'to_pairs')
+    push(b, 'to_text')
+    push(b, 'to_tuple')
+    push(b, 'to_upper_first')
+    push(b, 'trim_end')
+    push(b, 'trim_start')
+    push(b, 'triple')
+    push(b, 'trunc')
+    push(b, 'ui_button')
+    push(b, 'ui_card')
+    push(b, 'ui_choice')
+    push(b, 'ui_heading')
+    push(b, 'ui_image')
+    push(b, 'ui_input')
+    push(b, 'ui_open')
+    push(b, 'ui_screen')
+    push(b, 'ui_show')
+    push(b, 'ui_text')
+    push(b, 'ui_toast')
+    push(b, 'ui_value')
+    push(b, 'union')
+    push(b, 'unlock')
+    push(b, 'upper')
+    push(b, 'url_decode')
+    push(b, 'url_encode')
+    push(b, 'uuid')
+    push(b, 'values')
+    push(b, 'wait')
+    push(b, 'warn')
+    push(b, 'weekday')
+    push(b, 'write_append')
+    push(b, 'write_file')
+    push(b, 'write_lines')
+    push(b, 'year')
+    push(b, 'zip')
+    return b
+
+def val_args_table() -> dict:
+    t = dict()
+    t['abs'] = 1
+    t['acos'] = 1
+    t['add'] = 2
+    t['add_seconds'] = 2
+    t['all'] = 2
+    t['any'] = 2
+    t['append_lines'] = 2
+    t['arena_begin'] = 0
+    t['arena_end'] = 0
+    t['arg'] = 1
+    t['arg_count'] = 0
+    t['args'] = 0
+    t['as_bool'] = 1
+    t['as_float'] = 1
+    t['as_int'] = 1
+    t['as_struct'] = 2
+    t['as_text'] = 1
+    t['asin'] = 1
+    t['ask'] = 1
+    t['ask_bool'] = 1
+    t['ask_float'] = 1
+    t['ask_int'] = 1
+    t['assert_eq'] = 3
+    t['assert_throws'] = 2
+    t['assert_true'] = 2
+    t['async'] = 1
+    t['atan'] = 1
+    t['atan2'] = 2
+    t['attempt'] = 1
+    t['await'] = 1
+    t['bools'] = 1
+    t['box'] = 1
+    t['cbrt'] = 1
+    t['ceil'] = 1
+    t['chacha_decrypt'] = 2
+    t['chacha_encrypt'] = 2
+    t['chacha_key'] = 0
+    t['channel'] = 0
+    t['char_at'] = 2
+    t['chars'] = 1
+    t['chdir'] = 1
+    t['check'] = 2
+    t['choice'] = 1
+    t['clamp'] = 3
+    t['clear'] = 1
+    t['concat'] = 2
+    t['contains'] = 2
+    t['contains_item'] = 2
+    t['copy'] = 1
+    t['copy_file'] = 2
+    t['cos'] = 1
+    t['cosh'] = 1
+    t['count_sub'] = 2
+    t['csrf_check'] = 4
+    t['csrf_token'] = 2
+    t['csv_dicts'] = 1
+    t['csv_from_dicts'] = 1
+    t['csv_parse'] = 1
+    t['csv_parse_line'] = 1
+    t['csv_quote'] = 1
+    t['csv_read'] = 1
+    t['csv_text'] = 1
+    t['csv_write'] = 2
+    t['cwd'] = 0
+    t['date_today'] = 0
+    t['day'] = 1
+    t['db_begin'] = 1
+    t['db_close'] = 1
+    t['db_commit'] = 1
+    t['db_exec'] = 2
+    t['db_open'] = 1
+    t['db_param'] = 3
+    t['db_query'] = 2
+    t['db_rollback'] = 1
+    t['defer'] = 1
+    t['del_key'] = 2
+    t['delete_file'] = 1
+    t['describe'] = 1
+    t['dict'] = 0
+    t['diff'] = 2
+    t['diff_seconds'] = 2
+    t['discard'] = 2
+    t['e'] = 0
+    t['ed25519_fingerprint'] = 1
+    t['ed25519_new_seed'] = 0
+    t['ed25519_publickey'] = 1
+    t['ed25519_sign'] = 2
+    t['ed25519_verify'] = 3
+    t['ends_with'] = 2
+    t['enumerate'] = 1
+    t['env_var'] = 1
+    t['exit'] = 1
+    t['exp'] = 1
+    t['fail'] = 1
+    t['file_exists'] = 1
+    t['file_size'] = 1
+    t['filter'] = 2
+    t['find'] = 2
+    t['first'] = 1
+    t['floats'] = 1
+    t['floor'] = 1
+    t['format'] = 2
+    t['format_time'] = 2
+    t['from_iso'] = 1
+    t['from_pairs'] = 1
+    t['gcd'] = 2
+    t['get'] = 3
+    t['group_by'] = 2
+    t['has'] = 2
+    t['hmac_sha256'] = 2
+    t['hour'] = 1
+    t['http_get'] = 1
+    t['http_headers'] = 1
+    t['http_post'] = 2
+    t['http_status'] = 1
+    t['hypot'] = 2
+    t['index_of'] = 2
+    t['insert'] = 3
+    t['intersect'] = 2
+    t['ints'] = 1
+    t['is_alpha'] = 1
+    t['is_digit'] = 1
+    t['is_dir'] = 1
+    t['is_inf'] = 1
+    t['is_nan'] = 1
+    t['is_number'] = 1
+    t['is_space'] = 1
+    t['iso'] = 1
+    t['items'] = 1
+    t['join'] = 2
+    t['json_ok'] = 1
+    t['json_parse'] = 1
+    t['json_pretty'] = 1
+    t['json_text'] = 1
+    t['key_at'] = 2
+    t['keys'] = 1
+    t['kind_of'] = 1
+    t['last_index_of'] = 2
+    t['lcm'] = 2
+    t['len'] = 1
+    t['line_at'] = 2
+    t['line_count'] = 1
+    t['lines'] = 1
+    t['list'] = 0
+    t['list_dir'] = 1
+    t['lock'] = 1
+    t['log'] = 1
+    t['log10'] = 1
+    t['log2'] = 1
+    t['log_debug'] = 1
+    t['log_error'] = 1
+    t['log_info'] = 1
+    t['log_set_level'] = 1
+    t['log_to_file'] = 1
+    t['log_warn'] = 1
+    t['lower'] = 1
+    t['make_dir'] = 1
+    t['map'] = 2
+    t['max'] = 2
+    t['max_of'] = 1
+    t['memory_used'] = 0
+    t['merge'] = 2
+    t['min'] = 2
+    t['min_of'] = 1
+    t['minute'] = 1
+    t['monotonic'] = 0
+    t['month'] = 1
+    t['mutex'] = 0
+    t['now'] = 0
+    t['pad_left'] = 2
+    t['pad_right'] = 2
+    t['pair'] = 2
+    t['parse_float'] = 1
+    t['parse_int'] = 1
+    t['parse_time'] = 2
+    t['password_check'] = 2
+    t['password_hash'] = 1
+    t['password_key'] = 2
+    t['path_abs'] = 1
+    t['path_base'] = 1
+    t['path_dir'] = 1
+    t['path_ext'] = 1
+    t['path_join'] = 2
+    t['pi'] = 0
+    t['platform'] = 0
+    t['pop'] = 1
+    t['pow'] = 2
+    t['push'] = 2
+    t['rand_bool'] = 0
+    t['rand_float'] = 0
+    t['rand_int'] = 2
+    t['re_find'] = 2
+    t['re_find_all'] = 2
+    t['re_groups'] = 2
+    t['re_match'] = 2
+    t['re_replace'] = 3
+    t['re_split'] = 2
+    t['read_file'] = 1
+    t['read_line'] = 0
+    t['read_lines'] = 1
+    t['read_stdin'] = 0
+    t['recall'] = 1
+    t['recv'] = 1
+    t['reduce'] = 3
+    t['remove'] = 2
+    t['rename_file'] = 2
+    t['replace'] = 3
+    t['replace_all'] = 3
+    t['resolve'] = 1
+    t['reverse'] = 1
+    t['rmdir'] = 1
+    t['round'] = 1
+    t['run_command'] = 1
+    t['same'] = 2
+    t['sample'] = 2
+    t['second'] = 1
+    t['seed'] = 1
+    t['send'] = 2
+    t['serve'] = 3
+    t['session_new'] = 2
+    t['session_user'] = 3
+    t['session_valid'] = 3
+    t['set'] = 0
+    t['set_env'] = 2
+    t['sha256'] = 1
+    t['sha256_file'] = 1
+    t['sha512'] = 1
+    t['shuffle'] = 1
+    t['sign'] = 1
+    t['sin'] = 1
+    t['sinh'] = 1
+    t['sleep'] = 1
+    t['slice'] = 3
+    t['socket_close'] = 1
+    t['socket_connect'] = 2
+    t['socket_recv'] = 1
+    t['socket_send'] = 2
+    t['sort'] = 1
+    t['sort_by'] = 2
+    t['spawn'] = 1
+    t['split'] = 2
+    t['sqrt'] = 1
+    t['starts_with'] = 2
+    t['store'] = 2
+    t['str_repeat'] = 2
+    t['strip'] = 1
+    t['strs'] = 1
+    t['struct'] = 2
+    t['struct_name'] = 1
+    t['substr'] = 3
+    t['sum'] = 1
+    t['tan'] = 1
+    t['tanh'] = 1
+    t['test_summary'] = 0
+    t['third'] = 1
+    t['time_parts'] = 1
+    t['tmp_dir'] = 0
+    t['to_dict'] = 1
+    t['to_float'] = 1
+    t['to_int'] = 1
+    t['to_list'] = 1
+    t['to_pairs'] = 1
+    t['to_text'] = 1
+    t['to_tuple'] = 1
+    t['to_upper_first'] = 1
+    t['trim_end'] = 1
+    t['trim_start'] = 1
+    t['triple'] = 3
+    t['trunc'] = 1
+    t['ui_button'] = 2
+    t['ui_card'] = 3
+    t['ui_choice'] = 2
+    t['ui_heading'] = 1
+    t['ui_image'] = 1
+    t['ui_input'] = 2
+    t['ui_open'] = 1
+    t['ui_screen'] = 1
+    t['ui_show'] = 0
+    t['ui_text'] = 1
+    t['ui_toast'] = 1
+    t['ui_value'] = 1
+    t['union'] = 2
+    t['unlock'] = 1
+    t['upper'] = 1
+    t['url_decode'] = 1
+    t['url_encode'] = 1
+    t['uuid'] = 0
+    t['values'] = 1
+    t['wait'] = 1
+    t['warn'] = 1
+    t['weekday'] = 1
+    t['write_append'] = 2
+    t['write_file'] = 2
+    t['write_lines'] = 2
+    t['year'] = 1
+    t['zip'] = 2
+    return t
+
+def val_shape_table() -> dict:
+    t = dict()
+    t['abs'] = 'abs(-3)'
+    t['acos'] = 'acos(1)'
+    t['add'] = 'add(s, "ada")'
+    t['add_seconds'] = 'add_seconds(now(), 3600)'
+    t['all'] = 'all(xs, is_big)'
+    t['any'] = 'any(xs, is_big)'
+    t['append_lines'] = 'append_lines("log.txt", lines)'
+    t['arena_begin'] = 'arena_begin()'
+    t['arena_end'] = 'arena_end()'
+    t['arg'] = 'arg(0)'
+    t['arg_count'] = 'arg_count()'
+    t['args'] = 'args()'
+    t['as_bool'] = 'as_bool(v)'
+    t['as_float'] = 'as_float(v)'
+    t['as_int'] = 'as_int(v)'
+    t['as_struct'] = 'as_struct(d, "Point")'
+    t['as_text'] = 'as_text(v)'
+    t['asin'] = 'asin(1)'
+    t['ask'] = 'ask("name? ")'
+    t['ask_bool'] = 'ask_bool("ready? ")'
+    t['ask_float'] = 'ask_float("weight? ")'
+    t['ask_int'] = 'ask_int("age? ")'
+    t['assert_eq'] = 'assert_eq(1 + 1, 2, "one plus one")'
+    t['assert_throws'] = 'assert_throws(bad_call, "it stops")'
+    t['assert_true'] = 'assert_true(1 < 2, "one is less than two")'
+    t['async'] = 'async(work)'
+    t['atan'] = 'atan(1)'
+    t['atan2'] = 'atan2(1, 1)'
+    t['attempt'] = 'attempt(try_it)'
+    t['await'] = 'await(f)'
+    t['bools'] = 'bools(10)'
+    t['box'] = 'box(3)'
+    t['cbrt'] = 'cbrt(27)'
+    t['ceil'] = 'ceil(2.5)'
+    t['chacha_decrypt'] = 'chacha_decrypt(key, data)'
+    t['chacha_encrypt'] = 'chacha_encrypt(key, "hello")'
+    t['chacha_key'] = 'chacha_key()'
+    t['channel'] = 'channel()'
+    t['char_at'] = 'char_at("hello", 0)'
+    t['chars'] = 'chars("abc")'
+    t['chdir'] = 'chdir("data")'
+    t['check'] = 'check(1 + 1 == 2, "one plus one")'
+    t['choice'] = 'choice(xs)'
+    t['clamp'] = 'clamp(5, 1, 10)'
+    t['clear'] = 'clear(xs)'
+    t['concat'] = 'concat(a, b)'
+    t['contains'] = 'contains("hello", "ell")'
+    t['contains_item'] = 'contains_item(xs, v)'
+    t['copy'] = 'copy(v)'
+    t['copy_file'] = 'copy_file("a.csv", "b.csv")'
+    t['cos'] = 'cos(1)'
+    t['cosh'] = 'cosh(1)'
+    t['count_sub'] = 'count_sub("banana", "a")'
+    t['csrf_check'] = 'csrf_check(token, "secret", session, 3600)'
+    t['csrf_token'] = 'csrf_token("secret", session)'
+    t['csv_dicts'] = 'csv_dicts(rows)'
+    t['csv_from_dicts'] = 'csv_from_dicts(dicts)'
+    t['csv_parse'] = 'csv_parse("a,b\n1,2")'
+    t['csv_parse_line'] = 'csv_parse_line("a,b")'
+    t['csv_quote'] = 'csv_quote("a,b")'
+    t['csv_read'] = 'csv_read("sheet.csv")'
+    t['csv_text'] = 'csv_text(rows)'
+    t['csv_write'] = 'csv_write("out.csv", rows)'
+    t['cwd'] = 'cwd()'
+    t['date_today'] = 'date_today()'
+    t['day'] = 'day(now())'
+    t['db_begin'] = 'db_begin(db)'
+    t['db_close'] = 'db_close(db)'
+    t['db_commit'] = 'db_commit(db)'
+    t['db_exec'] = 'db_exec(db, "CREATE TABLE t (a INT)")'
+    t['db_open'] = 'db_open("f.db")'
+    t['db_param'] = 'db_param(db, "SELECT * FROM t WHERE a = ?", [1])'
+    t['db_query'] = 'db_query(db, "SELECT * FROM t")'
+    t['db_rollback'] = 'db_rollback(db)'
+    t['defer'] = 'defer(clean_up)'
+    t['del_key'] = 'del_key(d, "name")'
+    t['delete_file'] = 'delete_file("a.txt")'
+    t['describe'] = 'describe(v)'
+    t['dict'] = 'dict()'
+    t['diff'] = 'diff(a, b)'
+    t['diff_seconds'] = 'diff_seconds(a, b)'
+    t['discard'] = 'discard(s, "ada")'
+    t['e'] = 'e()'
+    t['ed25519_fingerprint'] = 'ed25519_fingerprint(public)'
+    t['ed25519_new_seed'] = 'ed25519_new_seed()'
+    t['ed25519_publickey'] = 'ed25519_publickey(seed)'
+    t['ed25519_sign'] = 'ed25519_sign(seed, "hello")'
+    t['ed25519_verify'] = 'ed25519_verify(public, "hello", sig)'
+    t['ends_with'] = 'ends_with("hello", "lo")'
+    t['enumerate'] = 'enumerate(xs)'
+    t['env_var'] = 'env_var("HOME")'
+    t['exit'] = 'exit(0)'
+    t['exp'] = 'exp(1)'
+    t['fail'] = 'fail("that file is not there")'
+    t['file_exists'] = 'file_exists("a.txt")'
+    t['file_size'] = 'file_size("a.txt")'
+    t['filter'] = 'filter(xs, is_big)'
+    t['find'] = 'find("hello", "ell")'
+    t['first'] = 'first(t)'
+    t['floats'] = 'floats(10)'
+    t['floor'] = 'floor(2.5)'
+    t['format'] = 'format(1234.5, "money")'
+    t['format_time'] = 'format_time(now(), "%Y-%m-%d")'
+    t['from_iso'] = 'from_iso("2026-11-28")'
+    t['from_pairs'] = 'from_pairs(pairs)'
+    t['gcd'] = 'gcd(12, 18)'
+    t['get'] = 'get(d, "name", 0)'
+    t['group_by'] = 'group_by(xs, key_of)'
+    t['has'] = 'has(d, "name")'
+    t['hmac_sha256'] = 'hmac_sha256("key", "msg")'
+    t['hour'] = 'hour(now())'
+    t['http_get'] = 'http_get("http://example.com")'
+    t['http_headers'] = 'http_headers("http://example.com")'
+    t['http_post'] = 'http_post("http://example.com", "hello")'
+    t['http_status'] = 'http_status("http://example.com")'
+    t['hypot'] = 'hypot(3, 4)'
+    t['index_of'] = 'index_of(xs, v)'
+    t['insert'] = 'insert(xs, 1, v)'
+    t['intersect'] = 'intersect(a, b)'
+    t['ints'] = 'ints(10)'
+    t['is_alpha'] = 'is_alpha("abc")'
+    t['is_digit'] = 'is_digit("42")'
+    t['is_dir'] = 'is_dir("data")'
+    t['is_inf'] = 'is_inf(x)'
+    t['is_nan'] = 'is_nan(x)'
+    t['is_number'] = 'is_number("42")'
+    t['is_space'] = 'is_space("   ")'
+    t['iso'] = 'iso(now())'
+    t['items'] = 'items(d)'
+    t['join'] = 'join(xs, ", ")'
+    t['json_ok'] = 'json_ok(text)'
+    t['json_parse'] = 'json_parse(text)'
+    t['json_pretty'] = 'json_pretty(d)'
+    t['json_text'] = 'json_text(d)'
+    t['key_at'] = 'key_at(d, i)'
+    t['keys'] = 'keys(d)'
+    t['kind_of'] = 'kind_of(v)'
+    t['last_index_of'] = 'last_index_of("banana", "a")'
+    t['lcm'] = 'lcm(4, 6)'
+    t['len'] = 'len(xs)'
+    t['line_at'] = 'line_at("a.txt", 0)'
+    t['line_count'] = 'line_count("a.txt")'
+    t['lines'] = 'lines("a\nb")'
+    t['list'] = 'list()'
+    t['list_dir'] = 'list_dir("data")'
+    t['lock'] = 'lock(m)'
+    t['log'] = 'log(10)'
+    t['log10'] = 'log10(100)'
+    t['log2'] = 'log2(8)'
+    t['log_debug'] = 'log_debug("a detail")'
+    t['log_error'] = 'log_error("it broke")'
+    t['log_info'] = 'log_info("started")'
+    t['log_set_level'] = 'log_set_level(0)'
+    t['log_to_file'] = 'log_to_file("app.log")'
+    t['log_warn'] = 'log_warn("careful")'
+    t['lower'] = 'lower("ABC")'
+    t['make_dir'] = 'make_dir("data")'
+    t['map'] = 'map(xs, double_it)'
+    t['max'] = 'max(2, 3)'
+    t['max_of'] = 'max_of(xs)'
+    t['memory_used'] = 'memory_used()'
+    t['merge'] = 'merge(d, other)'
+    t['min'] = 'min(2, 3)'
+    t['min_of'] = 'min_of(xs)'
+    t['minute'] = 'minute(now())'
+    t['monotonic'] = 'monotonic()'
+    t['month'] = 'month(now())'
+    t['mutex'] = 'mutex()'
+    t['now'] = 'now()'
+    t['pad_left'] = 'pad_left("42", 5)'
+    t['pad_right'] = 'pad_right("42", 5)'
+    t['pair'] = 'pair(1, "two")'
+    t['parse_float'] = 'parse_float("3.5")'
+    t['parse_int'] = 'parse_int("42")'
+    t['parse_time'] = 'parse_time("2026-11-28", "%Y-%m-%d")'
+    t['password_check'] = 'password_check("hunter2", stored)'
+    t['password_hash'] = 'password_hash("hunter2")'
+    t['password_key'] = 'password_key("hunter2", "salt")'
+    t['path_abs'] = 'path_abs("data/sheet.csv")'
+    t['path_base'] = 'path_base("data/sheet.csv")'
+    t['path_dir'] = 'path_dir("data/sheet.csv")'
+    t['path_ext'] = 'path_ext("data/sheet.csv")'
+    t['path_join'] = 'path_join("data", "sheet.csv")'
+    t['pi'] = 'pi()'
+    t['platform'] = 'platform()'
+    t['pop'] = 'pop(xs)'
+    t['pow'] = 'pow(2, 10)'
+    t['push'] = 'push(xs, 5)'
+    t['rand_bool'] = 'rand_bool()'
+    t['rand_float'] = 'rand_float()'
+    t['rand_int'] = 'rand_int(1, 6)'
+    t['re_find'] = 're_find("[0-9]+", "abc123")'
+    t['re_find_all'] = 're_find_all("[0-9]+", "a1 b22")'
+    t['re_groups'] = 're_groups("([a-z]+)([0-9]+)", "abc123")'
+    t['re_match'] = 're_match("[0-9]+", "abc123")'
+    t['re_replace'] = 're_replace("[0-9]+", "#", "a1 b22")'
+    t['re_split'] = 're_split("[, ]+", "a, b c")'
+    t['read_file'] = 'read_file("a.txt")'
+    t['read_line'] = 'read_line()'
+    t['read_lines'] = 'read_lines("log.txt")'
+    t['read_stdin'] = 'read_stdin()'
+    t['recall'] = 'recall("board")'
+    t['recv'] = 'recv(ch)'
+    t['reduce'] = 'reduce(xs, add_up, 0)'
+    t['remove'] = 'remove(xs, 1)'
+    t['rename_file'] = 'rename_file("a.csv", "b.csv")'
+    t['replace'] = 'replace("aaa", "a", "b")'
+    t['replace_all'] = 'replace_all("aaa", "a", "b")'
+    t['resolve'] = 'resolve("example.com")'
+    t['reverse'] = 'reverse(xs)'
+    t['rmdir'] = 'rmdir("old")'
+    t['round'] = 'round(2.5)'
+    t['run_command'] = 'run_command("echo hi")'
+    t['same'] = 'same(a, b)'
+    t['sample'] = 'sample(xs, 2)'
+    t['second'] = 'second(t)'
+    t['seed'] = 'seed(42)'
+    t['send'] = 'send(ch, box(1))'
+    t['serve'] = 'serve(8080, hello, 1)'
+    t['session_new'] = 'session_new("secret", "shubham")'
+    t['session_user'] = 'session_user(token, "secret", 3600)'
+    t['session_valid'] = 'session_valid(token, "secret", 3600)'
+    t['set'] = 'set()'
+    t['set_env'] = 'set_env("HOME", "/home/roy")'
+    t['sha256'] = 'sha256("abc")'
+    t['sha256_file'] = 'sha256_file("a.txt")'
+    t['sha512'] = 'sha512("abc")'
+    t['shuffle'] = 'shuffle(xs)'
+    t['sign'] = 'sign(-3)'
+    t['sin'] = 'sin(1)'
+    t['sinh'] = 'sinh(1)'
+    t['sleep'] = 'sleep(1)'
+    t['slice'] = 'slice(xs, 1, 3)'
+    t['socket_close'] = 'socket_close(s)'
+    t['socket_connect'] = 'socket_connect("example.com", 80)'
+    t['socket_recv'] = 'socket_recv(s)'
+    t['socket_send'] = 'socket_send(s, "hi")'
+    t['sort'] = 'sort(xs)'
+    t['sort_by'] = 'sort_by(xs, key_of)'
+    t['spawn'] = 'spawn(work)'
+    t['split'] = 'split("a,b", ",")'
+    t['sqrt'] = 'sqrt(2)'
+    t['starts_with'] = 'starts_with("hello", "he")'
+    t['store'] = 'store("board", board)'
+    t['str_repeat'] = 'str_repeat("ab", 3)'
+    t['strip'] = 'strip("  hi  ")'
+    t['strs'] = 'strs(10)'
+    t['struct'] = 'struct("Point", pairs)'
+    t['struct_name'] = 'struct_name(s)'
+    t['substr'] = 'substr("hello", 1, 3)'
+    t['sum'] = 'sum(xs)'
+    t['tan'] = 'tan(1)'
+    t['tanh'] = 'tanh(1)'
+    t['test_summary'] = 'test_summary()'
+    t['third'] = 'third(t)'
+    t['time_parts'] = 'time_parts(now())'
+    t['tmp_dir'] = 'tmp_dir()'
+    t['to_dict'] = 'to_dict(s)'
+    t['to_float'] = 'to_float("3.5")'
+    t['to_int'] = 'to_int("42")'
+    t['to_list'] = 'to_list(s)'
+    t['to_pairs'] = 'to_pairs(d)'
+    t['to_text'] = 'to_text(42)'
+    t['to_tuple'] = 'to_tuple(xs)'
+    t['to_upper_first'] = 'to_upper_first("hello")'
+    t['trim_end'] = 'trim_end("hi  ")'
+    t['trim_start'] = 'trim_start("  hi")'
+    t['triple'] = 'triple(1, 2, 3)'
+    t['trunc'] = 'trunc(2.7)'
+    t['ui_button'] = 'ui_button("Send", send_it)'
+    t['ui_card'] = 'ui_card("Web", "...", "from $20")'
+    t['ui_choice'] = 'ui_choice("service", names)'
+    t['ui_heading'] = 'ui_heading("Services")'
+    t['ui_image'] = 'ui_image("logo")'
+    t['ui_input'] = 'ui_input("name", "Full name")'
+    t['ui_open'] = 'ui_open("https://example.com")'
+    t['ui_screen'] = 'ui_screen("Home")'
+    t['ui_show'] = 'ui_show()'
+    t['ui_text'] = 'ui_text("hello")'
+    t['ui_toast'] = 'ui_toast("Saved.")'
+    t['ui_value'] = 'ui_value("name")'
+    t['union'] = 'union(a, b)'
+    t['unlock'] = 'unlock(m)'
+    t['upper'] = 'upper("abc")'
+    t['url_decode'] = 'url_decode("a%20b%26c")'
+    t['url_encode'] = 'url_encode("a b&c")'
+    t['uuid'] = 'uuid()'
+    t['values'] = 'values(d)'
+    t['wait'] = 'wait(t)'
+    t['warn'] = 'warn("careful")'
+    t['weekday'] = 'weekday(now())'
+    t['write_append'] = 'write_append("log.txt", "hi")'
+    t['write_file'] = 'write_file("a.txt", "hi")'
+    t['write_lines'] = 'write_lines("out.txt", lines)'
+    t['year'] = 'year(now())'
+    t['zip'] = 'zip(xs, ys)'
+    return t

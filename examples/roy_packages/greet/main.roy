@@ -1,0 +1,3 @@
+# Say hello to a name.
+def greet(name: str) -> str:
+    return "hello, " + name

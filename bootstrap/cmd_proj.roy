@@ -1,0 +1,227 @@
+# `roy agents`, `roy project` and `roy doc`. Recipes only, no top
+# level code. agents is a plain command (it ignores --json, like
+# Python); project is a print-only command; doc writes .md files.
+import "../royc.roy"
+import "cmd_json.roy"
+import "cmd_misc.roy"
+import "cmd_libapi.roy"
+import "cmd_text.roy"
+import "phaseb_data.roy"
+import "phaseb_api.roy"
+
+def phaseb_repr_sq(s: str) -> str:
+    return "'" + s + "'"
+
+def phaseb_is_name_char(c: str) -> bool:
+    if len(c) != 1:
+        return False
+    if is_alpha(c) or is_digit(c):
+        return True
+    if c == "-" or c == "_":
+        return True
+    return False
+
+def phaseb_valid_project_name(name: str) -> bool:
+    if name == "":
+        return False
+    first = substr(name, 0, 1)
+    if not is_alpha(first):
+        return False
+    for ch in name:
+        if not phaseb_is_name_char(ch):
+            return False
+    return True
+
+def phaseb_cmd_agents(args: val, json_mode: bool) -> int:
+    where = "AGENTS.md"
+    out_idx = -1
+    for i in range(len(args)):
+        if as_text(args[i]) == "--out":
+            out_idx = i
+    if out_idx >= 0:
+        if out_idx + 1 >= len(args):
+            return phaseb_cli_error("agents", "", "--out needs a file name", "like `roy agents --out AGENTS.md`", 1, json_mode)
+        where = as_text(args[out_idx + 1])
+    do_write = False
+    for a in args:
+        if as_text(a) == "--write" or as_text(a) == "-w":
+            do_write = True
+    if where != "AGENTS.md":
+        do_write = True
+    if do_write:
+        if file_exists(where) or is_dir(where):
+            if not contains(join(args, " "), "--force"):
+                return phaseb_cli_error("agents", "", phaseb_repr_sq(where) + " already exists", "add --force to replace it, or edit the file by hand", 1, json_mode)
+        write_file(where, phaseb_agents_md())
+        print("wrote " + where + " (" + to_text(len(phaseb_agents_md())) + " bytes)")
+        return 0
+    phaseb_print_exact(phaseb_agents_md())
+    return 0
+
+def phaseb_cmd_project(args: val, json_mode: bool) -> int:
+    name = ""
+    if len(args) > 0:
+        name = as_text(args[0])
+    if name == "":
+        return phaseb_print_only("project", 1, "usage: roy project myapp\n", json_mode)
+    if not phaseb_valid_project_name(name):
+        return phaseb_cli_error("project", name, phaseb_repr_sq(name) + " is not a project name", "start with a letter; use letters, digits, - and _", 1, json_mode)
+    if file_exists(name) or is_dir(name):
+        return phaseb_cli_error("project", name, phaseb_repr_sq(name) + " already exists", "choose another name, or edit the files already there", 1, json_mode)
+    phaseb_make_dirs(name + "/lib")
+    phaseb_make_dirs(name + "/tests")
+    write_file(name + "/AGENTS.md", phaseb_agents_md())
+    write_file(name + "/README.md", replace(phaseb_project_readme_tpl(), "NAME", name))
+    write_file(name + "/roy.toml", "[package]\nname = \"" + name + "\"\nversion = \"0.1.0\"\ndescription = \"\"\n\n[dependencies]\n")
+    write_file(name + "/main.roy", replace(phaseb_project_main_tpl(), "NAME", name))
+    write_file(name + "/lib/helpers.roy", phaseb_project_helpers())
+    write_file(name + "/tests/main.roy", phaseb_project_test())
+    out = "created " + name + "/\n  AGENTS.md\n  README.md\n  lib/helpers.roy\n  main.roy\n  roy.toml\n  tests/main.roy\n\nnext:\n  cd " + name + "\n  roy main.roy\n  roy test\n"
+    return phaseb_print_only("project", 0, out, json_mode)
+
+def phaseb_doc_file_lines(path: str) -> val:
+    src = read_file(path)
+    src_lines = lines(src)
+    lexed = lex_roy(src)
+    parsed = parse_tokens(get(lexed, "toks", list()))
+    errs = get(parsed, "errors", list())
+    lex_errs = get(lexed, "problems", list())
+    if len(lex_errs) > 0:
+        errs = lex_errs
+    if len(errs) > 0:
+        first = errs[0]
+        return {"ok": False, "message": as_text(get(first, "message", "unknown error")), "hint": as_text(get(first, "hint", "")), "lines": list()}
+    stmts = get(parsed, "stmts", list())
+    line_map = get(parsed, "lines", dict())
+    out = list()
+    push(out, "## " + path_base(path))
+    push(out, "")
+    for i in range(len(stmts)):
+        s = stmts[i]
+        if as_text(s[0]) != "def":
+            continue
+        name = as_text(s[1])
+        ps = s[2]
+        params = list()
+        for pair in ps:
+            push(params, as_text(pair[0]) + ": " + as_text(pair[1]))
+        params_s = join(params, ", ")
+        if params_s == "":
+            params_s = "nothing"
+        ret = s[3]
+        ret_s = ""
+        if kind_of(ret) == "str" and as_text(ret) != "":
+            ret_s = " -> " + as_text(ret)
+        push(out, "### `" + name + "(" + params_s + ")" + ret_s + "`")
+        push(out, "")
+        line_no = as_int(get(line_map, to_text(i), 0))
+        comment = list()
+        j = line_no - 2
+        while j >= 0 and starts_with(strip(as_text(src_lines[j])), "#"):
+            raw = strip(as_text(src_lines[j]))
+            raw = substr(raw, 1, len(raw) - 1)
+            push(comment, strip(raw))
+            j = j - 1
+        k = len(comment) - 1
+        while k >= 0:
+            push(out, as_text(comment[k]))
+            k = k - 1
+        if len(comment) > 0:
+            push(out, "")
+    if len(out) == 2:
+        push(out, "No recipes in this file.")
+        push(out, "")
+    return {"ok": True, "message": "", "hint": "", "lines": out}
+
+def phaseb_walk_nv(dir: str, files: val) -> val:
+    for e in list_dir(dir):
+        name = as_text(e)
+        if name == "roy_packages" or name == ".git":
+            continue
+        path = dir + "/" + name
+        if is_dir(path):
+            phaseb_walk_nv(path, files)
+        elif ends_with(name, ".roy"):
+            push(files, path)
+    return files
+
+def phaseb_cmd_doc(args: val, json_mode: bool) -> int:
+    has_api = False
+    has_project = False
+    named = ""
+    for a in args:
+        if as_text(a) == "--api":
+            has_api = True
+        elif as_text(a) == "--project":
+            has_project = True
+        elif not starts_with(as_text(a), "-") and named == "":
+            named = as_text(a)
+    if has_api:
+        entries = phaseb_api_entries()
+        names = list()
+        for e in entries:
+            push(names, as_text(get(e, "name", "")))
+        sort(names)
+        by_name = dict()
+        for e in entries:
+            by_name[as_text(get(e, "name", ""))] = e
+        groups = list()
+        for n in names:
+            g = as_text(get(get(by_name, as_text(n), dict()), "group", ""))
+            if not contains(join(groups, "\n"), g):
+                push(groups, g)
+        sort(groups)
+        doc_lines = list()
+        push(doc_lines, "# Roy builtins")
+        push(doc_lines, "")
+        push(doc_lines, "Every builtin, grouped the way `roy api` groups it. Generated by `roy doc --api`.")
+        push(doc_lines, "")
+        for group in groups:
+            push(doc_lines, "## " + as_text(group))
+            push(doc_lines, "")
+            for n in names:
+                e = get(by_name, as_text(n), dict())
+                if as_text(get(e, "group", "")) == as_text(group):
+                    push(doc_lines, "### `" + as_text(get(e, "call", "")) + "` -> " + as_text(get(e, "returns", "")))
+                    push(doc_lines, "")
+                    push(doc_lines, as_text(get(e, "means", "")))
+                    push(doc_lines, "")
+        write_file("API.md", join(doc_lines, "\n"))
+        print("wrote API.md")
+        return 0
+    if has_project:
+        found = phaseb_walk_nv(".", list())
+        sort(found)
+        if len(found) == 0:
+            return phaseb_cli_error("doc", "", "no .roy files here", "run it inside a project", 1, json_mode)
+        doc_lines = list()
+        push(doc_lines, "# Project docs")
+        push(doc_lines, "")
+        push(doc_lines, "Generated by `roy doc --project`.")
+        push(doc_lines, "")
+        for fpath in found:
+            got = phaseb_doc_file_lines(as_text(fpath))
+            if not as_bool(get(got, "ok", False)):
+                return phaseb_cli_error("doc", as_text(fpath), as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+            for row in get(got, "lines", list()):
+                push(doc_lines, as_text(row))
+        write_file("DOCS.md", join(doc_lines, "\n"))
+        print("wrote DOCS.md (" + to_text(len(found)) + " files)")
+        return 0
+    if named == "" and len(args) == 0:
+        return phaseb_cli_error("doc", "", "roy doc needs a file", "try `roy doc main.roy` or `roy doc --project`", 1, json_mode)
+    path = named
+    if path == "":
+        path = as_text(args[0])
+    if not file_exists(path) and not is_dir(path):
+        return phaseb_cli_error("doc", named, "cannot find " + path, "check the name", 1, json_mode)
+    got = phaseb_doc_file_lines(path)
+    if not as_bool(get(got, "ok", False)):
+        return phaseb_cli_error("doc", path, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+    stem = path
+    if ends_with(stem, ".roy"):
+        stem = substr(stem, 0, len(stem) - 4)
+    out_path = stem + ".md"
+    write_file(out_path, join(get(got, "lines", list()), "\n"))
+    print("wrote " + out_path)
+    return 0

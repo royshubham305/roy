@@ -1,0 +1,8 @@
+# A parallel loop: each iteration writes its own slot, so no two threads
+# share a value. The serial twin is parsum_serial.roy, same work, plain for.
+n = 50000000
+out = floats(n)
+parallel for i in range(n):
+    x = i * 0.0000001
+    out[i] = x * x + x * 3.0 + 1.0
+print(out[n - 1])
