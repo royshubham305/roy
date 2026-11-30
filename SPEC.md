@@ -1673,10 +1673,7 @@ jpg, svg and txt. `file_response(path)` builds the record, and
 as text, so a path that climbs out with `..` or a missing file still
 answers 404, and a file that cannot be opened answers 404 too.
 `img_tag(src, alt)`, `video_tag(src)` and `audio_tag(src)` write the
-HTML tags for the media. The CC Foundation Web site in
-`examples/ccfweb.roy` now shows the real logo, a hero image and a short
-video on its home page, and all three were checked live with curl:
-200, the right type, and the bytes identical to the file on disk.
+HTML tags for the media.
 `tests/web.roy` serves a PNG and an MP4 and checks the status, the type
 and the content length against the file size.
 
