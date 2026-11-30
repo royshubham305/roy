@@ -1185,7 +1185,7 @@ roy install/update/debug               reserved (exit 3 — not available yet)
 `roy` is a thin executable wrapper around `roy.py`; both work. Only Python 3
 and a C compiler (`cc`, gcc or clang) are required. The LLVM backend (§12.8)
 is optional: it needs clang plus the LLVM tools (`llvm-as`, `llvm-link`, `opt`,
-`llc`) installed on the machine, and `roy doctor` reports them present or
+`llc`, and `llvm-profdata` for `--pgo`) installed on the machine, and `roy doctor` reports them present or
 missing in one row without failing the C toolchain when they are absent.
 
 ### 12.0 Machine mode: `--json` and fixed exit codes
@@ -1374,9 +1374,17 @@ must print the same stdout, the same stderr and exit with the same code.
 ```bash
 roy llvm prog.roy                 # print the .ll IR; needs no LLVM tools
 roy llvm prog.roy --json          # the IR in the emit envelope (file, bytes, lines, code)
+roy llvm prog.roy --debug         # print the IR with DWARF debug info (-g works too)
 roy run  prog.roy --llvm          # build through LLVM and run
 roy build prog.roy --llvm -o app  # build through LLVM; --fast maps to opt/llc -O3
+roy build prog.roy --llvm --debug -o app  # debug build: -O0 with DWARF
+roy debug prog.roy --llvm [--trace]  # run with a line trace and call stack, via LLVM
+roy gdb prog.roy 5 [--llvm]       # open gdb, stop at Roy line 5 (DWARF, not #line)
+roy lldb prog.roy 5 [--llvm]      # open lldb, stop at Roy line 5
 roy test tests --llvm            # run the suite through LLVM
+roy test tests --llvm --lto      # the suite through LLVM, with LTO or PGO
+roy build prog.roy --llvm --lto --pgo -o app  # LTO and PGO work under --llvm too
+roy bench --llvm                 # the benchmarks through the LLVM backend
 roy doctor                       # the llvm row reports the tools, or MISSING
 ```
 
@@ -1394,17 +1402,62 @@ way. The self-hosted CLI keeps `--llvm` Python-only.
 
 What it is not, in v1 (0.38):
 
-- No debug info: the `.ll` carries no `!dbg` metadata and no DWARF, so
-  `roy debug`, `roy gdb` and `roy lldb` stay C-only.
-- `--lto` and `--pgo` are refused with `--llvm`, with a clear sentence.
+- Debug info works under LLVM (0.38, stage 8): `roy llvm --debug` emits
+  DWARF 4 (module flags, DICompileUnit, DISubprogram, DILocation on every
+  instruction, DIVariable for locals), `roy debug --llvm [--trace]`
+  prints the Roy line and the call stack, and `roy gdb` / `lldb` with
+  `--llvm` stop at Roy lines and show variables. Limits, all honest:
+  statement-level granularity only (expressions carry no line numbers);
+  a Roy line that generates no instruction is not a valid breakpoint
+  line, same as the C path; `str`, arrays, records and `val` are opaque
+  pointers in IR, so the debugger shows the pointer, not the value
+  (pretty-printers are separate work); a debug build is `-O0`, and the
+  binary is a little bigger (measured: 133,328 bytes vs 128,024 for
+  `llvm_fib.roy`, the runtime dominates). Debugger-visible names are
+  the plain Roy names (`print total`, `print n`), not the C backend's
+  `b_<name>` form: locals are SSA temporaries in IR, and DWARF names
+  them as written. A debug build goes through `llc -filetype=obj`
+  instead of assembly, because GNU as 2.42 cannot assemble llc's DWARF
+  assembly on this machine (it rejects `.file 1 "dir" "file"` for any
+  file number but 0); the object file carries the same DWARF.
+- `--lto` and `--pgo` work under `--llvm` (0.38, stage 8). LTO is
+  accepted with no pipeline change, and that is honest, not a no-op
+  flag: the pipeline already links the user module and the runtime
+  module into one module before running `opt`, so the merged-module
+  optimisation is link-time optimisation for this codebase (only two
+  modules, already optimised together). `roy bench --llvm` measures
+  it: `--llvm --lto` times within a few percent of plain `--llvm` on
+  most benchmarks across runs (see bench/RESULTS_LLVM.md); single-run
+  outliers occur and do not repeat on the same benchmark (mapbench
+  +20% in one Phase C run, sieve +24% in another), which is measurement
+  noise on a shared machine, not a repeatable regression. PGO wins
+  nowhere on these benchmarks: it is slower than `-O2` on fib and
+  mapbench in every run so far (up to +12%), slower on sieve in two of
+  three Phase C runs, and within noise on loop. PGO mirrors the C backend's
+  two-stage shape, but through the clang driver, which owns the pass
+  wiring: the driver instruments the linked module
+  (`-fprofile-generate`), the training run writes
+  `roy-<pid>.profraw` (run with `LLVM_PROFILE_FILE` set, so nothing
+  lands in the current directory), `llvm-profdata merge` builds the
+  profile, and the driver applies it (`-fprofile-use`) to the same
+  linked module. The merged profile lives durably under
+  `~/.roy/llvm/pgo/<sha256-of-source-and-opt-level>/roy.profdata`,
+  with the raw `.profraw` files next to it for `llvm-profdata show`;
+  the key makes staleness impossible by construction, and stage 8
+  always regenerates (no reuse shortcut). `--lto --pgo` together
+  work, as in the C backend. A non-zero training run raises the C
+  backend's sentence ("the profiling run failed, so there is no
+  profile to build with"). A training run with no arguments may not
+  exercise the hot paths; that is the same limitation as the C
+  backend, and no training inputs are invented. `llvm-profdata` is
+  only required for `--pgo`; a plain `--llvm` build does not need it.
 - A parallel `for` runs serially under LLVM, as it does under TinyCC.
   Observable behaviour is preserved for every legal program, because each
   iteration must write its own slot; wall-clock time is not.
 - `cbrt` of a literal is folded to the correctly-rounded value (gcc folds it
   with MPFR at compile time; glibc's runtime `cbrt(27.0)` is
-  `3.0000000000000004`), but `cbrt` of a constant-propagated variable is
-  not: `n = 27; cbrt(n) == 3` is true under C and false under LLVM. Matching
-  that case needs constant propagation in the LLVM generator.
+  `3.0000000000000004`), and so is `cbrt` of a constant-propagated
+  variable (stage 8: `n = 27; cbrt(n) == 3` is true under LLVM too).
 - The runtime bitcode is compiled at `-O0`, not `-O2`: clang 18 `-O2`
   miscompiles this runtime (`roy_lines("a\nb")` gave `["","",""]`,
   `describe("hi")` gave `nothing`), proved to be in clang's `-O2` IR
@@ -2246,11 +2299,12 @@ it did before, with `cc` when one is present.
   written, which is what keeps `"{" + name + "}"` working.
 - `roy repl` has no `.exit` verb; Ctrl-D (or Ctrl-C) ends it.
 - The LLVM backend (§12.8) is opt-in; the C backend stays the default.
-  Known v1 gaps: no debug info (debug/gdb/lldb stay C-only), `--lto` and
-  `--pgo` are refused with `--llvm`, a parallel `for` runs serially,
-  `cbrt` of a constant-propagated variable does not match C
-  (`n = 27; cbrt(n) == 3` is true under C, false under LLVM), only LLVM 18
-  has been tested, and the standalone binary cannot carry the LLVM tools.
+  Since 0.38 stage 8, debug info works under LLVM (`roy debug`/`gdb`/
+  `lldb` with `--llvm`, DWARF 4), `--lto` and `--pgo` work with `--llvm`,
+  and `cbrt` of a constant-propagated variable matches C (`n = 27;
+  cbrt(n) == 3` is true under LLVM too). What remains: a parallel `for`
+  runs serially, only LLVM 18 has been tested, and the standalone binary
+  cannot carry the LLVM tools.
   Comparing an `int` to a `str` with `==` is still a checker gap: it
   segfaults the generated C, and the LLVM behaviour for it is unverified.
 - Roy does not sandbox programs: they run with the user's file permissions.
