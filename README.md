@@ -93,13 +93,14 @@ Roy also has an opt-in LLVM backend (`roy llvm`, `roy run --llvm`,
 it emits LLVM IR from the same checker and links the same runtime as
 bitcode, so a program prints the same output under both backends. The C
 backend stays the default. LLVM needs clang plus `llvm-as`, `llvm-link`,
-`opt` and `llc` installed (tested with LLVM 18.1.3); `roy doctor`
+`opt` and `llc` installed (tested with LLVM 18.1.3, `llvm-profdata` for
+`--pgo`); `roy doctor`
 reports them present or missing without failing the C toolchain, and
 the standalone binary cannot carry them, so `--llvm` from it depends on
-the tools being on the machine. In v1 there is no debug info
-(`debug`/`gdb`/`lldb` stay C-only), `--lto`/`--pgo` are refused with
-`--llvm`, a parallel `for` runs serially, and `cbrt` of a
-constant-propagated variable does not match C.
+the tools being on the machine. Since 0.38 stage 8, debug info works
+under LLVM (`roy debug`/`gdb`/`lldb` with `--llvm`), `--lto` and
+`--pgo` work with `--llvm`, and `cbrt` of a constant-propagated variable
+matches C; a parallel `for` still runs serially.
 
 `bench/run.py` times the same algorithm in Roy, C++ and Python.
 

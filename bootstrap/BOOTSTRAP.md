@@ -3625,3 +3625,241 @@ GitHub until the renamed tree is verified. The earlier stage sections
 above are history and stay as written: they describe Nova at the
 time. From here on, the language is Roy, the compiler is roy.py,
 the command is `roy`, and programs end in .roy.
+
+## Stage 8: the LLVM gaps close (30 Nov 2026)
+
+Phase A is investigation and fix designs only, in
+`stage8-notes-phaseA.md`. Phase B1 fixes Gap 1 (`cbrt` of a variable),
+B2 fixes Gap 2 (debug info), B3 fixes Gap 3 (`--lto`/`--pgo`); their
+working records are `stage8-notes-phaseB1.md`, `stage8-notes-phaseB2.md`
+and `stage8-notes-phaseB3.md`. Phase C is the independent
+re-verification below; its full record is
+`~/workspace/nova-project/stage8-notes-phaseC.md`. Version stays 0.38,
+`dist/` was not rebuilt, nothing was pushed to GitHub, and
+`~/workspace/roy-launch` was untouched. All Phase C commands ran from
+`~/workspace/nova-project/roy/` with `TMPDIR=~/workspace/nova-project/.tmp`.
+
+### What stage 8 changed
+
+- **B1, Gap 1 — `cbrt` of a constant-tracked variable folds.**
+  `GenLLVM` gained a per-function constant map (`ll_consts`): a local
+  assigned a literal `int`/`float` (including a negated literal, so
+  `m = -27` counts) is recorded, and the `cbrt` call site folds it
+  through the existing correctly-rounded `_cbrt_const` (never
+  `math.cbrt`, which returns libm's `3.0000000000000004` for 27).
+  Branches merge by intersection, loops evict every name assigned in
+  the body, parameters never enter the map, and a use before the
+  assignment finds nothing. The fold is only inside the `cbrt` branch:
+  `expr("name")` still emits a load and no other builtin is extended.
+  New test `roy/tests/llvm_cbrt.roy` (70 lines, positive and negative
+  cases, passes under both backends). Deliberate behaviour change:
+  a constant non-cube `cbrt` now differs from libm by 1-2 ulp, matching
+  gcc `-O2` (`cbrt(2)` is `1.2599210498948732`, not `...734`).
+- **B2, Gap 2 — DWARF 4 debug info under `--llvm`.** `GenLLVM` emits
+  module flags, `DICompileUnit` (producer `Roy 0.38 (roy toolchain)`),
+  one `DIFile` per source file, `DISubprogram` per function,
+  `DILocation` on every instruction (statement-level only, column 0)
+  and `DIVariable` for locals, active only with `--debug` (without it
+  the IR is byte-identical). `roy debug/--trace`, `roy gdb`/`lldb`
+  and `roy llvm/build/run --debug` all take `--llvm`; `roy debug
+  --llvm --trace` prints the same 44,142 `line N in <func>` lines as
+  the C path. Debug builds go through `llc -filetype=obj`, because
+  GNU as 2.42 cannot assemble llc's DWARF assembly (it rejects
+  `.file 1 "dir" "file"`). Debugger-visible names are the plain Roy
+  names (`print total`), not the C backend's `b_<name>` form. gdb 15.1
+  and lldb-18 18.1.3 were installed in this phase (`apt install -y gdb
+  lldb-18`); before that neither debugger existed in the VM.
+- **B3, Gap 3 — `--lto` and `--pgo` under `--llvm`.** The `lto or pgo`
+  guard in `build_llvm` is gone. LTO is accepted with no pipeline
+  change: the pipeline already links the user module and the runtime
+  module into one module before `opt`, so merged-module optimisation
+  is link-time optimisation for this codebase. PGO goes through the
+  clang driver for both steps (generate, `llvm-profdata merge`, use);
+  the Phase A design's `opt -passes=pgo-instr-gen` gen step was
+  proved wrong in B3 (llc aborts on `llvm.instrprof.increment`, and
+  profiles gathered by standalone `opt` are discarded by the driver's
+  use step with a hash mismatch). Profiles live durably under
+  `~/.roy/llvm/pgo/<sha256-of-source-and-opt-level>/roy.profdata`
+  with the raw `.profraw` files next to it; stage 8 always
+  regenerates, no reuse shortcut. `llvm-profdata` is PGO-only: a
+  plain `--llvm` build does not need it, and `doctor` says so.
+  `roy test --llvm` now forwards `--lto`/`--pgo`, and `roy bench
+  --llvm` exists, writing `bench/RESULTS_LLVM.md` so the C results
+  are not clobbered.
+
+### Phase C verification (fresh runs, 30 Nov 2026)
+
+- Full suites, all **44 passed, 0 failed**: C under Python (32.3s),
+  generation 2 `royc2` (43.2s; the stage-6 build, predates stage 8, so
+  this covers the C backend only — `--llvm` is Python-only by design,
+  G5), `--llvm` (51.0s), `--llvm --lto` (50.4s), `--llvm --pgo`
+  (98.3s).
+- Self-host compares, hoisted drivers freshly compiled once with
+  `royc2` (56.5s for all three) by a reconstructed script
+  (`.tmp/phasec/compare_hoisted_roy.sh`; the stage-7 script still
+  points at pre-rename `nova/*.nv` paths): **checkgen 159/0, jsgen
+  135/0, ktgen 136/0** — the stage-7 counts (158/134/135) plus the new
+  `llvm_cbrt.roy`, which passes in each. The stage-7 logs at the repo
+  root were not overwritten; the fresh logs are
+  `.tmp/phasec/*_selfhost_phaseC.log`.
+- CLI matrix: **217 PASS, 2 DIFF, 27 XDIFF** over 246 cases (4m9s),
+  against the stage-7 baseline of 219/0/27. The XDIFF set is
+  byte-identical to stage 7. The 2 DIFFs are `gdb-no-debugger` and
+  `lldb-no-debugger`, and they are an environment change, not a
+  regression: those cases were written when no debugger was installed,
+  so both sides printed the identical "not installed" error; B2
+  installed gdb 15.1 and lldb-18, so now both sides genuinely launch
+  the debugger and run the program (exit 0 both, `hello from the
+  matrix` in the lldb case) and the outputs differ only by the random
+  `roy_dbg_*` temp-dir names and PIDs, which the harness does not
+  normalise — plus one real one-byte difference in the gdb case, a
+  trailing newline the self-hosted CLI adds via `phaseb_print_exact`
+  (it strips a trailing newline then `print` adds one back) where the
+  Python path passes gdb's exact bytes through. The case names are now
+  stale and the harness needs a norm rule for the temp paths and PIDs;
+  the self-hosted print path was left alone (shared helper, out of
+  scope for a one-byte interactive-output difference).
+- Examples: **25 match, 4 differ, 0 timeout-both** (1m17s), the same
+  shape as stage 7 (3 servers holding their ports, 1 wall-clock time;
+  `novasite.roy` is now `roysite.roy` after the rename). The three
+  leftover listeners were killed by exact PID; ports 18080-18082
+  confirmed free.
+- Doctor: status `ready`, llvm row `ok (clang, llvm-as, llvm-link,
+  opt, llc present, LLVM 18.1.3; ...)`, prose and `--json` alike
+  (llvm check `state ok`). With only `llvm-profdata` hidden from PATH
+  (a symlink farm, verified genuinely hidden this time), doctor still
+  says `ok` and `ready` with the note `llvm-profdata missing, --pgo
+  unavailable`, and `--llvm --pgo` fails with the standard sentence
+  (`the LLVM backend needs llvm-profdata, which is not installed`,
+  exit 1) while plain `--llvm` still builds and runs.
+- `cbrt`: the failing program prints `true / 3 / true / true` under
+  both backends; IR has 0 `call double @cbrt` for the folded program
+  and the call present for a recipe parameter; `tests/llvm_cbrt.roy`
+  passes under both backends.
+- Debug: `roy llvm fib.roy --debug` has 16 `!DI` markers (0 without,
+  byte-identical non-debug IR, deterministic across runs);
+  `llvm-dwarfdump` shows the compile unit (producer `Roy 0.38 (roy
+  toolchain)`), subprogram `b_fib` (linkage name) at decl line 1,
+  `DW_TAG_variable` entries for `total`, `i`, `n`, and the `.roy` line
+  table; `roy debug fib.roy --llvm` prints `55 / 0 1 6765`, with
+  `--trace` 44,142 lines, the C count; a divzero program prints the
+  same error and call stack under both backends, exit 1. Real sessions
+  re-run in this phase: gdb breaks at `dbg_vars.roy:8`, `print total`
+  is 12, `print i` is 6, `info locals` agrees, stepping from line 2
+  lands on line 3; lldb breaks at line 8, `frame variable total` is
+  12, `frame variable i` is 6; an opaque `str` shows as a pointer in
+  gdb, as designed. Debug binary 133,328 bytes vs 128,024 without
+  debug, the B2 measurement reproduced exactly.
+- LTO/PGO: `roy build fib.roy --llvm --lto`, `--pgo` and `--lto
+  --pgo` all print `built` and the binaries print `55 / 0 1 6765`;
+  the profile exists at `~/.roy/llvm/pgo/35b53612423b0d94/` with
+  `b_fib` block counts [22068, 11033] and `main` [1, 0] (via
+  `llvm-profdata show --all-functions --counts`; bare `show` prints
+  only the summary). The regression probes print `["a","b"]` and `the
+  text "hi"` under `--llvm`, `--lto`, `--pgo` and both. `pgo_args`
+  reach the training run. A failing training run prints the C
+  backend's sentence under both backends, exit 1. No `.profraw`
+  leaked into the working directory.
+- Bench (`roy bench --llvm`, three Phase C runs, ~25s each): LTO is
+  within a few percent of plain `--llvm` on most benchmarks across
+  runs, with single-run outliers that do not repeat on the same
+  benchmark (mapbench +20% in run 1, sieve +24% in run 3) — measurement
+  noise on this shared 1.5-CPU machine, not a repeatable regression.
+  **PGO wins nowhere on these benchmarks**: slower than `-O2` on fib
+  (+6.5% to +10%) and mapbench (+1.8% to +7.9%) in all five runs so
+  far (B3's two plus Phase C's three), slower on sieve in two of three
+  Phase C runs (up to +11.9%), and within noise on loop. No PGO
+  win is claimed anywhere. `bench/RESULTS.md` (C) untouched;
+  `bench/RESULTS_LLVM.md` now holds the third Phase C run's numbers.
+- Rename intact: 0 `.nv` files outside `.tmp/` (528 remain under
+  `.tmp/`, excluded scratch copies per the rename inventory's scope);
+  no `nova` in the CLI help or version string; README's only `nova`
+  is the intentional `Roy was formerly called Nova.`; version still
+  0.38; `roy check` clean on every file touched; `roy api` still 297
+  builtins / 118 library functions, 44 commands including `llvm`;
+  `roy ci` passes tests (44/0) and doctor (`ready`) and reports the
+  same 4 pre-existing intentionally-dirty format fixtures B3 named
+  (`bootstrap/bad/bad02.roy`, `bootstrap/bad/bad10.roy`,
+  `bootstrap/climatrix/badindent.roy`, `bootstrap/climatrix/dirty.roy`),
+  exit 1 from the format gate only.
+- Sync verified, not trusted: the `GENLLVM` block in `roy.py`
+  matches `roy_llvm_gen.py` after the `# SYNC FROM HERE` cut, and the
+  text outside the block differs from the pre-B3 backup only at the
+  six documented B3 patch sites (help, `bench_cmd`, doctor,
+  `run_tests` forwarding, `test` dispatch, `bench` dispatch).
+
+### Bugs found in Phase C
+
+None in the stage 8 implementation itself: every B1/B2/B3 claim
+re-ran and held, except for two wording corrections below, which are
+doc fixes, not code fixes. Two pre-existing issues surfaced through
+verification and are recorded, not fixed here:
+
+1. **The CLI matrix's `gdb-no-debugger` / `lldb-no-debugger` cases
+   are stale** (see the matrix result above): written for a machine
+   with no debugger installed, now both sides launch a real debugger
+   and differ by temp paths, PIDs, and one trailing newline from the
+   self-hosted `phaseb_print_exact`. Follow-up: rename the cases and
+   add a norm rule for `roy_dbg_*` paths and PIDs; leave the shared
+   print helper alone unless the one-byte difference matters.
+2. **The `debugger_cmd` docstring and help text still say a Roy name
+   is `b_<name>` in the debugger** (`roy.py:17969-17976`, the long help
+   text at `roy.py:15203`, and the `roy gdb` help line). That is true
+   for the C path and wrong under `--llvm`, where the name is the plain
+   Roy name. Doc nit, left as-is because it is in `roy.py` source and
+   Phase C does not edit source for non-blocking nits.
+
+### Corrections made in Phase C (docs only)
+
+- `roy/SPEC.md` §14: the "Known v1 gaps" bullet still said debug is
+  C-only, `--lto`/`--pgo` are refused, and `cbrt` does not match C.
+  Rewritten to the stage 8 reality (debug/LTO/PGO/cbrt work; what
+  remains is parallel `for` serial, LLVM 18 only, no tools in the
+  standalone binary).
+- `roy/README.md`: the LLVM paragraph carried the same three stale
+  v1 claims. Rewritten the same way, and the tools sentence now notes
+  `llvm-profdata` for `--pgo`.
+- `roy/SPEC.md` §12.8: the LTO sentence claimed `--llvm --lto`
+  "times within noise of plain `--llvm` on every benchmark". Softened
+  to "within a few percent on most benchmarks across runs" with the
+  two one-off outliers named, and added the measured PGO sentence
+  (wins nowhere on these benchmarks). The `dist/nova` mention in
+  §12.8 is intentional per the rename inventory (the stale binary
+  stays) and was left alone.
+
+### Honest remaining gaps (G1-G3 closed this stage)
+
+- **G1 CLOSED** (B1, re-verified this phase). **G2 CLOSED** (B2,
+  re-verified this phase, real gdb and lldb sessions). **G3 CLOSED**
+  (B3, re-verified this phase).
+- **G4 — Parallel `for` is serial under LLVM.** Still open, as
+  designed. Now documented in SPEC §14 as the remaining LLVM gap.
+- **G5 — Self-hosted CLI keeps `--llvm` Python-only.** Still open,
+  as designed. The `cbrt` fix, the DWARF emitter and the PGO driver
+  flow are all Python-only and do not change the porting picture;
+  `_cbrt_const` needs a Roy-native correctly-rounded cube root if
+  `GenLLVM` is ever ported.
+- **G6 — `dist/nova` cannot carry the LLVM tools.** Still open
+  (coordinator decision). The toolchain is a machine-level install;
+  a VM replacement loses it and it must be reinstalled.
+- **G7 — Pre-existing checker gap.** Comparing an `int` to a `str`
+  with `==` segfaults the generated C. Still open, still unverified
+  under LLVM.
+- **G8 — `roy_str_is_head` reads 16 bytes before any string.**
+  Still open (latent UB, shared runtime). The `-O0` runtime
+  workaround still holds; re-verified via the `lines`/`describe`
+  probes under `--llvm`, `--lto`, `--pgo` and both.
+- **G9 — LLVM 18 only tested.** Still open; this phase re-verified
+  against clang/LLVM 18.1.3, gdb 15.1, lldb-18 18.1.3.
+- **Follow-up, not started:** `sqrt`/`sin`/etc. have the same shape
+  of gap `cbrt` had (gcc folds them, LLVM does not); the constant map
+  built in B1 is the reusable half, each builtin needs its own
+  correctly-rounded fold and verification. A PGO rebuild shortcut
+  reusing an existing keyed profile is flagged, not built (stage 8
+  always regenerates, matching C). The hardcoded bench note ("LTO and
+  PGO win on some and not on others") overstates PGO for the LLVM
+  table, where PGO has won nowhere in five runs; it is shared with
+  the C table, so changing it needs a backend-aware note in
+  `bench_cmd`, not a doc edit. Bare `llvm-profdata show` prints only
+  the profile summary; per-function counts need `--all-functions
+  --counts`, which B3's note did not spell out.

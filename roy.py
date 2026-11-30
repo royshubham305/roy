@@ -7,6 +7,7 @@ Roy - a small, Python-flavoured language that compiles to C99.
     roy run    prog.roy            # compile + run  (add --fast for -O3 -march=native)
     roy build  prog.roy -o app     # compile to an executable
     roy emit   prog.roy            # print the generated C
+    roy llvm   prog.roy --debug  # print the LLVM IR with DWARF debug info (-g works too)
     roy check  prog.roy [--json]   # parse + typecheck only, machine-readable errors
     roy api    [name] [--json]    # every builtin, type, word, module, exit code
     roy explain prog.roy           # read the program back in plain English
@@ -25,14 +26,16 @@ Roy - a small, Python-flavoured language that compiles to C99.
     roy update                  # update every dependency to the latest
     roy list                    # packages installed in this project
     roy doc <file> [--project] [--api]  # Markdown docs from recipes
-    roy debug prog.roy [--trace] # run with a line trace and call stack
+    roy debug prog.roy [--trace] [--llvm] # run with a line trace and call stack
     roy ci                      # tests + doctor + format, one command
     roy ci --matrix             # the suite at every build level
-    roy gdb prog.roy 5 12        # open gdb, stop at Roy lines 5 and 12
-    roy lldb prog.roy 5          # open lldb, stop at Roy line 5
+    roy gdb prog.roy 5 12 [--llvm] # open gdb, stop at Roy lines 5 and 12
+    roy lldb prog.roy 5 [--llvm] # open lldb, stop at Roy line 5
     roy bench                   # time every benchmark at each level
+    roy bench --llvm            # the same benchmarks through the LLVM backend
     roy run prog.roy --lto       # link-time optimisation
     roy run prog.roy --pgo       # profile-guided build (two stages)
+    roy run prog.roy --llvm --lto --pgo # LTO and PGO work under --llvm too
     roy agent                     # JSON-lines channel for AI agents
     roy agents [--write]          # the AGENTS.md that tells an AI how to work
 
@@ -10514,6 +10517,7 @@ LLVM_RUNTIME = {
     "roy_call_push": ("void", ["ptr"]),
     "roy_call_pop": ("void", []),
     "roy_trace": ("void", ["i32", "ptr"]),
+    "getenv": ("ptr", ["ptr"]),
     "roy_exit": ("void", ["i64"]),
     "roy_nv_new": ("ptr", ["i32"]),
     "roy_nv_list": ("ptr", []),
@@ -10846,7 +10850,7 @@ LLVM_RUNTIME = {
 # bitcode after the static strip; roy_failures is i32, the rest i64/ptr)
 LLVM_GLOBALS = {
     "roy_argc": "i64", "roy_argv": "ptr", "roy_failures": "i32",
-    "roy_bytes": "i64",
+    "roy_bytes": "i64", "roy_trace_on": "i32",
 }
 
 # Fallback target, recorded from Phase A (clang 18.1.3 on this host).
@@ -10923,6 +10927,19 @@ def _cbrt_const(x):
     return float(y * sign)
 
 
+def _ll_const_intersect(maps):
+    """Keep only names constant with the same (kind, value) on every
+    map: the merge of if/match arms. An empty input keeps nothing."""
+    if not maps:
+        return {}
+    out = dict(maps[0])
+    for m in maps[1:]:
+        for name in list(out):
+            if m.get(name) != out[name]:
+                del out[name]
+    return out
+
+
 def llvm_runtime_c(src, html=False, base_dir=".", debug=False,
                    src_name="main.roy"):
     """The runtime C for a program: what compile_to_c emits, cut before
@@ -10963,9 +10980,12 @@ def llvm_runtime_c(src, html=False, base_dir=".", debug=False,
 
 
 def llvm_tools():
-    """Which LLVM tools are on this machine, by name."""
+    """Which LLVM tools are on this machine, by name. llvm-profdata is
+    only needed for --pgo (build_llvm enforces it there); the core five
+    are enough for a plain --llvm build, and doctor reports it that way."""
     return {name: shutil.which(name)
-            for name in ("clang", "llvm-as", "llvm-link", "opt", "llc")}
+            for name in ("clang", "llvm-as", "llvm-link", "opt", "llc",
+                         "llvm-profdata")}
 
 
 def compile_to_llvm(src, html=False, base_dir=".", debug=False,
@@ -11034,16 +11054,113 @@ def llvm_runtime_bc(src, html=False, base_dir=".", debug=False,
     return bc_path, rt
 
 
+def _llvm_build_pgo(src, combined, tmpdir, out_path, level, extra,
+                    pgo_args):
+    """Profile-guided build of an already-linked LLVM module, mirroring
+    the C backend's two-stage shape (build()): gather counts with an
+    instrumented binary, merge, rebuild with the profile. Both stages
+    go through the clang driver, which owns the pass wiring.
+
+    Why the driver, not opt directly (probed 30 Nov 2026, LLVM 18.1.3):
+    the Phase A design's gen step, `opt -passes=pgo-instr-gen` then
+    `llc`, cannot work as written: llc cannot lower the instrumented
+    module (`LLVM ERROR: Cannot select: intrinsic
+    %llvm.instrprof.increment`), because the lowering pass (`opt
+    -passes=instrprof`) and the profile runtime link (`-u
+    __llvm_profile_runtime` plus libclang_rt.profile-*.a, which carries
+    the constructor that registers the atexit writer) are both things
+    the driver adds and a manual pipeline must reinvent. And a profile
+    gathered from standalone-opt instrumentation does NOT match the
+    driver's use pipeline: `clang -fprofile-use` on it warns `function
+    control flow change detected (hash mismatch) ... count discarded`
+    for main and b_fib, so the profile is silently thrown away. A
+    profile gathered by the driver itself applies cleanly (342 `!prof`
+    annotations in the use IR, 0 without it, no warning, same output),
+    so both steps use the driver. The use step still checks stderr for
+    a hash mismatch and fails loudly rather than building unprofiled.
+    Profiles live durably under ~/.roy/llvm/pgo/<key>/roy.profdata,
+    keyed by sha256 of the source plus the opt level, so a profile is
+    only ever valid for the exact program it was gathered from; the raw
+    .profraw files are kept next to it for `llvm-profdata show`.
+    Stage 8 always regenerates, matching the C backend; there is no
+    reuse shortcut. The training run reads stdin from /dev/null (the C
+    backend inherits stdin; a build step must not block on it) and a
+    non-zero training run raises the C backend's sentence."""
+    pgo_dir = os.path.join(os.path.expanduser("~"), ".roy", "llvm",
+                           "pgo",
+                           hashlib.sha256((src + "\n" + level).encode())
+                           .hexdigest()[:16])
+    os.makedirs(pgo_dir, exist_ok=True)
+    gen_profdir = os.path.join(tmpdir, "prof")
+    os.makedirs(gen_profdir, exist_ok=True)
+    profdata = os.path.join(pgo_dir, "roy.profdata")
+    # 1. Profile-generate build: the driver instruments the linked
+    # module, lowers the instrumentation and links the profile runtime.
+    gen_bin = os.path.join(tmpdir, "gen")
+    _llvm_run(["clang", f"-O{level}", "-fprofile-generate=" + gen_profdir,
+               combined, "-o", gen_bin, "-lm", "-lpthread"] + extra,
+              "building the profile-gathering binary")
+    env = dict(os.environ)
+    env["LLVM_PROFILE_FILE"] = os.path.join(gen_profdir, "roy-%p.profraw")
+    run = subprocess.run([gen_bin] + (pgo_args or []),
+                         capture_output=True, text=True,
+                         stdin=subprocess.DEVNULL, env=env)
+    if run.returncode != 0:
+        raise RoyError("the profiling run failed, so there is no "
+                       "profile to build with",
+                       "run the program once by hand first")
+    raws = sorted(f for f in os.listdir(gen_profdir)
+                  if f.endswith(".profraw"))
+    if not raws:
+        raise RoyError("the profiling run wrote no profile data, so "
+                       "there is no profile to build with",
+                       "run the program once by hand first")
+    # 2. Merge, then keep the merged profile and the raw files under the
+    # keyed directory (clearing raw files from an earlier run first, so
+    # a stale run can never leak into a later merge).
+    _llvm_run(["llvm-profdata", "merge", "-o", profdata]
+              + [os.path.join(gen_profdir, f) for f in raws],
+              "merging the gathered profile")
+    for old in os.listdir(pgo_dir):
+        if old.startswith("roy-") and old.endswith(".profraw"):
+            os.remove(os.path.join(pgo_dir, old))
+    for f in raws:
+        shutil.copy(os.path.join(gen_profdir, f),
+                    os.path.join(pgo_dir, f))
+    # 3. Profile-use rebuild: the driver applies the profile to the same
+    # linked module and optimises it at the user's level.
+    use = _llvm_run(["clang", f"-O{level}", "-fprofile-use=" + profdata,
+                     combined, "-o", out_path, "-lm", "-lpthread"] + extra,
+                    "building with the gathered profile")
+    if "hash mismatch" in (use.stderr or ""):
+        raise RoyError("the gathered profile does not match this "
+                       "program, so it was discarded",
+                       "rebuild with --llvm --pgo to gather a fresh profile")
+
+
 def build_llvm(src, out_path, opt="-O2", html=False, base_dir=".",
                debug=False, src_name="main.roy", lto=False, pgo=False,
                pgo_args=None):
     """Build a Roy program through the LLVM pipeline into a binary.
-    Mirrors build(): same -o / opt handling, same link extras."""
-    if lto or pgo:
-        raise RoyError("the LLVM backend does not do LTO or PGO yet",
-                        "build with --llvm on its own, or use the C backend for --lto / --pgo")
+    Mirrors build(): same -o / opt handling, same link extras.
+
+    Stage 8, Gap 3: --lto is accepted with no pipeline change. The
+    pipeline already links the user module and the runtime module into
+    a single module BEFORE running opt, so the merged-module
+    optimisation opt -O<level> runs IS link-time optimisation for this
+    codebase: there are only two modules, and they are already
+    optimised together. A clang -flto link over the same two bitcode
+    files would run the same middle-end passes over the same merged
+    module. There is no llc --lto mode and no meaningful -flto flag to
+    add to the final cc invocation (its input is already assembly).
+    --pgo runs the two-stage shape in _llvm_build_pgo; --lto --pgo
+    together work because the use-step is the same merged-module
+    optimisation with the profile applied, as in the C backend."""
     tools = llvm_tools()
-    missing = [n for n, p in tools.items() if not p]
+    # llvm-profdata is only required when --pgo is set: a plain --llvm
+    # build (and doctor's ok row) must not fail on a machine without it.
+    missing = [n for n, p in tools.items()
+               if not p and (pgo or n != "llvm-profdata")]
     if missing:
         raise RoyError("the LLVM backend needs " + ", ".join(missing) +
                         ", which is not installed",
@@ -11074,11 +11191,6 @@ def build_llvm(src, out_path, opt="-O2", html=False, base_dir=".",
                                  opt_level=level)
     _llvm_run(["llvm-link", user_bc, rt_bc, "-o", combined],
               "linking the program with the Roy runtime")
-    _llvm_run(["opt", f"-O{level}", combined, "-o", combined_opt],
-              "optimising the linked LLVM module")
-    _llvm_run(["llc", f"-O{level}", "-relocation-model=pic",
-               combined_opt, "-o", asm_path],
-              "lowering LLVM IR to assembly")
     extra = []
     if "roy_tls_wrap" in c_text:
         extra.extend(["-lssl", "-lcrypto"])
@@ -11092,7 +11204,34 @@ def build_llvm(src, out_path, opt="-O2", html=False, base_dir=".",
                 break
         else:
             extra.append("-lsqlite3")
-    cmd = [cc, asm_path, "-o", out_path, "-lm", "-lpthread"] + extra
+    if pgo:
+        _llvm_build_pgo(src, combined, tmpdir, out_path, level, extra,
+                        pgo_args)
+        return user_ll
+    _llvm_run(["opt", f"-O{level}", combined, "-o", combined_opt],
+              "optimising the linked LLVM module")
+    # Stage 8, Gap 2: a debug build goes through llc -filetype=obj
+    # instead of assembly, because GNU as 2.42 cannot assemble llc's
+    # DWARF assembly on this machine: it rejects
+    # `.file 1 "dir" "file"` for any file number but 0, and llc always
+    # splits the source path that way in the .s (probed 30 Nov 2026:
+    # `.file 0 "dir" "file"` assembles, `.file 1` and `.file 2` do
+    # not, with or without an md5, and no DIFile shape avoids the
+    # split, since llc splits the path itself). The object file
+    # carries the same DWARF; only the assembler step is skipped.
+    # Non-debug builds keep the assembly path, unchanged.
+    link_input = asm_path
+    if debug:
+        obj_path = os.path.join(tmpdir, "combined.o")
+        _llvm_run(["llc", f"-O{level}", "-relocation-model=pic",
+                   "-filetype=obj", combined_opt, "-o", obj_path],
+                  "lowering LLVM IR to an object file")
+        link_input = obj_path
+    else:
+        _llvm_run(["llc", f"-O{level}", "-relocation-model=pic",
+                   combined_opt, "-o", asm_path],
+                  "lowering LLVM IR to assembly")
+    cmd = [cc, link_input, "-o", out_path, "-lm", "-lpthread"] + extra
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         raise RoyError("linking the LLVM build failed:\n" + proc.stderr)
@@ -11131,6 +11270,28 @@ class GenLLVM(Gen):
         self.ll_ret = "void"
         self.ll_func = "main"
         self.ll_uses_stdout = False
+        # Stage 8, Gap 1: per-function map of names whose current value
+        # is a known int/float literal, name -> (kind, value). Only
+        # the cbrt call site reads it; see _ll_literal_number and the
+        # "assign" branch of stmt. Parameters never enter it.
+        self.ll_consts = {}
+        # Stage 8, Gap 2: DWARF debug state. ll_meta holds the metadata
+        # node text by id (index == id); ll_dbg_next is the next id.
+        # ll_dbg_files maps an absolute source path to its DIFile id,
+        # ll_dbg_types maps a Roy type to its DIBasicType id, and
+        # ll_dbg_locs caches DILocation ids by (line, file, scope).
+        # ll_dbg_loc is the location ll_emit attaches to the instruction
+        # being written, ll_dbg_scope the DISubprogram of the function
+        # being emitted. All of it is rebuilt per gen() pass (see
+        # ll_reset), so the kept pass is the one whose ids are in the
+        # header; ids 0-3 are reserved there, in emission order.
+        self.ll_meta = []
+        self.ll_dbg_next = 0
+        self.ll_dbg_files = {}
+        self.ll_dbg_types = {}
+        self.ll_dbg_locs = {}
+        self.ll_dbg_loc = None
+        self.ll_dbg_scope = None
 
     # -- IR text assembly -------------------------------------------------
     def ll_reset(self):
@@ -11148,9 +11309,30 @@ class GenLLVM(Gen):
         self.ll_ret = "void"
         self.ll_func = "main"
         self.ll_uses_stdout = False
+        self.ll_consts = {}
         self.errors = []
         self.lambda_n = 0
         self.lambda_funcs = []
+        # Stage 8, Gap 2: debug state is fresh per gen() pass, so the
+        # metadata ids in the header always belong to the kept pass.
+        self.ll_meta = []
+        self.ll_dbg_next = 0
+        self.ll_dbg_files = {}
+        self.ll_dbg_types = {}
+        self.ll_dbg_locs = {}
+        self.ll_dbg_loc = None
+        self.ll_dbg_scope = None
+        if self.debug:
+            # Reserved ids, in emission order: the two module flags,
+            # the compile unit (which points at !3, the DIFile for the
+            # main source file, allocated next), then that file.
+            self._ll_dbg_alloc('!{i32 2, !"Dwarf Version", i32 4}')
+            self._ll_dbg_alloc('!{i32 2, !"Debug Info Version", i32 3}')
+            self._ll_dbg_alloc(
+                'distinct !DICompileUnit(language: DW_LANG_C99, file: !3, '
+                'producer: "Roy 0.38 (roy toolchain)", isOptimized: false, '
+                'runtimeVersion: 0, emissionKind: FullDebug)')
+            self._ll_dbg_file(self.src_name)
 
     def ll_tmp_name(self):
         self.ll_tmp += 1
@@ -11166,11 +11348,26 @@ class GenLLVM(Gen):
         self.ll_cur = 0
         self.ll_terminated = False
         self.ll_slots = {}
+        self.ll_consts = {}
+        self.ll_dbg_loc = None
         self.ll_ret = ret
         self.ll_func = name
         self.ll_sig = (name, ret, params)
 
     def ll_emit(self, line):
+        # Stage 8, Gap 2: when debugging, every instruction carries the
+        # DILocation of its statement. This is safe because ll_emit
+        # only ever receives instructions (verified by grepping the 156
+        # call sites: br/call/ret/load/store/phi/select and the like;
+        # labels go through ll_block / ll_finish_func directly, and
+        # declarations live in the module header, never here).
+        # llvm.dbg.declare is the one intrinsic that must carry a
+        # location of its own; _ll_dbg_declare appends it itself,
+        # because at alloca time no statement location is set yet.
+        is_term = (line.startswith("br ") or line.startswith("ret ")
+                   or line == "unreachable")
+        if self.debug and self.ll_dbg_loc is not None:
+            line = f"{line}, !dbg !{self.ll_dbg_loc}"
         if self.ll_terminated:
             # instructions after a terminator are invalid IR; park them
             # in an unreachable block so the text stays valid
@@ -11179,8 +11376,7 @@ class GenLLVM(Gen):
             self.ll_cur = len(self.ll_blocks) - 1
             self.ll_terminated = False
         self.ll_blocks[self.ll_cur][1].append(line)
-        if (line.startswith("br ") or line.startswith("ret ")
-                or line == "unreachable"):
+        if is_term:
             self.ll_terminated = True
 
     def ll_block(self, hint):
@@ -11199,7 +11395,9 @@ class GenLLVM(Gen):
         """Render one function definition from its blocks."""
         name, ret, params = self.ll_sig
         ps = ", ".join(f"{t} %{n}" for n, t in params)
-        lines = [f"define {ret} @{name}({ps}) {{"]
+        dbg = (f" !dbg !{self.ll_dbg_scope}"
+               if self.debug and self.ll_dbg_scope is not None else "")
+        lines = [f"define {ret} @{name}({ps}){dbg} {{"]
         for label, body in self.ll_blocks:
             lines.append(f"{label}:")
             for line in body:
@@ -11549,6 +11747,158 @@ class GenLLVM(Gen):
 
 
     # -- top level --------------------------------------------------------
+    # -- DWARF debug info (stage 8, Gap 2) -------------------------------
+    # Only active when debug is set; without it the IR is byte-identical
+    # to before, because no helper here runs and gen() adds nothing.
+    # Metadata ids are allocated in emission order, one pass, so the
+    # output is stable across runs; ll_reset rebuilds them per pass.
+    @staticmethod
+    def _ll_dbg_escape(s):
+        return s.replace("\\", "\\\\").replace('"', '\\"')
+
+    def _ll_dbg_alloc(self, text):
+        i = self.ll_dbg_next
+        self.ll_dbg_next += 1
+        self.ll_meta.append(text)
+        return i
+
+    def _ll_dbg_file(self, fname):
+        """The DIFile id for a source file (absolute path); one per
+        distinct file, so imported modules get their own."""
+        path = os.path.abspath(fname) if fname else os.path.abspath(self.src_name)
+        got = self.ll_dbg_files.get(path)
+        if got is not None:
+            return got
+        d, b = os.path.split(path)
+        fid = self._ll_dbg_alloc(
+            f'!DIFile(filename: "{self._ll_dbg_escape(b)}", '
+            f'directory: "{self._ll_dbg_escape(d)}")')
+        self.ll_dbg_files[path] = fid
+        return fid
+
+    def _ll_dbg_type(self, roy_type):
+        """The DIBasicType id for a Roy type. int/bool are 64-bit, float
+        is a double; str, arrays, records and val are opaque pointers,
+        so the debugger shows the pointer, honestly, and not the
+        pointed-to value (pretty-printers are separate work)."""
+        got = self.ll_dbg_types.get(roy_type)
+        if got is not None:
+            return got
+        if roy_type == "int":
+            text = '!DIBasicType(name: "int", size: 64, encoding: DW_ATE_signed)'
+        elif roy_type == "bool":
+            text = '!DIBasicType(name: "bool", size: 64, encoding: DW_ATE_boolean)'
+        elif roy_type == "float":
+            text = '!DIBasicType(name: "double", size: 64, encoding: DW_ATE_float)'
+        else:
+            text = '!DIBasicType(name: "ptr", size: 64, encoding: DW_ATE_address)'
+        tid = self._ll_dbg_alloc(text)
+        self.ll_dbg_types[roy_type] = tid
+        return tid
+
+    def _ll_dbg_loc_id(self, line, file_id, scope):
+        """The DILocation id for (line, file, scope), cached so one
+        statement maps to one location."""
+        key = (line, file_id, scope)
+        loc = self.ll_dbg_locs.get(key)
+        if loc is None:
+            loc = self._ll_dbg_alloc(
+                f'!DILocation(line: {line}, column: 0, scope: !{scope})')
+            self.ll_dbg_locs[key] = loc
+        return loc
+
+    def _ll_dbg_set_loc(self):
+        """Point ll_emit at the DILocation of the current statement
+        (statement-level granularity only: expressions carry no line
+        numbers). A statement with no recorded line keeps the previous
+        location, matching the C backend's #line behaviour."""
+        if not self.debug or self.line is None or self.ll_dbg_scope is None:
+            self.ll_dbg_loc = None
+            return
+        file_id = self._ll_dbg_file(self.file or self.src_name)
+        self.ll_dbg_loc = self._ll_dbg_loc_id(self.line, file_id,
+                                              self.ll_dbg_scope)
+
+    def _ll_dbg_subprogram(self, name, linkage, ret, params, line, fname):
+        """A DISubprogram for one Roy function (or main); returns its id
+        and makes it the scope for the locations in its body. A void
+        return is `null` in the subroutine type list, as clang writes
+        it."""
+        if not self.debug:
+            return None
+        file_id = self._ll_dbg_file(fname or self.src_name)
+        ret_txt = "null" if ret == "void" else f"!{self._ll_dbg_type(ret)}"
+        types = ", ".join([ret_txt] +
+                          [f"!{self._ll_dbg_type(t)}" for _n, t in params])
+        ty_id = self._ll_dbg_alloc(f"!DISubroutineType(types: !{{{types}}})")
+        ln = line if line is not None else 1
+        sub = self._ll_dbg_alloc(
+            f'distinct !DISubprogram(name: "{self._ll_dbg_escape(name)}", '
+            f'linkageName: "{self._ll_dbg_escape(linkage)}", '
+            f'scope: !{file_id}, file: !{file_id}, line: {ln}, '
+            f'type: !{ty_id}, scopeLine: {ln}, flags: DIFlagPrototyped, '
+            f'spFlags: DISPFlagDefinition, unit: !2)')
+        self.ll_dbg_scope = sub
+        return sub
+
+    def _ll_dbg_declare(self, slot, name, roy_type, line, fname, arg=None):
+        """A llvm.dbg.declare for one local, right after its alloca.
+        The declaration line is the line of the first assignment to the
+        name when the caller knows one, else the function line: locals
+        are collected by prepass without lines, so no declaration line
+        is recorded anywhere in the tree."""
+        if not self.debug or self.ll_dbg_scope is None:
+            return
+        file_id = self._ll_dbg_file(fname or self.src_name)
+        type_id = self._ll_dbg_type(roy_type)
+        arg_txt = f", arg: {arg}" if arg is not None else ""
+        ln = line if line is not None else 1
+        var_id = self._ll_dbg_alloc(
+            f'!DILocalVariable(name: "{self._ll_dbg_escape(name)}"{arg_txt}, '
+            f'scope: !{self.ll_dbg_scope}, file: !{file_id}, line: {ln}, '
+            f'type: !{type_id})')
+        # The declare needs a !dbg attachment of its own (llvm-as
+        # rejects it without one), at the declaration line: no
+        # statement location is set yet at alloca time, so attach the
+        # declaration line's location explicitly.
+        loc = self._ll_dbg_loc_id(ln, file_id, self.ll_dbg_scope)
+        self.ll_emit(f"call void @llvm.dbg.declare(metadata ptr {slot}, "
+                     f"metadata !{var_id}, metadata !DIExpression()), "
+                     f"!dbg !{loc}")
+
+    def _ll_def_spot(self, f):
+        """(line, file) of the def statement for a function, or
+        (None, None) for a synthesised lambda, which has no def in the
+        source."""
+        for s in self.ast:
+            if isinstance(s, tuple) and s[0] == "def" and s[1] == f.name:
+                spot = self.stmt_lines.get(id(s))
+                return spot if spot else (None, None)
+        return (None, None)
+
+    def _ll_first_assign_lines(self, stmts):
+        """name -> (line, file) of the first assignment to it, walking
+        nested blocks but not into lambdas or nested defs, whose
+        assignments belong to another function."""
+        found = {}
+
+        def walk(node):
+            if isinstance(node, list):
+                for c in node:
+                    walk(c)
+            elif isinstance(node, tuple) and node and isinstance(node[0], str):
+                if node[0] in ("lambda", "def"):
+                    return
+                if node[0] == "assign":
+                    spot = self.stmt_lines.get(id(node))
+                    if spot and node[1] not in found:
+                        found[node[1]] = spot
+                for c in node[1:]:
+                    walk(c)
+
+        walk(stmts)
+        return found
+
     def gen(self):
         known = set()
         for _ in range(5):
@@ -11586,8 +11936,19 @@ class GenLLVM(Gen):
                 head.append("declare i32 @printf(ptr, ...)")
             else:
                 head.append(f"declare {ret} @{name}({', '.join(params)})")
+        if self.debug:
+            # DWARF 4, not 5: both gdb and lldb read it. The flags and
+            # the compile unit point at the reserved ids 0-2 (see
+            # ll_reset); the metadata nodes themselves are appended at
+            # the end of the module, where clang puts them too.
+            head.append("!llvm.module.flags = !{!0, !1}")
+            head.append("!llvm.dbg.cu = !{!2}")
+            head.append("declare void @llvm.dbg.declare(metadata, metadata, metadata)")
         head.append("")
-        return "\n".join(head + funcs_text) + "\n"
+        tail = []
+        if self.debug:
+            tail = [f"!{i} = {text}" for i, text in enumerate(self.ll_meta)]
+        return "\n".join(head + funcs_text + tail) + "\n"
 
     def emit_func(self, f):
         """Emit one function; on a type error, report it and drop the
@@ -11596,6 +11957,7 @@ class GenLLVM(Gen):
         saved_tmp, saved_lbl = self.ll_tmp, self.ll_lbl
         saved_strings, saved_used = self.ll_strings, self.ll_used
         saved_globals = self.ll_used_globals
+        saved_consts = dict(self.ll_consts)
         try:
             return self._emit_func(f)
         except RoyError as e:
@@ -11604,6 +11966,7 @@ class GenLLVM(Gen):
             self.ll_tmp, self.ll_lbl = saved_tmp, saved_lbl
             self.ll_strings, self.ll_used = saved_strings, saved_used
             self.ll_used_globals = saved_globals
+            self.ll_consts = saved_consts
             return []
 
     def _emit_func(self, f):
@@ -11618,17 +11981,27 @@ class GenLLVM(Gen):
         self.prepass(f.body, env, decls)
         ret_t = LLVM_TYPE[f.ret]
         params = [(self.mangle(n), LLVM_TYPE[t]) for n, t in f.params]
+        def_line, def_file = self._ll_def_spot(f)
+        first_assign = self._ll_first_assign_lines(f.body)
+        if self.debug:
+            self._ll_dbg_subprogram(f.name, self.mangle(f.name), f.ret,
+                                    f.params, def_line, def_file)
         self.ll_begin_func(self.mangle(f.name), ret_t, params)
-        for n, t in f.params:
+        for i, (n, t) in enumerate(f.params):
             slot = self.ll_tmp_name()
             self.ll_slots[n] = (slot, t)
             self.ll_emit(f"{slot} = alloca {LLVM_TYPE[t]}")
+            self._ll_dbg_declare(slot, n, t, def_line, def_file, arg=i + 1)
             self.ll_emit(f"store {LLVM_TYPE[t]} %{self.mangle(n)},"
                          f" ptr {slot}")
         for n, t in decls:
             slot = self.ll_tmp_name()
             self.ll_slots[n] = (slot, t)
             self.ll_emit(f"{slot} = alloca {LLVM_TYPE[t]}")
+            spot = first_assign.get(n)
+            self._ll_dbg_declare(slot, n, t,
+                                 spot[0] if spot else def_line,
+                                 spot[1] if spot else def_file)
             init = ("null" if LLVM_TYPE[t] == "ptr" else
                     "0.0" if t == "float" else "0")
             self.ll_emit(f"store {LLVM_TYPE[t]} {init}, ptr {slot}")
@@ -11683,15 +12056,43 @@ class GenLLVM(Gen):
                     break
         self.defer_active = _has_defer(self.main_stmts)
         self.defer_ret = "int"
+        main_line, main_file = None, None
+        if self.main_stmts:
+            spot = self.stmt_lines.get(id(self.main_stmts[0]))
+            if spot:
+                main_line, main_file = spot
+        first_assign = self._ll_first_assign_lines(self.main_stmts)
+        if self.debug:
+            self._ll_dbg_subprogram("main", "main", "int",
+                                    [("argc", "int"), ("argv", "ptr")],
+                                    main_line, main_file)
         self.ll_begin_func("main", "i32",
                            [("argc", "i32"), ("argv", "ptr")])
         for n, t in decls:
             slot = self.ll_tmp_name()
             self.ll_slots[n] = (slot, t)
             self.ll_emit(f"{slot} = alloca {LLVM_TYPE[t]}")
+            spot = first_assign.get(n)
+            self._ll_dbg_declare(slot, n, t,
+                                 spot[0] if spot else main_line,
+                                 spot[1] if spot else main_file)
             init = ("null" if LLVM_TYPE[t] == "ptr" else
                     "0.0" if t == "float" else "0")
             self.ll_emit(f"store {LLVM_TYPE[t]} {init}, ptr {slot}")
+        if self.debug:
+            # Stage 8, Gap 2, deviation from the Phase A design: the
+            # design assumed the C runtime's getenv setup carries over,
+            # but GenLLVM.emit_main never sets roy_trace_on, so
+            # ROY_TRACE=1 would do nothing under LLVM. Read it here,
+            # mirroring the C main, before the first statement runs.
+            self.ll_used_globals.add("roy_trace_on")
+            trace_env = self.ll_call("getenv",
+                                     [("ptr", self.ll_const_str(b"ROY_TRACE"))])
+            is_set = self.ll_tmp_name()
+            self.ll_emit(f"{is_set} = icmp ne ptr {trace_env}, null")
+            as_i32 = self.ll_tmp_name()
+            self.ll_emit(f"{as_i32} = zext i1 {is_set} to i32")
+            self.ll_emit(f"store i32 {as_i32}, ptr @roy_trace_on")
         if self.debug:
             self.ll_call("roy_call_push",
                          [("ptr", self.ll_const_str(b"main"))])
@@ -11741,15 +12142,88 @@ class GenLLVM(Gen):
             self.ll_terminated = True
         return self.ll_finish_func()
 
+    # -- constant map (stage 8, Gap 1) ----------------------------------
+    @staticmethod
+    def _ll_literal_number(node):
+        """(kind, value) for a numeric literal node, or None. A negated
+        literal counts too: the parser reads -27 as ("un", "-", ("int",
+        27)), not as a literal, so a bare int/float check would miss
+        every negative constant. Anything else gives None."""
+        if node[0] in ("int", "float"):
+            return node[0], node[1]
+        if (node[0] == "un" and node[1] == "-" and len(node) > 2
+                and node[2][0] in ("int", "float")):
+            return node[2][0], -node[2][1]
+        return None
+
+    def _ll_assigned_names(self, stmts):
+        """Names a statement list can write, for loop eviction: assign
+        targets, for/foreach variables and match hidden variables,
+        collected recursively through branches and nested loops. A
+        name written anywhere in a loop body is not a constant across
+        the loop, so the caller evicts these before and after it."""
+        names = set()
+        for s in stmts:
+            k = s[0]
+            if k == "assign":
+                names.add(s[1])
+            elif k in ("for", "pfor"):
+                names.add(s[1])
+                names |= self._ll_assigned_names(s[3])
+            elif k == "foreach":
+                names.add(s[1])
+                names |= self._ll_assigned_names(s[3])
+            elif k == "if":
+                for _cond, body in s[1]:
+                    names |= self._ll_assigned_names(body)
+                if s[2]:
+                    names |= self._ll_assigned_names(s[2])
+            elif k == "match":
+                names.add(self.match_var(s))
+                for _values, body in s[2]:
+                    names |= self._ll_assigned_names(body)
+                if s[3]:
+                    names |= self._ll_assigned_names(s[3])
+            elif k == "while":
+                names |= self._ll_assigned_names(s[2])
+            elif k == "setindex":
+                if s[1][0] == "name":
+                    names.add(s[1][1])
+        return names
+
     # -- statements -------------------------------------------------------
     def stmt(self, s, env):
         self.where(s)
+        self._ll_dbg_set_loc()
+        if self.debug and self.line is not None:
+            # The per-line half of `roy debug`: mirror Gen.stmt, which
+            # emits roy_trace(line, func) before every statement, so a
+            # failure prints its Roy line and --trace prints every line
+            # as it runs, with no debugger attached.
+            self.ll_call("roy_trace",
+                         [("i32", str(self.line)),
+                          ("ptr", self.ll_const_str(self.func_name.encode()))])
         k = s[0]
         if k == "assign":
             code, t = self.expr(s[2], env)
             slot, _st = self.ll_slots[s[1]]
             self.ll_emit(f"store {LLVM_TYPE[t]} {code}, ptr {slot}")
+            # Constant map: remember a name whose value is a known
+            # literal, so cbrt(n) can fold the way gcc folds it;
+            # anything else evicts the name. The right-hand side is
+            # read first, so a use before the assignment finds
+            # nothing yet, and a reassignment updates the entry.
+            lit = self._ll_literal_number(s[2])
+            if lit is not None:
+                self.ll_consts[s[1]] = lit
+            else:
+                self.ll_consts.pop(s[1], None)
         elif k == "setindex":
+            if s[1][0] == "name":
+                # An element write is not a scalar write, but a name
+                # in the map is an int/float scalar, so this is a
+                # type error anyway; evict rather than trust it.
+                self.ll_consts.pop(s[1][1], None)
             b, bt = self.expr(s[1], env)
             i, it = self.expr(s[2], env)
             v, vt = self.expr(s[3], env)
@@ -11798,6 +12272,16 @@ class GenLLVM(Gen):
                 branches.append((cond, body))
             self.emit_if(branches, else_body, env)
         elif k == "while":
+            # Loop eviction: a name written anywhere in the body is
+            # not a constant across the loop (the head runs before the
+            # first iteration and after every one, and the body may
+            # run zero times), so evict those names before the head
+            # and again after the loop. Re-entry inside the body is
+            # fine: a use there only folds after a literal assignment
+            # on the same path.
+            written = self._ll_assigned_names([s])
+            for name in written:
+                self.ll_consts.pop(name, None)
             head = self.ll_block("while.head")
             c = self.cond(s[1], env)
             istrue = self._i1("ne", "i64", c, "0")
@@ -11817,8 +12301,13 @@ class GenLLVM(Gen):
             self.ll_blocks.append((done, []))
             self.ll_cur = len(self.ll_blocks) - 1
             self.ll_terminated = False
+            for name in written:
+                self.ll_consts.pop(name, None)
         elif k in ("for", "pfor"):
             _, var, args, body = s
+            written = self._ll_assigned_names([s])
+            for name in written:
+                self.ll_consts.pop(name, None)
             codes = [self.expr(a, env)[0] for a in args]
             if len(codes) == 1:
                 start, stop, step = "0", codes[0], "1"
@@ -11861,8 +12350,15 @@ class GenLLVM(Gen):
             self.ll_blocks.append((done, []))
             self.ll_cur = len(self.ll_blocks) - 1
             self.ll_terminated = False
+            for name in written:
+                self.ll_consts.pop(name, None)
         elif k == "foreach":
+            written = self._ll_assigned_names([s])
+            for name in written:
+                self.ll_consts.pop(name, None)
             self._foreach(s, env)
+            for name in written:
+                self.ll_consts.pop(name, None)
         elif k == "return":
             self._return(s, env)
         elif k == "pass":
@@ -11929,7 +12425,17 @@ class GenLLVM(Gen):
 
     def emit_if(self, branches, else_body, env):
         merge = self.ll_label("if.merge")
+        # Constant map, branch merge: each arm runs only when the
+        # earlier conditions were false, so every arm starts from the
+        # entry map, and only a name constant with the same value on
+        # every path survives past the merge. A path that returns is
+        # counted too, which only ever loses a fold, never mis-folds.
+        # With no else, the fall-through path (no arm taken) is the
+        # entry map itself.
+        entry = dict(self.ll_consts)
+        exits = [entry] if else_body is None else []
         for i, (cond, body) in enumerate(branches):
+            self.ll_consts = dict(entry)
             c = self.cond(cond, env)
             istrue = self._i1("ne", "i64", c, "0")
             then = self.ll_label("if.then")
@@ -11940,6 +12446,7 @@ class GenLLVM(Gen):
             self.ll_terminated = False
             for st in body:
                 self.stmt(st, env)
+            exits.append(dict(self.ll_consts))
             if not self.ll_terminated:
                 self.ll_emit(f"br label %{merge}")
                 self.ll_terminated = True
@@ -11947,8 +12454,10 @@ class GenLLVM(Gen):
             self.ll_cur = len(self.ll_blocks) - 1
             self.ll_terminated = False
         if else_body is not None:
+            self.ll_consts = dict(entry)
             for st in else_body:
                 self.stmt(st, env)
+            exits.append(dict(self.ll_consts))
             if not self.ll_terminated:
                 self.ll_emit(f"br label %{merge}")
                 self.ll_terminated = True
@@ -11958,6 +12467,7 @@ class GenLLVM(Gen):
         self.ll_blocks.append((merge, []))
         self.ll_cur = len(self.ll_blocks) - 1
         self.ll_terminated = False
+        self.ll_consts = _ll_const_intersect(exits)
 
     def _foreach(self, s, env):
         _, var, coll, body = s
@@ -12491,8 +13001,31 @@ class GenLLVM(Gen):
             return self._simple("roy_sock_recv", args, env, ["I"], "str")
         if name == "socket_close":
             return self._simple("roy_sock_close", args, env, ["I"], "int")
-        if name == "cbrt" and args[0][0] in ("int", "float"):
-            return llvm_float_repr(_cbrt_const(float(args[0][1]))), "float"
+        if name == "cbrt":
+            # Stage 8, Gap 1: fold a constant argument the way gcc
+            # folds it, with the correctly-rounded _cbrt_const (never
+            # math.cbrt: libm gives 3.0000000000000004 for 27). A name
+            # resolves through the per-function constant map first;
+            # a negated literal counts too, because the parser reads
+            # -27 as ("un", "-", ("int", 27)). Anything else falls
+            # through to the runtime call below.
+            arg = args[0]
+            if arg[0] == "name":
+                resolved = self.ll_consts.get(arg[1])
+                if resolved is not None:
+                    arg = resolved
+            lit = self._ll_literal_number(arg)
+            if lit is not None:
+                try:
+                    return (llvm_float_repr(_cbrt_const(float(lit[1]))),
+                            "float")
+                except (OverflowError, ValueError, ArithmeticError):
+                    # A non-finite literal (a float literal so long
+                    # it reads as inf, or an int too big for a
+                    # double): float() raises OverflowError, and
+                    # _cbrt_const raises InvalidOperation on inf/nan
+                    # (probed 30 Nov 2026). Fall through to libm.
+                    pass
         if name in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10",
                     "asin", "acos", "atan", "sinh", "cosh", "tanh", "log2",
                     "cbrt"):
@@ -17395,10 +17928,12 @@ def doc_file_lines(path):
     return lines
 
 
-def debug_cmd(src_path, trace=False):
+def debug_cmd(src_path, trace=False, llvm=False):
     """Build a program with the debugger on and run it. Without --trace it
     runs normally, but a failure prints the Roy line and the call stack.
-    With --trace it prints every line as it runs, to stderr."""
+    With --trace it prints every line as it runs, to stderr. With
+    --llvm the program is built through the LLVM backend, whose IR
+    carries DWARF debug info instead of the C #line directives."""
     if not src_path or not os.path.exists(src_path):
         raise RoyError(f"cannot find {src_path or ''}",
                         "give a program to debug, like `roy debug main.roy`")
@@ -17406,8 +17941,13 @@ def debug_cmd(src_path, trace=False):
         src = fh.read()
     tmp = os.path.join(tempfile.mkdtemp(prefix="roy_dbg_"), "prog")
     try:
-        build(src, tmp, debug=True,
-              base_dir=os.path.dirname(os.path.abspath(src_path)))
+        if llvm:
+            build_llvm(src, tmp, debug=True,
+                       base_dir=os.path.dirname(os.path.abspath(src_path)),
+                       src_name=os.path.abspath(src_path))
+        else:
+            build(src, tmp, debug=True,
+                  base_dir=os.path.dirname(os.path.abspath(src_path)))
     except RoyError as e:
         print(f"roy: error: {e}", file=sys.stderr)
         return e.code
@@ -17426,14 +17966,15 @@ def _debugger_bin(names):
     return None
 
 
-def debugger_cmd(src_path, tool, breaks, batch_cmds):
+def debugger_cmd(src_path, tool, breaks, batch_cmds, llvm=False):
     """Build a program with symbols and open it in gdb or lldb. Breakpoints
     are Roy line numbers: `roy gdb main.roy 5 12` stops at lines 5 and 12
     of main.roy, because the generated C carries #line directives back to
-    the Roy source. A Roy name is `b_<name>` in the debugger, so
-    `print b_total` in gdb or `frame variable b_total` in lldb shows it.
-    With --batch the commands run without stopping, and the output is
-    printed, which is the form an agent drives."""
+    the Roy source, or -- with --llvm -- because the LLVM IR carries
+    DWARF debug info back to it. A Roy name is `b_<name>` in the
+    debugger, so `print b_total` in gdb or `frame variable b_total`
+    in lldb shows it. With --batch the commands run without stopping,
+    and the output is printed, which is the form an agent drives."""
     if not src_path or not os.path.exists(src_path):
         raise RoyError(f"cannot find {src_path or ''}",
                         f"give a program to debug, like `roy {tool} main.roy`")
@@ -17446,9 +17987,14 @@ def debugger_cmd(src_path, tool, breaks, batch_cmds):
         src = fh.read()
     tmp = os.path.join(tempfile.mkdtemp(prefix="roy_dbg_"), "prog")
     try:
-        build(src, tmp, debug=True,
-              base_dir=os.path.dirname(os.path.abspath(src_path)),
-              src_name=os.path.abspath(src_path))
+        if llvm:
+            build_llvm(src, tmp, debug=True,
+                       base_dir=os.path.dirname(os.path.abspath(src_path)),
+                       src_name=os.path.abspath(src_path))
+        else:
+            build(src, tmp, debug=True,
+                  base_dir=os.path.dirname(os.path.abspath(src_path)),
+                  src_name=os.path.abspath(src_path))
     except RoyError as e:
         print(f"roy: error: {e}", file=sys.stderr)
         return e.code
@@ -17935,11 +18481,15 @@ def _bench_timed(cmd, runs=3):
     return best, out
 
 
-def bench_cmd():
+def bench_cmd(llvm=False):
     """Build every benchmark at each optimisation level, time them, and
-    write the table to bench/RESULTS.md. The parallel benchmark is timed
-    against its serial twin, so the win from `parallel for` is measured
-    directly."""
+    write the table to bench/RESULTS.md (bench/RESULTS_LLVM.md with
+    --llvm, so the C results are not clobbered). The parallel
+    benchmark is timed against its serial twin, so the win from
+    `parallel for` is measured directly. Under --llvm the --fast
+    mode is -O3 without -march=native (build_llvm derives only
+    the -O level from opt)."""
+    results_name = "RESULTS_LLVM.md" if llvm else "RESULTS.md"
     root = os.path.dirname(os.path.abspath(__file__))
     bench_dir = os.path.join(root, "bench")
     out_dir = os.path.join(root, "out")
@@ -17951,15 +18501,20 @@ def bench_cmd():
             src = os.path.join(bench_dir, name + ".nv")
         outputs = {}
         for mode in BENCH_MODES:
-            binary = os.path.join(out_dir, f"{name}_{mode}")
+            binary = os.path.join(out_dir,
+                                  f"{name}_{mode}" + ("_llvm" if llvm else ""))
             opt = "-O3 -march=native" if mode in ("fast", "lto", "pgo") else "-O2"
             lto = mode == "lto"
             pgo = mode == "pgo"
             with open(src) as fh:
                 src_text = fh.read()
             try:
-                build(src_text, binary, opt=opt,
-                      base_dir=bench_dir, lto=lto, pgo=pgo)
+                if llvm:
+                    build_llvm(src_text, binary, opt=opt,
+                               base_dir=bench_dir, lto=lto, pgo=pgo)
+                else:
+                    build(src_text, binary, opt=opt,
+                          base_dir=bench_dir, lto=lto, pgo=pgo)
             except RoyError as e:
                 print(f"{name} {mode}: build failed: {e}")
                 outputs[mode] = None
@@ -17979,10 +18534,13 @@ def bench_cmd():
         src = os.path.join(bench_dir, name + ".roy")
         if not os.path.exists(src):  # TRANSITION (rename 30 Nov 2026): fall back to .nv if a bench file was not renamed
             src = os.path.join(bench_dir, name + ".nv")
-        binary = os.path.join(out_dir, name)
+        binary = os.path.join(out_dir, name + ("_llvm" if llvm else ""))
         with open(src) as fh:
             src_text = fh.read()
-        build(src_text, binary, opt="-O2", base_dir=bench_dir)
+        if llvm:
+            build_llvm(src_text, binary, opt="-O2", base_dir=bench_dir)
+        else:
+            build(src_text, binary, opt="-O2", base_dir=bench_dir)
         t, out = _bench_timed([binary])
         par_rows.append((name, t, out))
     if par_rows[0][2] != par_rows[1][2]:
@@ -17990,7 +18548,7 @@ def bench_cmd():
                         "they must print the same result")
     print(f"{'bench':<14} {'o2':>9} {'fast':>9} {'lto':>9} {'pgo':>9}   best")
     print("-" * 62)
-    lines = ["# Benchmark results", "",
+    lines = ["# Benchmark results" + (" (LLVM backend)" if llvm else ""), "",
              "Best of 3 runs, on this machine. Every mode prints the same "
              "result for a benchmark, or the run stops.", "",
              "| bench | o2 | fast | lto | pgo | best |",
@@ -18018,9 +18576,9 @@ def bench_cmd():
               "-O2 on these benchmarks. LTO and PGO win on some and not on "
               "others. The parallel win is limited by how many cores this "
               "machine has; on a machine with more cores it is larger."]
-    with open(os.path.join(bench_dir, "RESULTS.md"), "w") as fh:
+    with open(os.path.join(bench_dir, results_name), "w") as fh:
         fh.write("\n".join(lines) + "\n")
-    print("\nwrote bench/RESULTS.md")
+    print(f"\nwrote bench/{results_name}")
     return 0
 
 def doctor():
@@ -18220,17 +18778,19 @@ def doctor():
         ok = False
     tools = llvm_tools()
     have = [n for n, p in tools.items() if p]
-    if len(have) == len(tools):
+    core = [n for n in tools if n != "llvm-profdata"]
+    if all(tools[n] for n in core):
         try:
             ver = subprocess.run(["llvm-config", "--version"],
                                  capture_output=True, text=True).stdout.strip()
         except Exception:
             ver = ""
         print(f"llvm     ok  (clang, llvm-as, llvm-link, opt, llc present"
-              f"{", LLVM " + ver if ver else ""}; `roy run --llvm` works)")
+              f"{", LLVM " + ver if ver else ""}; `roy run --llvm` works"
+              f"{("; llvm-profdata missing, --pgo unavailable" if not tools["llvm-profdata"] else "")})")
     else:
         print("llvm     MISSING  (" + ", ".join(
-              n for n, p in tools.items() if not p) +
+              n for n, p in tools.items() if n in core and not p) +
               " not installed; the C backend is unaffected)")
     print("status   " + ("ready" if ok else "incomplete"))
     return 0 if ok else EXIT_LANG
@@ -18410,7 +18970,7 @@ def run_tests(target, as_json=False, opt="-O2", lto=False, pgo=False, llvm=False
             tmp = os.path.join(tempfile.mkdtemp(prefix="roy_test_"), "t")
             if llvm:
                 build_llvm(src, tmp, base_dir=os.path.dirname(os.path.abspath(path)),
-                           opt=opt)
+                           opt=opt, lto=lto, pgo=pgo)
             else:
                 build(src, tmp, base_dir=os.path.dirname(os.path.abspath(path)),
                       opt=opt, lto=lto, pgo=pgo)
@@ -19083,6 +19643,7 @@ def main(argv):
     if cmd == "test":
         named = [a for a in argv[2:] if not a.startswith("-")]
         sys.exit(run_tests(named[0] if named else "tests", JSON_MODE,
+                           lto="--lto" in argv, pgo="--pgo" in argv,
                            llvm="--llvm" in argv))
     if cmd == "try":
         line = " ".join(a for a in argv[2:] if a != "--json")
@@ -19119,15 +19680,18 @@ def main(argv):
                          + [a for a in argv[2:] if a.startswith("-")]))
     if cmd == "debug":
         sys.exit(debug_cmd(argv[2] if len(argv) > 2 else None,
-                           trace="--trace" in argv))
+                           trace="--trace" in argv,
+                           llvm="--llvm" in argv))
     if cmd in ("gdb", "lldb"):
         rest = argv[2:]
         batch = "--batch" in rest
-        rest = [a for a in rest if a != "--batch"]
+        llvm_flag = "--llvm" in rest
+        rest = [a for a in rest if a not in ("--batch", "--llvm")]
         src_path = rest[0] if rest else None
         breaks = [int(a) for a in rest[1:] if a.lstrip("-").isdigit()]
         batch_cmds = [a for a in rest[1:] if not a.lstrip("-").isdigit()]
-        sys.exit(debugger_cmd(src_path, cmd, breaks, batch_cmds))
+        sys.exit(debugger_cmd(src_path, cmd, breaks, batch_cmds,
+                              llvm=llvm_flag))
     if cmd == "ci":
         if "--github" in argv:
             sys.exit(ci_github_cmd())
@@ -19135,7 +19699,7 @@ def main(argv):
     if cmd == "android":
         sys.exit(android_cmd(argv[2:]))
     if cmd == "bench":
-        sys.exit(bench_cmd())
+        sys.exit(bench_cmd(llvm="--llvm" in argv))
     if len(argv) < 3:
         usage(EXIT_USAGE)
 
@@ -19144,6 +19708,7 @@ def main(argv):
     fast = "--fast" in argv
     lto_flag = "--lto" in argv
     pgo_flag = "--pgo" in argv
+    debug_flag = "--debug" in argv or "-g" in argv
     opt = "-O3 -march=native" if fast else "-O2"
 
     def compile_error(e, stage):
@@ -19222,7 +19787,9 @@ def main(argv):
         return
     if cmd == "llvm":
         try:
-            ir = compile_to_llvm(src, html=html_flag, base_dir=base_dir)
+            ir = compile_to_llvm(src, html=html_flag, base_dir=base_dir,
+                                 debug=debug_flag,
+                                 src_name=os.path.abspath(src_path))
         except RoyError as e:
             compile_error(e, "compile")
         if JSON_MODE:
@@ -19239,7 +19806,9 @@ def main(argv):
         try:
             if "--llvm" in argv:
                 build_llvm(src, out, opt=opt, html=html_flag,
-                           base_dir=base_dir, lto=lto_flag,
+                           base_dir=base_dir, debug=debug_flag,
+                           src_name=os.path.abspath(src_path),
+                           lto=lto_flag,
                            pgo=pgo_flag, pgo_args=script_args)
             else:
                 build(src, out, opt=opt, html=html_flag, base_dir=base_dir,
@@ -19256,7 +19825,9 @@ def main(argv):
         try:
             if "--llvm" in argv:
                 build_llvm(src, tmp, opt=opt, html=html_flag,
-                           base_dir=base_dir, lto=lto_flag,
+                           base_dir=base_dir, debug=debug_flag,
+                           src_name=os.path.abspath(src_path),
+                           lto=lto_flag,
                            pgo=pgo_flag, pgo_args=script_args)
             else:
                 build(src, tmp, opt=opt, html=html_flag, base_dir=base_dir,

@@ -1,0 +1,70 @@
+# llvm_cbrt.roy - the LLVM backend: cbrt() of a constant variable.
+# Run under both backends: `roy test tests` and `roy test tests --llvm`.
+# Stage 8, Gap 1: the LLVM backend folds cbrt() of a name whose value
+# is a known literal, the way gcc folds it at -O2, using the
+# correctly-rounded fold (cbrt(2) is 1.2599210498948732, not libm's
+# 1.2599210498948734). The negative cases below must keep the runtime
+# libm call, so they assert the un-folded value instead.
+
+# Positive cases: a literal value in a name folds.
+n = 27
+m = -27
+z = 0
+f = 27.0
+big = 1000000000000000000000000000000.0
+two = 2
+check(cbrt(n) == 3, "cbrt of a constant 27 is 3")
+check(cbrt(m) == -3, "cbrt of a constant -27 is -3")
+check(cbrt(z) == 0, "cbrt of a constant 0 is 0")
+check(cbrt(f) == 3, "cbrt of a constant 27.0 is 3")
+check(format(cbrt(big), "%.17g") == "10000000000", "cbrt of a constant 1e30 is 1e10")
+check(format(cbrt(two), "%.17g") == "1.2599210498948732", "cbrt of a constant 2 is correctly rounded")
+
+# Reassignment updates the constant.
+r = 27
+r = 8
+check(cbrt(r) == 2, "reassignment updates the constant")
+
+# Use before assignment reads the zero slot, not the later value.
+check(cbrt(late) == 0, "use before assignment reads the zero slot")
+late = 27
+
+# A recipe parameter keeps the runtime call: f(27) == 3 is false,
+# because libm gives 3.0000000000000004. The argument is built at
+# run time so gcc cannot fold it either.
+def cube_param(n: int) -> float:
+    return cbrt(n)
+check(not (cube_param(len(args()) + 27) == 3), "a recipe parameter keeps the runtime call")
+
+# A loop variable is not the old constant.
+i = 27
+for i in range(3):
+    check(not (cbrt(i) == 3), "loop variable is not the old constant")
+
+# A name assigned in only one if arm is not constant after the merge.
+# The arm is not taken at run time (no program arguments), so the
+# name stays 5; a merge that kept 27 would fold and fail this.
+a = 5
+if len(args()) > 0:
+    a = 27
+check(not (cbrt(a) == 3), "one arm only: no fold after the merge")
+
+# The same literal on every arm survives the merge.
+s = 5
+if len(args()) > 0:
+    s = 27
+else:
+    s = 27
+check(cbrt(s) == 3, "same literal on every arm survives the merge")
+
+# A name written in a loop body is not constant after the loop.
+# The loop never runs at run time (no program arguments), so the
+# name stays 5; a missing after-loop eviction would fold and fail.
+w = 5
+k = 0
+while k < len(args()):
+    w = 27
+    k = k + 1
+check(not (cbrt(w) == 3), "name written in a loop body is not constant after it")
+
+print("cbrt ok")
