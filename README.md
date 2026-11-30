@@ -2,6 +2,8 @@
 
 Roy was formerly called Nova.
 
+**Roy is the Gen Z first language. It is AI friendly and easy to learn.**
+
 A tiny, Python-flavoured language that compiles to C99 — built to be
 **Python-short and C++-fast**, with an English-like surface mode, hyperlink
 literals, modules, a standard library that grows in Roy itself, a REPL
