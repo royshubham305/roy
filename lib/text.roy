@@ -1,0 +1,71 @@
+# text.roy - text helpers written in Roy itself (no C additions).
+# Import with:  import "lib/text.roy"
+
+def trim_start(s: str) -> str:
+    i = 0
+    while i < len(s) and char_at(s, i) == " ":
+        i = i + 1
+    return substr(s, i, len(s) - i)
+
+def trim_end(s: str) -> str:
+    n = len(s)
+    while n > 0 and char_at(s, n - 1) == " ":
+        n = n - 1
+    return substr(s, 0, n)
+
+def trim(s: str) -> str:
+    return trim_start(trim_end(s))
+
+def count_char(s: str, ch: str) -> int:
+    n = 0
+    i = 0
+    while i < len(s):
+        if char_at(s, i) == ch:
+            n = n + 1
+        i = i + 1
+    return n
+
+def is_digit(ch: str) -> bool:
+    return len(ch) == 1 and contains("0123456789", ch)
+
+def is_space(ch: str) -> bool:
+    return ch == " " or ch == "\t" or ch == "\n"
+
+def capitalize(s: str) -> str:
+    if len(s) == 0:
+        return s
+    return upper(char_at(s, 0)) + substr(s, 1, len(s) - 1)
+
+def pad_left(s: str, width: int) -> str:
+    out = s
+    while len(out) < width:
+        out = " " + out
+    return out
+
+def pad_right(s: str, width: int) -> str:
+    out = s
+    while len(out) < width:
+        out = out + " "
+    return out
+
+def repeat_text(s: str, n: int) -> str:
+    return str_repeat(s, n)
+
+def collapse_spaces(s: str) -> str:
+    out = ""
+    i = 0
+    while i < len(s):
+        ch = char_at(s, i)
+        if ch == " " or ch == "\t":
+            if len(out) > 0 and char_at(out, len(out) - 1) != " ":
+                out = out + " "
+        else:
+            out = out + ch
+        i = i + 1
+    return trim_end(out)
+
+def equals_ignore_case(a: str, b: str) -> bool:
+    return lower(a) == lower(b)
+
+def starts_any(s: str, a: str, b: str) -> bool:
+    return starts_with(s, a) or starts_with(s, b)

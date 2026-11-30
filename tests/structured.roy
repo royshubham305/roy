@@ -1,0 +1,131 @@
+# Phase 2: tuples, structs, match, format, CSV and describe.
+import "../lib/tables.roy"
+import "../lib/collections.roy"
+
+def day_kind(day: str) -> str:
+    match day:
+        case "Saturday", "Sunday":
+            return "weekend"
+        case "Monday":
+            return "start"
+        otherwise:
+            return "work day"
+
+def size_of(n: int) -> str:
+    choose n:
+        when 1:
+            return "one"
+        when 2:
+            return "two"
+        otherwise:
+            return "many"
+
+# --- tuples ---
+t = pair(1, "two")
+check(kind_of(t) == "tuple", "pair is a tuple")
+check(len(t) == 2, "pair has two items")
+check(first(t) == 1 and second(t) == "two", "first and second read a pair")
+check(same(t, pair(1, "two")), "same pair matches")
+check(to_list(t)[1] == "two", "to_list turns a tuple into a list")
+check(first(to_tuple(t)) == 1, "to_tuple keeps a tuple")
+xs = list()
+push(xs, 3)
+push(xs, 4)
+check(same(to_tuple(xs), pair(3, 4)), "to_tuple turns a list into a tuple")
+check(triple(1, 2, 3)[2] == 3, "a triple reads by number")
+check(third(triple(1, 2, 3)) == 3, "third reads a triple")
+total = 0
+for x in t:
+    if kind_of(x) == "int":
+        total = total + as_int(x)
+check(total == 1, "for walks a tuple")
+check(describe(t) == "a tuple with 2 items: the number 1, the text \"two\"", "describe explains a tuple")
+
+# --- structs ---
+pairs = list()
+p1 = list()
+push(p1, "x")
+push(p1, 3)
+p2 = list()
+push(p2, "y")
+push(p2, 4)
+push(pairs, p1)
+push(pairs, p2)
+s = struct("Point", pairs)
+check(kind_of(s) == "struct", "struct has its own kind")
+check(struct_name(s) == "Point", "struct_name reads the name")
+check(s["x"] == 3 and s["y"] == 4, "a struct reads like a record")
+check(len(s) == 2, "a struct counts its fields")
+check(keys(s)[0] == "x", "keys works on a struct")
+check(values(s)[1] == 4, "values works on a struct")
+check(same(s, struct("Point", pairs)), "same struct matches")
+check(not same(s, struct("Other", pairs)), "a different struct name does not match")
+d = to_dict(s)
+check(kind_of(d) == "dict" and d["x"] == 3, "to_dict drops the name")
+plain = dict()
+plain["a"] = 1
+named = as_struct(plain, "Thing")
+check(struct_name(named) == "Thing" and named["a"] == 1, "as_struct names a record")
+seen = ""
+for key in s:
+    seen = seen + key
+check(seen == "xy", "for walks a struct by its keys")
+check(describe(s) == "a Point with 2 fields: x, y", "describe explains a struct")
+
+# --- match ---
+check(day_kind("Saturday") == "weekend", "match with two values in one case")
+check(day_kind("Sunday") == "weekend", "match second value in a case")
+check(day_kind("Monday") == "start", "match single value")
+check(day_kind("Wednesday") == "work day", "otherwise catches the rest")
+check(size_of(1) == "one", "choose and when work like match and case")
+check(size_of(2) == "two", "choose second case")
+check(size_of(9) == "many", "choose otherwise")
+n = 2
+word = ""
+match n:
+    case 1:
+        word = "one"
+    case 2:
+        word = "two"
+    otherwise:
+        word = "many"
+check(word == "two", "match on a number")
+check(describe(42) == "the number 42", "describe explains a number")
+check(describe("hi") == "the text \"hi\"", "describe explains text")
+check(describe(list()) == "a list with 0 items", "describe explains an empty list")
+
+# --- format ---
+check(format(1234567.89, "money") == "$1,234,567.89", "money formats with dollars and commas")
+check(format(1234567.89, "commas") == "1,234,567.89", "commas groups thousands")
+check(format(0.25, "percent") == "25%", "percent multiplies by one hundred")
+check(format(3.14159, "2 decimals") == "3.14", "2 decimals rounds")
+check(format(3.14159, "0 decimals") == "3", "0 decimals rounds to whole")
+check(format(1234567.89, "rupees") == "₹12,34,567.89", "rupees uses Indian groups")
+check(format(42, "%.2f") == "42.00", "a C pattern still works")
+
+# --- CSV ---
+sheet = "name,age\nAda,36\nBo,28"
+rows = csv_parse(sheet)
+check(len(rows) == 3, "csv_parse reads three rows")
+check(rows[0][0] == "name" and rows[1][1] == "36", "csv_parse reads fields")
+check(csv_parse_line("a,\"b,c\",d")[1] == "b,c", "a quoted field keeps its comma")
+check(csv_quote("a,b") == "\"a,b\"", "csv_quote quotes a field with a comma")
+check(csv_quote("plain") == "plain", "csv_quote leaves a plain field alone")
+check(csv_text(rows) == sheet + "\n", "csv_text writes the table back")
+dicts = csv_dicts(rows)
+check(len(dicts) == 2, "csv_dicts makes one record per row")
+check(dicts[0]["name"] == "Ada" and dicts[1]["age"] == "28", "csv_dicts uses the first row as headers")
+check(same(csv_from_dicts(dicts), rows), "csv_from_dicts writes the headers back")
+check(column(dicts, "name")[1] == "Bo", "tables column reads a column")
+check(sum_column(dicts, "age") == 64.0, "tables sum_column adds a column")
+check(len(filter_by(dicts, "name", box("Ada"))) == 1, "tables filter_by keeps matching rows")
+check(headers(rows)[0] == "name", "tables headers reads the first row")
+check(table_text(dicts) == sheet + "\n", "tables table_text writes a table")
+check(csv_write("tests/_p2_tmp.csv", rows) == 1, "csv_write writes a file")
+again = csv_read("tests/_p2_tmp.csv")
+check(same(again, rows), "csv_read reads the file back")
+check(delete_file("tests/_p2_tmp.csv") == 1, "the temp CSV file is removed")
+
+check(len(format(now(), "date")) == 10, "format date is YYYY-MM-DD")
+check(len(format(now(), "time")) == 8, "format time is HH-MM-SS")
+check(len(format(now(), "datetime")) == 19, "format datetime")

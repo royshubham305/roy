@@ -1,0 +1,16 @@
+# sqlite: a real database in a file. Rows come back as records, one per
+# row, with the column names as keys. A bad query stops with a sentence
+# that attempt() can catch.
+#
+#   roy run examples/database.roy
+
+db = db_open("examples/_friends.db")
+db_exec(db, "DROP TABLE IF EXISTS friends")
+db_exec(db, "CREATE TABLE friends (name TEXT, age INT)")
+db_exec(db, "INSERT INTO friends VALUES ('ada', 36)")
+db_exec(db, "INSERT INTO friends VALUES ('bo', 28)")
+rows = db_query(db, "SELECT name, age FROM friends ORDER BY age")
+for r in rows:
+    print(r["name"], r["age"])
+print(db_close(db))
+delete_file("examples/_friends.db")

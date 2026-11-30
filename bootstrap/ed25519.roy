@@ -1,0 +1,22 @@
+# `ed25519.roy` - the signing operations, as thin recipes over the
+# Ed25519 builtins. A seed is 64 hex characters, a public key is 64,
+# a signature is 128. A bad input gives back "" or False, never a
+# panic, because the builtins already answer that way. The seed is
+# secret: callers keep it in memory or in a key file at mode 0600,
+# and never print it, log it, or write it to any other file.
+
+def ed25519_new_keypair() -> dict:
+    seed = ed25519_new_seed()
+    out = dict()
+    out["seed"] = seed
+    out["public"] = ed25519_publickey(seed)
+    return out
+
+def ed25519_sign_message(seed: str, message: str) -> str:
+    return ed25519_sign(seed, message)
+
+def ed25519_verify_message(public: str, message: str, signature: str) -> bool:
+    return ed25519_verify(public, message, signature)
+
+def ed25519_key_fingerprint(public: str) -> str:
+    return ed25519_fingerprint(public)

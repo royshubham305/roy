@@ -1,0 +1,642 @@
+# `roy agent`: the JSON-lines machine channel. One JSON object in
+# per line, one JSON object out per line. Recipes only.
+# The channel never dies on a bad line: dispatch runs inside
+# attempt(), and a failure becomes an error reply.
+# Known gaps: run/test have no in-process timeout in Roy, so the
+# limit is enforced with the `timeout` command; a program that
+# ignores TERM would outlive it. html:true builds the plain C, the
+# same gap as `roy html`. The doctor command runs the toolchain
+# doctor as a child, so it reports the subset doctor rows.
+import "../royc.roy"
+import "cmd_json.roy"
+import "cmd_misc.roy"
+import "cmd_libapi.roy"
+import "cmd_fix.roy"
+import "phaseb_data.roy"
+import "cmd_explain.roy"
+import "jsonstr.roy"
+
+def phaseb_agent_help() -> val:
+    commands = dict()
+    commands["help"] = "this list; also `capabilities`"
+    commands["version"] = "toolchain version and protocol number"
+    commands["check"] = 'parse + typecheck "source" or "file" -> every problem, with fixes'
+    commands["run"] = "compile, run with args/stdin/timeout -> stdout, stderr, exit"
+    commands["build"] = 'compile to an executable -> {"path": ...}'
+    commands["emit"] = 'print the generated C -> {"c": ...}'
+    commands["test"] = "build and run a check() file -> failures list, exit code"
+    commands["explain"] = 'read a program back in plain English -> {"text": ...}'
+    commands["fix"] = 'rewrite foreign syntax into Roy -> {"source", "changes"}'
+    commands["lib"] = "list the standard library, or one module's signatures"
+    commands["api"] = 'every builtin, type, word, module and exit code; "name" for one'
+    commands["prompt"] = "the language card to paste into a model's system prompt"
+    commands["agents"] = "the AGENTS.md text an agent reads when it opens the repo"
+    commands["doctor"] = "run the toolchain self-check -> its report, one row per check"
+    notes = list()
+    push(notes, "every diagnostic carries the repair on the next line")
+    push(notes, "every diagnostic carries `text`: that line exactly as written, so a patch can match it instead of counting")
+    push(notes, "one `check` reports up to 12 problems, so a fix pass costs one round trip")
+    push(notes, "`api` answers the whole surface: 297 builtins, types, words, modules, exit codes")
+    push(notes, "`run` is killed after `timeout` seconds (default 5)")
+    push(notes, "output over 20000 characters is clipped, marked \"truncated\": true")
+    row = dict()
+    row["ok"] = True
+    row["protocol"] = 1
+    row["version"] = "Roy 0.38 (roy toolchain)"
+    row["transport"] = "one JSON object per line in, one per line out"
+    row["request"] = 'send {"id":1,"cmd":"check","source":"say 1"} or {"cmd":"run","file":"app.roy","args":[],"stdin":""}'
+    row["reply"] = 'always {"id", "cmd", "ok", ...}; failures add "diagnostics": [{"file","line","text","message","hint"}]'
+    row["commands"] = commands
+    row["notes"] = notes
+    return row
+
+def phaseb_agent_source(req: val) -> val:
+    src = get(req, "source", phaseb_null())
+    path = get(req, "file", phaseb_null())
+    if kind_of(path) == "null":
+        path = get(req, "path", phaseb_null())
+    base = ""
+    name = "input.roy"
+    if kind_of(src) == "null" and kind_of(path) != "null":
+        p = as_text(path)
+        if not file_exists(p) and not is_dir(p):
+            return {"ok": False, "message": "cannot read '" + p + "': No such file or directory", "hint": "send the program inline as \"source\" instead", "src": "", "base": "", "name": ""}
+        if is_dir(p):
+            return {"ok": False, "message": "cannot read '" + p + "': Is a directory", "hint": "send the program inline as \"source\" instead", "src": "", "base": "", "name": ""}
+        src = box(read_file(p))
+        base = path_dir(phaseb_abs(p))
+        name = p
+    elif kind_of(src) != "null":
+        d = get(req, "dir", phaseb_null())
+        if kind_of(d) == "null":
+            base = phaseb_abs(".")
+        else:
+            base = phaseb_abs(as_text(d))
+        if kind_of(path) != "null":
+            name = as_text(path)
+        else:
+            nm = get(req, "name", phaseb_null())
+            if kind_of(nm) != "null":
+                name = as_text(nm)
+    else:
+        return {"ok": False, "message": "this command needs \"source\" or \"file\"", "hint": "try {\"cmd\":\"check\",\"source\":\"say 1\"}", "src": "", "base": "", "name": ""}
+    src_text = as_text(src)
+    if len(src_text) > 400000:
+        return {"ok": False, "message": "program is too large for the agent channel", "hint": "write it to a .roy file and send \"file\" instead", "src": "", "base": "", "name": ""}
+    return {"ok": True, "message": "", "hint": "", "src": src_text, "base": base, "name": name}
+
+def phaseb_agent_fail(message: str, hint: str, file: val, line: val, text_val: val, diagnostics: val, note: str) -> val:
+    row = dict()
+    row["ok"] = False
+    row["error"] = message
+    row["line"] = line
+    if hint == "":
+        row["hint"] = phaseb_null()
+    else:
+        row["hint"] = hint
+    row["diagnostics"] = diagnostics
+    if note != "":
+        row["note"] = note
+    return row
+
+def phaseb_agent_simple_fail(message: str, hint: str, file: val) -> val:
+    item = dict()
+    item["file"] = file
+    item["line"] = phaseb_null()
+    item["text"] = phaseb_null()
+    item["message"] = message
+    if hint == "":
+        item["hint"] = phaseb_null()
+    else:
+        item["hint"] = hint
+    diags = list()
+    push(diags, item)
+    return phaseb_agent_fail(message, hint, file, phaseb_null(), phaseb_null(), diags, "")
+
+def phaseb_agent_diag_fail(problems: val, note: str, main_lines: val, main_path: str, file: val) -> val:
+    diags = list()
+    file_out = ""
+    if kind_of(file) == "str":
+        file_out = as_text(file)
+    for p in problems:
+        push(diags, phaseb_problem_item(p, main_lines, main_path, file_out))
+    first = diags[0]
+    return phaseb_agent_fail(as_text(get(first, "message", "unknown error")), as_text(get(first, "hint", "")), file, get(first, "line", phaseb_null()), get(first, "text", phaseb_null()), diags, note)
+
+def phaseb_agent_limit(req: val) -> float:
+    raw = get(req, "timeout", phaseb_null())
+    limit = 5.0
+    if kind_of(raw) == "int" or kind_of(raw) == "float":
+        limit = as_float(raw)
+    elif kind_of(raw) == "str" and is_number(as_text(raw)):
+        limit = as_float(as_text(raw))
+    if limit < 0.1:
+        limit = 0.1
+    if limit > 30.0:
+        limit = 30.0
+    return limit
+
+def phaseb_agent_exec(src: str, base: str, req: val, name: str) -> val:
+    work = royc_tmp_dir("roy_agent_")
+    make_dir(work)
+    exe = work + "/prog"
+    built = phaseb_build_flags(src, exe, base, name, "-O2", False, False, list())
+    if not as_bool(get(built, "ok", False)):
+        return {"ok": False, "built": built, "timeout": False, "code": 0, "out": "", "err": "", "limit": 0.0}
+    limit = phaseb_agent_limit(req)
+    args = list()
+    raw_args = get(req, "args", phaseb_null())
+    if kind_of(raw_args) == "list":
+        for a in raw_args:
+            push(args, to_text(a))
+    stdin_text = ""
+    raw_stdin = get(req, "stdin", phaseb_null())
+    if kind_of(raw_stdin) != "null":
+        stdin_text = as_text(raw_stdin)
+    stdin_path = work + "/stdin.txt"
+    write_file(stdin_path, stdin_text)
+    cwd_text = base
+    raw_cwd = get(req, "cwd", phaseb_null())
+    if kind_of(raw_cwd) != "null" and as_text(raw_cwd) != "":
+        cwd_text = as_text(raw_cwd)
+    cmd = "cd " + phaseb_shell_quote(cwd_text) + " && timeout " + j_float_repr(limit) + " " + phaseb_shell_quote(exe)
+    for a in args:
+        cmd = cmd + " " + phaseb_shell_quote(as_text(a))
+    cmd = cmd + " < " + phaseb_shell_quote(stdin_path)
+    ran = run_command(cmd)
+    code = as_int(get(ran, "code", -1))
+    if code == 124:
+        return {"ok": True, "built": dict(), "timeout": True, "code": 124, "out": as_text(get(ran, "out", "")), "err": as_text(get(ran, "err", "")), "limit": limit}
+    return {"ok": True, "built": dict(), "timeout": False, "code": code, "out": as_text(get(ran, "out", "")), "err": as_text(get(ran, "err", "")), "limit": limit}
+
+def phaseb_doctor_rows(report: str) -> val:
+    rows = list()
+    for raw in lines(report):
+        line = strip(as_text(raw))
+        if line == "":
+            continue
+        sp = find(line, " ")
+        if sp < 0:
+            first = line
+            rest = ""
+        else:
+            first = substr(line, 0, sp)
+            rest = strip(substr(line, sp + 1, len(line) - (sp + 1)))
+        if first == "status":
+            continue
+        state = "info"
+        detail = rest
+        if starts_with(rest, "ok"):
+            state = "ok"
+            detail = phaseb_strip_chars(substr(rest, 2, len(rest) - 2), " ():")
+        elif contains(rest, "FAILED") or starts_with(rest, "MISSING"):
+            state = "failed"
+            fpos = find(rest, "FAILED")
+            detail = substr(rest, fpos + 6, len(rest) - (fpos + 6))
+            detail = phaseb_lstrip_chars(detail, ": ")
+            detail = strip(detail)
+        row = dict()
+        row["check"] = first
+        row["state"] = state
+        row["detail"] = detail
+        push(rows, row)
+    return rows
+
+def phaseb_strip_chars(s: str, chars: str) -> str:
+    out = s
+    changed = True
+    while changed:
+        changed = False
+        if len(out) > 0 and contains(chars, substr(out, 0, 1)):
+            out = substr(out, 1, len(out) - 1)
+            changed = True
+        if len(out) > 0 and contains(chars, substr(out, len(out) - 1, 1)):
+            out = substr(out, 0, len(out) - 1)
+            changed = True
+    return out
+
+def phaseb_lstrip_chars(s: str, chars: str) -> str:
+    out = s
+    while len(out) > 0 and contains(chars, substr(out, 0, 1)):
+        out = substr(out, 1, len(out) - 1)
+    return out
+
+def phaseb_agent_dispatch_try() -> val:
+    req = recall("phaseb_agent_req")
+    return phaseb_agent_dispatch(req)
+
+def phaseb_agent_dispatch(req: val) -> val:
+    cmd = get(req, "cmd", phaseb_null())
+    cmd_s = ""
+    if kind_of(cmd) == "str":
+        cmd_s = as_text(cmd)
+    req_file = get(req, "file", phaseb_null())
+    if cmd_s == "" or cmd_s == "help" or cmd_s == "capabilities":
+        return phaseb_agent_help()
+    if cmd_s == "version":
+        row = dict()
+        row["ok"] = True
+        row["version"] = "Roy 0.38 (roy toolchain)"
+        row["protocol"] = 1
+        return row
+    if cmd_s == "api":
+        return phaseb_agent_api(req)
+    if cmd_s == "prompt":
+        row = dict()
+        row["ok"] = True
+        row["card"] = phaseb_ai_card()
+        return row
+    if cmd_s == "agents":
+        row = dict()
+        row["ok"] = True
+        row["file"] = "AGENTS.md"
+        row["markdown"] = phaseb_agents_md()
+        return row
+    if cmd_s == "lib":
+        return phaseb_agent_lib(req)
+    if cmd_s == "fix":
+        return phaseb_agent_fix(req)
+    if cmd_s == "explain":
+        got = phaseb_agent_source(req)
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), req_file)
+        explained = phaseb_explain_lines(as_text(get(got, "src", "")))
+        if not as_bool(get(explained, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(explained, "message", "unknown error")), as_text(get(explained, "hint", "")), req_file)
+        row = dict()
+        row["ok"] = True
+        row["text"] = join(get(explained, "lines", list()), "\n")
+        return row
+    if cmd_s == "check" or cmd_s == "compile":
+        got = phaseb_agent_source(req)
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), req_file)
+        compiled = phaseb_compile(as_text(get(got, "src", "")), as_text(get(got, "base", "")), as_text(get(got, "name", "")))
+        if not as_bool(get(compiled, "ok", False)):
+            return phaseb_agent_diag_fail(get(compiled, "problems", list()), as_text(get(compiled, "note", "")), lines(as_text(get(got, "src", ""))), as_text(get(got, "name", "")), req_file)
+        row = dict()
+        row["ok"] = True
+        row["file"] = as_text(get(got, "name", ""))
+        row["problems"] = 0
+        row["diagnostics"] = list()
+        return row
+    if cmd_s == "emit":
+        got = phaseb_agent_source(req)
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), req_file)
+        compiled = phaseb_compile(as_text(get(got, "src", "")), as_text(get(got, "base", "")), as_text(get(got, "name", "")))
+        if not as_bool(get(compiled, "ok", False)):
+            return phaseb_agent_diag_fail(get(compiled, "problems", list()), as_text(get(compiled, "note", "")), lines(as_text(get(got, "src", ""))), as_text(get(got, "name", "")), req_file)
+        c = as_text(get(compiled, "value", ""))
+        cut = phaseb_agent_clip(c, 20000)
+        row = dict()
+        row["ok"] = True
+        row["c"] = as_text(get(cut, "text", ""))
+        row["truncated"] = as_bool(get(cut, "truncated", False))
+        row["bytes"] = len(c)
+        return row
+    if cmd_s == "js":
+        got = phaseb_agent_source(req)
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), req_file)
+        src = as_text(get(got, "src", ""))
+        name = as_text(get(got, "name", ""))
+        base = as_text(get(got, "base", ""))
+        lexed = lex_roy(src)
+        parsed = parse_tokens(get(lexed, "toks", list()))
+        probs = list()
+        for lp in get(lexed, "problems", list()):
+            push(probs, lp)
+        for pe in get(parsed, "errors", list()):
+            push(probs, pe)
+        if len(probs) > 0:
+            st0 = new_js_state(list())
+            diags = j_combine_list(st0, probs)
+            return phaseb_agent_diag_fail(diags, "one error per line, in file order", lines(src), name, req_file)
+        made = phaseb_js_compile(src, name, base)
+        if not as_bool(get(made, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(made, "error", "unknown error")), "", req_file)
+        js = as_text(get(made, "value", ""))
+        cut = phaseb_agent_clip(js, 20000)
+        row = dict()
+        row["ok"] = True
+        row["js"] = as_text(get(cut, "text", ""))
+        row["truncated"] = as_bool(get(cut, "truncated", False))
+        row["bytes"] = len(js)
+        return row
+    if cmd_s == "build":
+        got = phaseb_agent_source(req)
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), req_file)
+        out = get(req, "out", phaseb_null())
+        if kind_of(out) == "null" or as_text(out) == "":
+            work = royc_tmp_dir("roy_agent_")
+            make_dir(work)
+            out_path = work + "/app"
+        else:
+            out_path = phaseb_abs(as_text(out))
+        built = phaseb_build_flags(as_text(get(got, "src", "")), out_path, as_text(get(got, "base", "")), as_text(get(got, "name", "")), "-O2", False, False, list())
+        if not as_bool(get(built, "ok", False)):
+            return phaseb_agent_diag_fail(get(built, "problems", list()), as_text(get(built, "note", "")), lines(as_text(get(got, "src", ""))), as_text(get(got, "name", "")), req_file)
+        row = dict()
+        row["ok"] = True
+        row["path"] = phaseb_abs(out_path)
+        return row
+    if cmd_s == "run":
+        got = phaseb_agent_source(req)
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), req_file)
+        ran = phaseb_agent_exec(as_text(get(got, "src", "")), as_text(get(got, "base", "")), req, as_text(get(got, "name", "")))
+        if not as_bool(get(ran, "ok", False)):
+            built = get(ran, "built", dict())
+            return phaseb_agent_diag_fail(get(built, "problems", list()), as_text(get(built, "note", "")), lines(as_text(get(got, "src", ""))), as_text(get(got, "name", "")), req_file)
+        if as_bool(get(ran, "timeout", False)):
+            row = dict()
+            row["ok"] = False
+            row["error"] = "stopped after " + j_float_repr(as_float(get(ran, "limit", 5.0))) + "s"
+            row["timeout"] = True
+            row["hint"] = "the program did not finish; check for an unfinished loop, or raise \"timeout\""
+            return row
+        out_cut = phaseb_agent_clip(as_text(get(ran, "out", "")), 20000)
+        err_cut = phaseb_agent_clip(as_text(get(ran, "err", "")), 20000)
+        row = dict()
+        row["ok"] = as_int(get(ran, "code", 1)) == 0
+        row["exit"] = as_int(get(ran, "code", 1))
+        row["stdout"] = as_text(get(out_cut, "text", ""))
+        row["stderr"] = as_text(get(err_cut, "text", ""))
+        row["truncated"] = as_bool(get(out_cut, "truncated", False)) or as_bool(get(err_cut, "truncated", False))
+        return row
+    if cmd_s == "test":
+        got = phaseb_agent_source(req)
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_agent_simple_fail(as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), req_file)
+        ran = phaseb_agent_exec(as_text(get(got, "src", "")), as_text(get(got, "base", "")), req, as_text(get(got, "name", "")))
+        if not as_bool(get(ran, "ok", False)):
+            built = get(ran, "built", dict())
+            return phaseb_agent_diag_fail(get(built, "problems", list()), as_text(get(built, "note", "")), lines(as_text(get(got, "src", ""))), as_text(get(got, "name", "")), req_file)
+        if as_bool(get(ran, "timeout", False)):
+            row = dict()
+            row["ok"] = False
+            row["error"] = "test file ran over " + j_float_repr(as_float(get(ran, "limit", 5.0))) + "s"
+            row["timeout"] = True
+            return row
+        fails = list()
+        for raw in lines(as_text(get(ran, "out", ""))):
+            ln = strip(as_text(raw))
+            if starts_with(ln, "FAIL"):
+                if starts_with(ln, "FAIL:"):
+                    push(fails, ln)
+        out_cut = phaseb_agent_clip(as_text(get(ran, "out", "")), 20000)
+        row = dict()
+        row["ok"] = as_int(get(ran, "code", 1)) == 0 and len(fails) == 0
+        row["exit"] = as_int(get(ran, "code", 1))
+        row["file"] = as_text(get(got, "name", ""))
+        row["failures"] = fails
+        row["stdout"] = as_text(get(out_cut, "text", ""))
+        return row
+    if cmd_s == "doctor":
+        self_path = phaseb_self_path()
+        if self_path == "":
+            return phaseb_agent_simple_fail("doctor needs the toolchain binary path", "run `roy doctor` instead", req_file)
+        child = phaseb_child(self_path, ["doctor"])
+        report_text = as_text(get(child, "out", ""))
+        row = dict()
+        row["ok"] = as_int(get(child, "code", 1)) == 0
+        row["report"] = report_text
+        row["checks"] = phaseb_doctor_rows(report_text)
+        return row
+    return phaseb_agent_simple_fail("unknown agent command '" + cmd_s + "'", "send {\"cmd\":\"help\"} for the command list", req_file)
+
+def phaseb_agent_api(req: val) -> val:
+    data = phaseb_api_data()
+    name_raw = get(req, "name", phaseb_null())
+    if kind_of(name_raw) == "null":
+        row = dict()
+        row["ok"] = True
+        for k in keys(data):
+            row[as_text(k)] = get(data, as_text(k), 0)
+        return row
+    name = as_text(name_raw)
+    key = strip(name)
+    paren = find(key, "(")
+    if paren >= 0:
+        key = strip(substr(key, 0, paren))
+    for e in get(data, "builtins", list()):
+        if as_text(get(e, "name", "")) == key:
+            row = dict()
+            row["ok"] = True
+            for k in keys(e):
+                row[as_text(k)] = get(e, as_text(k), 0)
+            return row
+    funcs = phaseb_lib_functions()
+    if has(funcs, key):
+        pair = get(funcs, key, list())
+        mod = as_text(pair[0])
+        sig = as_text(pair[1])
+        row = dict()
+        row["ok"] = True
+        row["name"] = key
+        row["call"] = sig
+        row["module"] = mod
+        row["library"] = True
+        row["import"] = 'import "lib/' + mod + '.roy"'
+        return row
+    low = lower(key)
+    sections = phaseb_api_sections()
+    is_section = False
+    for s in sections:
+        if as_text(s) == low:
+            is_section = True
+    if is_section:
+        row = dict()
+        row["ok"] = True
+        row["name"] = low
+        row["section"] = True
+        row[low] = get(data, low, 0)
+        return row
+    for trow in get(data, "types", list()):
+        if as_text(get(trow, "name", "")) == key:
+            row = dict()
+            row["ok"] = True
+            row["name"] = key
+            row["type"] = True
+            row["c"] = as_text(get(trow, "c", ""))
+            row["means"] = as_text(get(trow, "means", ""))
+            row["in_words"] = as_text(get(trow, "in_words", ""))
+            made = get(phaseb_type_made(), key, phaseb_null())
+            row["made_by"] = made
+            return row
+    keywords = phaseb_keywords()
+    english_types = phaseb_english_types()
+    is_keyword = False
+    for k in keywords:
+        if as_text(k) == key:
+            is_keyword = True
+    if is_keyword or has(english_types, key):
+        row = dict()
+        row["ok"] = True
+        row["name"] = key
+        row["keyword"] = True
+        if has(english_types, key):
+            row["type"] = as_text(get(english_types, key, ""))
+        else:
+            row["type"] = phaseb_null()
+        row["means"] = "a word the language keeps for itself: it cannot be a variable or function name"
+        return row
+    choices = list()
+    for e in get(data, "builtins", list()):
+        push(choices, as_text(get(e, "name", "")))
+    for k in keys(funcs):
+        push(choices, as_text(k))
+    sort(choices)
+    near = g_did_you_mean(key, choices)
+    hint = "ask with no name for the whole surface"
+    if near != "":
+        hint = "did you mean '" + near + "'?"
+    file_val = get(req, "file", phaseb_null())
+    return phaseb_agent_simple_fail("nothing in Roy is called '" + name + "'", hint, file_val)
+
+def phaseb_agent_lib(req: val) -> val:
+    mods = phaseb_lib_modules()
+    want = get(req, "module", phaseb_null())
+    if kind_of(want) != "null" and as_text(want) != "":
+        want_s = as_text(want)
+        found_mod = phaseb_null()
+        for m in mods:
+            if as_text(get(m, "name", "")) == want_s:
+                found_mod = m
+        if kind_of(found_mod) == "null":
+            names = list()
+            for m in mods:
+                push(names, as_text(get(m, "name", "")))
+            near = g_did_you_mean(want_s, names)
+            hint = "run the lib command without a module"
+            if near != "":
+                hint = "did you mean '" + near + "'?"
+            file_val = get(req, "file", phaseb_null())
+            return phaseb_agent_simple_fail("no library module named '" + want_s + "'", hint, file_val)
+        row = dict()
+        row["ok"] = True
+        row["module"] = as_text(get(found_mod, "name", ""))
+        row["desc"] = as_text(get(found_mod, "desc", ""))
+        row["import"] = 'import "lib/' + as_text(get(found_mod, "name", "")) + '.roy"'
+        row["functions"] = get(found_mod, "defs", list())
+        if as_bool(get(req, "source", False)):
+            row["source"] = read_file(as_text(get(found_mod, "file", "")))
+        else:
+            row["source"] = phaseb_null()
+        return row
+    total = 0
+    modules = list()
+    for m in mods:
+        total = total + len(get(m, "defs", list()))
+        fnames = list()
+        for sig in get(m, "defs", list()):
+            s = strip(replace(as_text(sig), "def ", ""))
+            paren = find(s, "(")
+            if paren >= 0:
+                s = substr(s, 0, paren)
+            push(fnames, s)
+        mrow = dict()
+        mrow["name"] = as_text(get(m, "name", ""))
+        mrow["desc"] = as_text(get(m, "desc", ""))
+        mrow["functions"] = fnames
+        push(modules, mrow)
+    row = dict()
+    row["ok"] = True
+    row["count"] = total
+    row["modules"] = modules
+    return row
+
+def phaseb_agent_fix(req: val) -> val:
+    src = get(req, "source", phaseb_null())
+    path = get(req, "file", phaseb_null())
+    if kind_of(src) == "null" and kind_of(path) != "null":
+        p = as_text(path)
+        if not file_exists(p) and not is_dir(p):
+            return phaseb_agent_simple_fail("cannot read '" + p + "': No such file or directory", "", get(req, "file", phaseb_null()))
+        if is_dir(p):
+            return phaseb_agent_simple_fail("cannot read '" + p + "': Is a directory", "", get(req, "file", phaseb_null()))
+        src = box(read_file(p))
+    if kind_of(src) == "null":
+        return phaseb_agent_simple_fail("fix needs \"source\" or \"file\"", "", get(req, "file", phaseb_null()))
+    fixed = phaseb_fix_source(as_text(src))
+    row = dict()
+    row["ok"] = True
+    row["source"] = as_text(get(fixed, "text", ""))
+    row["changes"] = get(fixed, "notes", list())
+    row["changed"] = as_text(get(fixed, "text", "")) != as_text(src)
+    return row
+
+def phaseb_agent_answer(req: val) -> val:
+    if kind_of(req) != "dict":
+        req = box(dict())
+    rid = phaseb_null()
+    cmd = phaseb_null()
+    if kind_of(req) == "dict":
+        rid = get(req, "id", phaseb_null())
+        cmd = get(req, "cmd", phaseb_null())
+    store("phaseb_agent_req", req)
+    r = attempt(phaseb_agent_dispatch_try)
+    body = phaseb_null()
+    if as_bool(get(r, "ok", False)):
+        body = get(r, "value", dict())
+    else:
+        eb = dict()
+        eb["ok"] = False
+        eb["error"] = as_text(get(r, "error", "unknown error"))
+        eb["hint"] = "report this to the Roy author; the channel stayed up"
+        body = box(eb)
+    reply = dict()
+    reply["id"] = rid
+    reply["cmd"] = cmd
+    for k in keys(body):
+        reply[as_text(k)] = get(body, as_text(k), 0)
+    return reply
+
+def phaseb_agent_parse_line() -> val:
+    line = as_text(recall("phaseb_agent_line"))
+    return json_parse(line)
+
+def phaseb_cmd_agent(args: val, json_mode: bool) -> int:
+    has_cap = False
+    for a in args:
+        if as_text(a) == "--capabilities" or as_text(a) == "-c":
+            has_cap = True
+    if has_cap:
+        cap_req = dict()
+        cap_req["cmd"] = "help"
+        phaseb_json_out(phaseb_agent_answer(cap_req))
+        return 0
+    parts = list()
+    for a in args:
+        if not starts_with(as_text(a), "-"):
+            push(parts, as_text(a))
+    single = strip(join(parts, " "))
+    if single != "":
+        store("phaseb_agent_line", single)
+        r = attempt(phaseb_agent_parse_line)
+        if not as_bool(get(r, "ok", False)):
+            row = dict()
+            row["ok"] = False
+            row["error"] = "not JSON: " + as_text(get(r, "error", ""))
+            phaseb_json_out(row)
+            return 1
+        req = get(r, "value", dict())
+        phaseb_json_out(phaseb_agent_answer(req))
+        return 0
+    for raw in lines(read_stdin()):
+        line = strip(as_text(raw))
+        if line == "":
+            continue
+        store("phaseb_agent_line", line)
+        r = attempt(phaseb_agent_parse_line)
+        if not as_bool(get(r, "ok", False)):
+            row = dict()
+            row["ok"] = False
+            row["error"] = "not JSON: " + as_text(get(r, "error", ""))
+            phaseb_json_out(row)
+            continue
+        req = get(r, "value", dict())
+        phaseb_json_out(phaseb_agent_answer(req))
+    return 0

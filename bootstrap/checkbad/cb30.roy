@@ -1,0 +1,2 @@
+r = run_command()
+say r

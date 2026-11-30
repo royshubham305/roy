@@ -1,0 +1,593 @@
+# Package commands: publish, install, list, registry, keys, verify,
+# untrust, update. Recipes only, no top level code.
+# Signed packages are ported in full: `roy keys` makes or shows the
+# author key, publish signs when a key exists and keeps a valid
+# existing signature otherwise, install and verify check the
+# signature before copying anything, with trust on first use.
+import "../royc.roy"
+import "cmd_json.roy"
+import "cmd_misc.roy"
+import "cmd_libapi.roy"
+
+def phaseb_roy_home() -> str:
+    home = env_var("HOME")
+    if home == "":
+        return "~"
+    return home
+
+def phaseb_registry_root() -> str:
+    return phaseb_roy_home() + "/.roy/registry"
+
+def phaseb_trusted_keys_path() -> str:
+    return phaseb_roy_home() + "/.roy/trusted_keys.json"
+
+def phaseb_author_key_path() -> str:
+    return phaseb_roy_home() + "/.roy/keys/author.key"
+
+def phaseb_registries_file() -> str:
+    return phaseb_roy_home() + "/.roy/registries.txt"
+
+def phaseb_read_manifest(path: str) -> val:
+    if not file_exists(path):
+        return {"ok": False, "message": "cannot read " + path + ": [Errno 2] No such file or directory: '" + path + "'", "hint": "run `roy project myapp` to start a project, or write a roy.toml by hand", "pkg": dict(), "deps": dict()}
+    if is_dir(path):
+        return {"ok": False, "message": "cannot read " + path + ": [Errno 21] Is a directory: '" + path + "'", "hint": "run `roy project myapp` to start a project, or write a roy.toml by hand", "pkg": dict(), "deps": dict()}
+    pkg = dict()
+    pkg["name"] = ""
+    pkg["version"] = ""
+    pkg["description"] = ""
+    deps = dict()
+    section = ""
+    for raw in lines(read_file(path)):
+        line = strip(as_text(raw))
+        if line == "" or starts_with(line, "#"):
+            continue
+        if starts_with(line, "[") and ends_with(line, "]"):
+            section = strip(substr(line, 1, len(line) - 2))
+            continue
+        if not contains(line, "="):
+            return {"ok": False, "message": "bad line in " + path + ": '" + line + "'", "hint": "write key = \"value\"", "pkg": pkg, "deps": deps}
+        eq = find(line, "=")
+        key = strip(substr(line, 0, eq))
+        val = strip(substr(line, eq + 1, len(line) - (eq + 1)))
+        if len(val) < 2 or not starts_with(val, "\"") or not ends_with(val, "\""):
+            return {"ok": False, "message": "bad value in " + path + ": '" + line + "'", "hint": "write the value in double quotes", "pkg": pkg, "deps": deps}
+        val = substr(val, 1, len(val) - 2)
+        if section == "package" and (key == "name" or key == "version" or key == "description"):
+            pkg[key] = val
+        elif section == "dependencies":
+            deps[key] = val
+    if as_text(get(pkg, "name", "")) == "" or as_text(get(pkg, "version", "")) == "":
+        return {"ok": False, "message": path + " needs a name and a version", "hint": "write [package] with name = \"...\" and version = \"0.1.0\"", "pkg": pkg, "deps": deps}
+    return {"ok": True, "message": "", "hint": "", "pkg": pkg, "deps": deps}
+
+def phaseb_write_manifest_deps(path: str, deps: val) -> val:
+    src_lines = list()
+    if file_exists(path):
+        src_lines = lines(read_file(path))
+    out = list()
+    i = 0
+    while i < len(src_lines):
+        line = as_text(src_lines[i])
+        if strip(line) == "[dependencies]":
+            i = i + 1
+            while i < len(src_lines) and not starts_with(strip(as_text(src_lines[i])), "["):
+                i = i + 1
+            continue
+        push(out, line)
+        i = i + 1
+    if len(out) > 0 and strip(as_text(out[len(out) - 1])) != "":
+        push(out, "")
+    push(out, "[dependencies]")
+    names = list()
+    for k in keys(deps):
+        push(names, as_text(k))
+    sort(names)
+    for n in names:
+        push(out, as_text(n) + " = \"" + as_text(get(deps, as_text(n), "")) + "\"")
+    write_file(path, join(out, "\n") + "\n")
+    return ""
+
+def phaseb_record_dependency(name: str, version: str) -> val:
+    path = cwd() + "/roy.toml"
+    if not file_exists(path):
+        write_file(path, "[package]\nname = \"project\"\nversion = \"0.1.0\"\ndescription = \"\"\n\n[dependencies]\n")
+    got = phaseb_read_manifest(path)
+    if not as_bool(get(got, "ok", False)):
+        return got
+    deps = get(got, "deps", dict())
+    deps[name] = version
+    phaseb_write_manifest_deps(path, deps)
+    return {"ok": True, "message": "", "hint": "", "pkg": dict(), "deps": deps}
+
+def phaseb_copy_tree(src: str, dest: str) -> val:
+    phaseb_make_dirs(dest)
+    for e in list_dir(src):
+        name = as_text(e)
+        if name == "roy_packages" or name == "__pycache__" or name == ".git":
+            continue
+        spath = src + "/" + name
+        dpath = dest + "/" + name
+        if is_dir(spath):
+            phaseb_copy_tree(spath, dpath)
+        else:
+            copy_file(spath, dpath)
+    return ""
+
+def phaseb_remove_tree(path: str) -> val:
+    r = run_command("rm -rf " + phaseb_shell_quote(path))
+    return r
+
+def phaseb_manifest_collect(dir: str, prefix: str, paths: val) -> val:
+    entries = list()
+    for e in list_dir(dir):
+        push(entries, as_text(e))
+    sort(entries)
+    for e in entries:
+        nm = as_text(e)
+        full = dir + "/" + nm
+        if is_dir(full):
+            if nm == "roy_packages" or nm == "__pycache__" or nm == ".git":
+                continue
+            phaseb_manifest_collect(full, prefix + nm + "/", paths)
+        else:
+            if nm == "signature.json":
+                continue
+            push(paths, prefix + nm)
+    return ""
+
+def phaseb_package_manifest(dir: str) -> val:
+    paths = list()
+    phaseb_manifest_collect(dir, "", paths)
+    sort(paths)
+    files = dict()
+    for p in paths:
+        files[as_text(p)] = sha256_file(dir + "/" + as_text(p))
+    out = dict()
+    out["files"] = files
+    return out
+
+def phaseb_files_equal(a: val, b: val) -> bool:
+    if len(a) != len(b):
+        return False
+    for k in keys(a):
+        kk = as_text(k)
+        if not has(b, kk):
+            return False
+        if as_text(get(a, kk, "")) != as_text(get(b, kk, "")):
+            return False
+    return True
+
+def phaseb_sig_parse_try() -> val:
+    path = as_text(recall("phaseb_sig_path"))
+    return json_parse(read_file(path))
+
+def phaseb_load_author_key() -> val:
+    path = phaseb_author_key_path()
+    if not file_exists(path):
+        return {"exists": False, "seed": "", "damaged": False}
+    seed = strip(read_file(path))
+    if ed25519_publickey(seed) == "":
+        return {"exists": True, "seed": "", "damaged": True}
+    return {"exists": True, "seed": seed, "damaged": False}
+
+def phaseb_existing_signature_fp(dir: str, name: str) -> str:
+    sig_path = dir + "/signature.json"
+    if not file_exists(sig_path):
+        return ""
+    store("phaseb_sig_path", sig_path)
+    r = attempt(phaseb_sig_parse_try)
+    if not as_bool(get(r, "ok", False)):
+        return ""
+    data = get(r, "value", dict())
+    if kind_of(data) != "dict":
+        return ""
+    manifest = get(data, "manifest", dict())
+    if kind_of(manifest) != "dict":
+        return ""
+    if as_text(get(manifest, "name", "")) != name:
+        return ""
+    mfiles = get(manifest, "files", dict())
+    if kind_of(mfiles) != "dict":
+        return ""
+    actual = phaseb_package_manifest(dir)
+    if not phaseb_files_equal(mfiles, get(actual, "files", dict())):
+        return ""
+    pk = as_text(get(data, "public_key", ""))
+    sig = as_text(get(data, "signature", ""))
+    if not ed25519_verify(pk, phaseb_json_canonical(manifest), sig):
+        return ""
+    return ed25519_fingerprint(pk)
+
+def phaseb_save_trusted_keys(trusted: val) -> val:
+    names = list()
+    for k in keys(trusted):
+        push(names, as_text(k))
+    sort(names)
+    out = dict()
+    for n in names:
+        out[as_text(n)] = get(trusted, as_text(n), dict())
+    make_dir(phaseb_roy_home() + "/.roy")
+    write_file(phaseb_trusted_keys_path(), json_pretty(out))
+    return ""
+
+def phaseb_sign_package(dir: str, name: str, version: str) -> val:
+    key = phaseb_load_author_key()
+    if not as_bool(get(key, "exists", False)):
+        return {"fp": phaseb_existing_signature_fp(dir, name), "damaged": False}
+    if as_bool(get(key, "damaged", False)):
+        return {"fp": "", "damaged": True}
+    seed = as_text(get(key, "seed", ""))
+    pk = ed25519_publickey(seed)
+    manifest = phaseb_package_manifest(dir)
+    manifest["name"] = name
+    manifest["version"] = version
+    sig = ed25519_sign(seed, phaseb_json_canonical(manifest))
+    data = dict()
+    data["manifest"] = manifest
+    data["public_key"] = pk
+    data["signature"] = sig
+    write_file(dir + "/signature.json", json_pretty(data))
+    return {"fp": ed25519_fingerprint(pk), "damaged": False}
+
+def phaseb_verify_package(src: str, name: str, record: bool) -> val:
+    sig_path = src + "/signature.json"
+    if not file_exists(sig_path):
+        print("warning: " + name + " has no signature; installing unsigned")
+        return {"status": "unsigned", "fp": "", "message": "", "hint": ""}
+    store("phaseb_sig_path", sig_path)
+    r = attempt(phaseb_sig_parse_try)
+    if not as_bool(get(r, "ok", False)):
+        return {"status": "error", "fp": "", "message": name + " fails its signature check: the signature is not valid", "hint": "the package was changed after it was signed, or the key is not the author's; do not install it"}
+    data = get(r, "value", dict())
+    if kind_of(data) != "dict":
+        return {"status": "error", "fp": "", "message": name + " fails its signature check: the signature is not valid", "hint": "the package was changed after it was signed, or the key is not the author's; do not install it"}
+    manifest = get(data, "manifest", dict())
+    if kind_of(manifest) != "dict":
+        return {"status": "error", "fp": "", "message": name + " fails its signature check: the signature is not valid", "hint": "the package was changed after it was signed, or the key is not the author's; do not install it"}
+    actual = phaseb_package_manifest(src)
+    mfiles = get(manifest, "files", dict())
+    if kind_of(mfiles) != "dict" or not phaseb_files_equal(mfiles, get(actual, "files", dict())):
+        return {"status": "error", "fp": "", "message": name + " fails its signature check: the files do not match the manifest", "hint": "the package was changed after it was signed; do not install it"}
+    if as_text(get(manifest, "name", "")) != name:
+        return {"status": "error", "fp": "", "message": name + " fails its signature check: the manifest names another package", "hint": "the package was changed after it was signed; do not install it"}
+    pk = as_text(get(data, "public_key", ""))
+    sig = as_text(get(data, "signature", ""))
+    if not ed25519_verify(pk, phaseb_json_canonical(manifest), sig):
+        return {"status": "error", "fp": "", "message": name + " fails its signature check: the signature is not valid", "hint": "the package was changed after it was signed, or the key is not the author's; do not install it"}
+    fp = ed25519_fingerprint(pk)
+    trusted = phaseb_load_trusted_keys()
+    if has(trusted, name):
+        entry = get(trusted, name, dict())
+        entry_key = ""
+        if kind_of(entry) == "dict":
+            entry_key = as_text(get(entry, "key", ""))
+        if entry_key != pk:
+            return {"status": "error", "fp": "", "message": name + " fails its signature check: the author key changed", "hint": "the package may be impersonated; run `roy untrust " + name + "` only when you are sure the author changed keys, then install again"}
+    elif record:
+        trusted[name] = {"key": pk}
+        phaseb_save_trusted_keys(trusted)
+        print("first install of " + name + ": trusting author key " + fp)
+    else:
+        print("key " + fp + " is not trusted yet; installing will trust it")
+    return {"status": "ok", "fp": fp, "message": "", "hint": ""}
+
+def phaseb_cmd_keys(args: val, json_mode: bool) -> int:
+    path = phaseb_author_key_path()
+    key = phaseb_load_author_key()
+    pk = ""
+    if as_bool(get(key, "exists", False)):
+        if as_bool(get(key, "damaged", False)):
+            return phaseb_cli_error("keys", "", "the author key is damaged", "delete ~/.roy/keys/author.key and run `roy keys`", 1, json_mode)
+        pk = ed25519_publickey(as_text(get(key, "seed", "")))
+        print("author key " + ed25519_fingerprint(pk))
+        print("public key: " + pk)
+        return 0
+    seed = ed25519_new_seed()
+    if seed == "":
+        return phaseb_cli_error("keys", "", "could not make an author key: no operating system entropy is available", "use the Python toolchain for `roy keys`", 2, json_mode)
+    phaseb_make_dirs(phaseb_roy_home() + "/.roy/keys")
+    write_file(path, seed + "\n")
+    mode_set = run_command("chmod 600 " + phaseb_shell_quote(path))
+    if as_int(get(mode_set, "code", 1)) != 0:
+        return phaseb_cli_error("keys", "", "could not set the mode on ~/.roy/keys/author.key", "check the permissions on ~/.roy/keys", 1, json_mode)
+    pk = ed25519_publickey(seed)
+    print("made an author key " + ed25519_fingerprint(pk))
+    print("public key: " + pk)
+    print("keep ~/.roy/keys/author.key private; it signs your packages")
+    return 0
+
+def phaseb_cmd_publish(args: val, json_mode: bool) -> int:
+    target = "."
+    if len(args) > 0 and as_text(args[0]) != "":
+        target = as_text(args[0])
+    path = phaseb_abs(target)
+    if not is_dir(path):
+        return phaseb_cli_error("publish", target, path + " is not a folder", "give the folder of a package, with a roy.toml in it", 1, json_mode)
+    got = phaseb_read_manifest(path + "/roy.toml")
+    if not as_bool(get(got, "ok", False)):
+        return phaseb_cli_error("publish", target, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+    pkg = get(got, "pkg", dict())
+    name = as_text(get(pkg, "name", ""))
+    version = as_text(get(pkg, "version", ""))
+    dest = phaseb_registry_root() + "/" + name + "/" + version
+    if file_exists(dest) or is_dir(dest):
+        return phaseb_cli_error("publish", target, name + " " + version + " is already published", "bump the version in roy.toml first", 1, json_mode)
+    signed = phaseb_sign_package(path, name, version)
+    if as_bool(get(signed, "damaged", False)):
+        return phaseb_cli_error("publish", target, "the author key is damaged", "delete ~/.roy/keys/author.key and run `roy keys`", 1, json_mode)
+    fp = as_text(get(signed, "fp", ""))
+    phaseb_copy_tree(path, dest)
+    if fp == "":
+        stale = dest + "/signature.json"
+        if file_exists(stale):
+            delete_file(stale)
+    if fp != "":
+        print("published " + name + " " + version + " to the local registry, signed with key " + fp)
+    else:
+        print("published " + name + " " + version + " to the local registry (unsigned; run `roy keys` to make a signing key)")
+    return 0
+
+def phaseb_cmd_install(args: val, json_mode: bool) -> int:
+    target = ""
+    if len(args) > 0:
+        target = as_text(args[0])
+    if target == "":
+        return phaseb_cli_error("install", "", "roy install needs a name, a folder or a git address", "try `roy install hello`, `roy install ./hello` or `roy install https://github.com/user/hello.git`", 1, json_mode)
+    orig = target
+    if starts_with(target, "http://") or starts_with(target, "https://") or starts_with(target, "git@") or starts_with(target, "file://") or ends_with(target, ".git"):
+        work = royc_tmp_dir("roy_pkg_")
+        make_dir(work)
+        cloned = run_command("git clone --depth 1 " + phaseb_shell_quote(target) + " " + phaseb_shell_quote(work))
+        if as_int(get(cloned, "code", 1)) != 0:
+            return phaseb_cli_error("install", target, "could not fetch that package: " + target, "check the address, or that git can reach it", 1, json_mode)
+        target = work
+    if is_dir(target):
+        src = phaseb_abs(target)
+        got = phaseb_read_manifest(src + "/roy.toml")
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_cli_error("install", target, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+        pkg = get(got, "pkg", dict())
+        return phaseb_install_from_json(src, as_text(get(pkg, "name", "")), as_text(get(pkg, "version", "")), False, json_mode, orig)
+    base = phaseb_registry_root() + "/" + target
+    if not is_dir(base):
+        found = phaseb_remote_git(target)
+        if as_bool(get(found, "failed", False)):
+            return phaseb_cli_error("install", target, "could not reach the registry at " + as_text(get(found, "url", "")) + ": " + as_text(get(found, "reason", "the request failed")), "check the address, and that the machine can reach it", 1, json_mode)
+        git_url = as_text(get(found, "git", ""))
+        if git_url == "":
+            return phaseb_cli_error("install", target, "no package named '" + target + "' in the registry", "publish it first with `roy publish <folder>`, give a folder path or a git address, or add a remote registry that has it", 1, json_mode)
+        work = royc_tmp_dir("roy_pkg_")
+        make_dir(work)
+        cloned = run_command("git clone --depth 1 " + phaseb_shell_quote(git_url) + " " + phaseb_shell_quote(work))
+        if as_int(get(cloned, "code", 1)) != 0:
+            return phaseb_cli_error("install", target, "could not fetch that package: " + git_url, "check the address, or that git can reach it", 1, json_mode)
+        src = work
+        got = phaseb_read_manifest(src + "/roy.toml")
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_cli_error("install", target, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+        pkg = get(got, "pkg", dict())
+        return phaseb_install_from_json(src, as_text(get(pkg, "name", "")), as_text(get(pkg, "version", "")), True, json_mode, orig)
+    versions = list()
+    for e in list_dir(base):
+        push(versions, as_text(e))
+    sort(versions)
+    if len(versions) == 0:
+        return phaseb_cli_error("install", target, "no package named '" + target + "' in the registry", "publish it first with `roy publish <folder>`, give a folder path or a git address, or add a remote registry that has it", 1, json_mode)
+    version = as_text(versions[len(versions) - 1])
+    src = base + "/" + version
+    return phaseb_install_from_json(src, target, version, False, json_mode, orig)
+
+def phaseb_install_from_json(src: str, name: str, version: str, remote: bool, json_mode: bool, orig: str) -> int:
+    got = phaseb_verify_package(src, name, True)
+    if as_text(get(got, "status", "")) == "error":
+        return phaseb_cli_error("install", orig, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+    dest = cwd() + "/roy_packages/" + name
+    if file_exists(dest) or is_dir(dest):
+        phaseb_remove_tree(dest)
+    phaseb_copy_tree(src, dest)
+    phaseb_record_dependency(name, version)
+    if remote:
+        print("installed " + name + " " + version + " from a remote registry")
+    else:
+        print("installed " + name + " " + version)
+    return 0
+
+def phaseb_remote_git(target: str) -> val:
+    urls = phaseb_read_registries()
+    for url in urls:
+        fetched = phaseb_fetch_index(as_text(url))
+        if not as_bool(get(fetched, "ok", False)):
+            return {"found": False, "git": "", "failed": True, "url": as_text(url), "reason": as_text(get(fetched, "error", ""))}
+        index = get(fetched, "data", dict())
+        if kind_of(index) != "dict" or kind_of(get(index, "packages", 0)) != "dict":
+            return {"found": False, "git": "", "failed": True, "url": as_text(url), "reason": "no packages map"}
+        pkgs = get(index, "packages", dict())
+        if has(pkgs, target):
+            entry = get(pkgs, target, dict())
+            if kind_of(entry) == "dict" and as_text(get(entry, "git", "")) != "":
+                return {"found": True, "git": as_text(get(entry, "git", "")), "failed": False, "url": "", "reason": ""}
+    return {"found": False, "git": "", "failed": False, "url": "", "reason": ""}
+
+def phaseb_fetch_index(url: str) -> val:
+    index_url = url
+    if not ends_with(url, ".json"):
+        if ends_with(url, "/"):
+            index_url = substr(url, 0, len(url) - 1) + "/index.json"
+        else:
+            index_url = url + "/index.json"
+    store("phaseb_fetch_url", index_url)
+    r = attempt(phaseb_fetch_index_try)
+    if not as_bool(get(r, "ok", False)):
+        return {"ok": False, "data": phaseb_null(), "error": as_text(get(r, "error", "the request failed"))}
+    return {"ok": True, "data": get(r, "value", phaseb_null()), "error": ""}
+
+def phaseb_fetch_index_try() -> val:
+    url = as_text(recall("phaseb_fetch_url"))
+    body = as_text(http_get(url))
+    return json_parse(body)
+
+def phaseb_read_registries() -> val:
+    path = phaseb_registries_file()
+    urls = list()
+    if not file_exists(path):
+        return urls
+    for raw in lines(read_file(path)):
+        u = strip(as_text(raw))
+        if u != "":
+            push(urls, u)
+    return urls
+
+def phaseb_write_registries(urls: val) -> val:
+    make_dir(phaseb_roy_home() + "/.roy")
+    out = ""
+    for u in urls:
+        out = out + as_text(u) + "\n"
+    write_file(phaseb_registries_file(), out)
+    return ""
+
+def phaseb_cmd_registry(args: val, json_mode: bool) -> int:
+    if len(args) == 0 or as_text(args[0]) == "list":
+        urls = phaseb_read_registries()
+        if len(urls) == 0:
+            print("no remote registries; add one with `roy registry add <url>`")
+            return 0
+        for u in urls:
+            print("  " + as_text(u))
+        return 0
+    if as_text(args[0]) == "add":
+        if len(args) < 2:
+            return phaseb_cli_error("registry", "add", "roy registry add needs a URL", "try `roy registry add https://example.com/registry/index.json`", 1, json_mode)
+        url = as_text(args[1])
+        if not starts_with(url, "http://") and not starts_with(url, "https://"):
+            return phaseb_cli_error("registry", url, "'" + url + "' is not a web address", "a registry URL starts with http:// or https://", 1, json_mode)
+        urls = phaseb_read_registries()
+        for u in urls:
+            if as_text(u) == url:
+                print(url + " is already registered")
+                return 0
+        push(urls, url)
+        phaseb_write_registries(urls)
+        print("registered " + url)
+        return 0
+    if as_text(args[0]) == "remove":
+        if len(args) < 2:
+            return phaseb_cli_error("registry", "remove", "roy registry remove needs a URL", "try `roy registry remove <url>`", 1, json_mode)
+        url = as_text(args[1])
+        urls = phaseb_read_registries()
+        found = False
+        rest = list()
+        for u in urls:
+            if as_text(u) == url:
+                found = True
+            else:
+                push(rest, as_text(u))
+        if not found:
+            return phaseb_cli_error("registry", url, url + " is not a registered registry", "list them with `roy registry list`", 1, json_mode)
+        phaseb_write_registries(rest)
+        print("removed " + url)
+        return 0
+    return phaseb_cli_error("registry", as_text(args[0]), "unknown registry command: '" + as_text(args[0]) + "'", "try `roy registry add <url>`, `roy registry list` or `roy registry remove <url>`", 1, json_mode)
+
+def phaseb_cmd_list(args: val, json_mode: bool) -> int:
+    d = cwd() + "/roy_packages"
+    if not is_dir(d):
+        print("no packages installed")
+        return 0
+    names = list()
+    for e in list_dir(d):
+        push(names, as_text(e))
+    sort(names)
+    if len(names) == 0:
+        print("no packages installed")
+        return 0
+    for name in names:
+        version = "?"
+        manifest = d + "/" + as_text(name) + "/roy.toml"
+        if file_exists(manifest):
+            got = phaseb_read_manifest(manifest)
+            if as_bool(get(got, "ok", False)):
+                version = as_text(get(get(got, "pkg", dict()), "version", "?"))
+        print("  " + as_text(name) + " " + version)
+    return 0
+
+def phaseb_cmd_verify(args: val, json_mode: bool) -> int:
+    target = ""
+    if len(args) > 0:
+        target = as_text(args[0])
+    if target == "":
+        return phaseb_cli_error("verify", "", "roy verify needs a folder or a package name", "try `roy verify ./hello` or `roy verify hello`", 1, json_mode)
+    src = ""
+    name = ""
+    if is_dir(target):
+        src = phaseb_abs(target)
+        got = phaseb_read_manifest(src + "/roy.toml")
+        if not as_bool(get(got, "ok", False)):
+            return phaseb_cli_error("verify", target, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+        name = as_text(get(get(got, "pkg", dict()), "name", ""))
+    else:
+        base = phaseb_registry_root() + "/" + target
+        if not is_dir(base):
+            return phaseb_cli_error("verify", target, "no package named '" + target + "' in the registry", "publish it first with `roy publish <folder>`", 1, json_mode)
+        versions = list()
+        for e in list_dir(base):
+            push(versions, as_text(e))
+        sort(versions)
+        if len(versions) == 0:
+            return phaseb_cli_error("verify", target, "no package named '" + target + "' in the registry", "publish it first with `roy publish <folder>`", 1, json_mode)
+        src = base + "/" + as_text(versions[len(versions) - 1])
+        name = target
+    got = phaseb_verify_package(src, name, False)
+    if as_text(get(got, "status", "")) == "unsigned":
+        print(name + " has no signature")
+        return 0
+    if as_text(get(got, "status", "")) == "error":
+        return phaseb_cli_error("verify", target, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+    print(name + " is signed with key " + as_text(get(got, "fp", "")) + " and checks out")
+    return 0
+
+def phaseb_load_trusted_keys() -> val:
+    path = phaseb_trusted_keys_path()
+    if not file_exists(path):
+        return dict()
+    parsed = json_parse(read_file(path))
+    if kind_of(parsed) == "dict":
+        return parsed
+    return dict()
+
+def phaseb_cmd_untrust(args: val, json_mode: bool) -> int:
+    name = ""
+    if len(args) > 0:
+        name = as_text(args[0])
+    if name == "":
+        return phaseb_cli_error("untrust", "", "roy untrust needs a package name", "try `roy untrust hello`", 1, json_mode)
+    trusted = phaseb_load_trusted_keys()
+    if not has(trusted, name):
+        print("no trusted key for " + name)
+        return 0
+    del_key(trusted, name)
+    phaseb_save_trusted_keys(trusted)
+    print("forgot the trusted key for " + name)
+    return 0
+
+def phaseb_cmd_update(args: val, json_mode: bool) -> int:
+    path = cwd() + "/roy.toml"
+    if not file_exists(path):
+        return phaseb_cli_error("update", "", "no roy.toml here", "run `roy install <name>` to add a package first", 1, json_mode)
+    got = phaseb_read_manifest(path)
+    if not as_bool(get(got, "ok", False)):
+        return phaseb_cli_error("update", "", as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+    deps = get(got, "deps", dict())
+    if len(deps) == 0:
+        print("no dependencies to update")
+        return 0
+    names = list()
+    for k in keys(deps):
+        push(names, as_text(k))
+    sort(names)
+    for n in names:
+        code = phaseb_cmd_install([as_text(n)], False)
+        if code != 0:
+            return code
+    print("all dependencies are at the latest published version")
+    return 0

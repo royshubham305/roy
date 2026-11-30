@@ -1,0 +1,83 @@
+# sort.roy - in-place algorithms over [int] arrays.
+# Arrays carry no length in Roy, so size is an explicit parameter.
+# Import with:  import "lib/sort.roy"
+
+def bubble_sort(a: [int], n: int):
+    i = 0
+    while i < n:
+        j = 0
+        while j < n - i - 1:
+            if a[j] > a[j + 1]:
+                t = a[j]
+                a[j] = a[j + 1]
+                a[j + 1] = t
+            j = j + 1
+        i = i + 1
+
+def insertion_sort(a: [int], n: int):
+    i = 1
+    while i < n:
+        key = a[i]
+        j = i - 1
+        while j >= 0 and a[j] > key:
+            a[j + 1] = a[j]
+            j = j - 1
+        a[j + 1] = key
+        i = i + 1
+
+def sum_ints(a: [int], n: int) -> int:
+    total = 0
+    i = 0
+    while i < n:
+        total = total + a[i]
+        i = i + 1
+    return total
+
+def max_ints(a: [int], n: int) -> int:
+    best = a[0]
+    i = 1
+    while i < n:
+        if a[i] > best:
+            best = a[i]
+        i = i + 1
+    return best
+
+def min_ints(a: [int], n: int) -> int:
+    best = a[0]
+    i = 1
+    while i < n:
+        if a[i] < best:
+            best = a[i]
+        i = i + 1
+    return best
+
+def reverse_ints(a: [int], n: int):
+    i = 0
+    j = n - 1
+    while i < j:
+        t = a[i]
+        a[i] = a[j]
+        a[j] = t
+        i = i + 1
+        j = j - 1
+
+def binary_search(a: [int], n: int, x: int) -> int:
+    lo = 0
+    hi = n - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        if a[mid] == x:
+            return mid
+        if a[mid] < x:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return -1
+
+def is_sorted(a: [int], n: int) -> bool:
+    i = 1
+    while i < n:
+        if a[i - 1] > a[i]:
+            return False
+        i = i + 1
+    return True

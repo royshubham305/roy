@@ -1,0 +1,105 @@
+def boom() -> val:
+    return box(1 / 0)
+
+def good() -> val:
+    return box(42)
+
+def clean_up():
+    print("cleaned")
+
+def work() -> val:
+    defer(clean_up)
+    return box(7)
+
+def failer() -> val:
+    fail("the sheet is missing a column")
+
+def bad_index() -> val:
+    xs = list()
+    return xs[0]
+
+def bad_json() -> val:
+    return json_parse("{not json")
+
+def missing_key() -> val:
+    d = dict()
+    return d["nope"]
+
+r = attempt(boom)
+check(as_bool(r["ok"]) == false, "attempt catches division by zero")
+check(as_text(r["error"]) == "division by zero", "attempt keeps the plain sentence")
+r2 = attempt(good)
+check(as_bool(r2["ok"]) == true, "attempt keeps a good result")
+check(as_int(r2["value"]) == 42, "attempt keeps the value")
+check(as_int(work()) == 7, "defer runs on return and the value still comes back")
+
+r3 = attempt(failer)
+check(as_bool(r3["ok"]) == false, "attempt catches fail")
+check(as_text(r3["error"]) == "the sheet is missing a column", "fail keeps its own sentence")
+r4 = attempt(bad_index)
+check(as_bool(r4["ok"]) == false, "attempt catches a bad index")
+r5 = attempt(bad_json)
+check(as_bool(r5["ok"]) == false, "attempt catches bad JSON")
+r6 = attempt(missing_key)
+check(as_bool(r6["ok"]) == false, "attempt catches a missing key")
+
+check(is_number("42") == true, "is_number says yes to 42")
+check(is_number("3.5") == true, "is_number says yes to 3.5")
+check(is_number("abc") == false, "is_number says no to abc")
+check(is_number("") == false, "is_number says no to empty text")
+check(parse_int("42") == 42, "parse_int reads 42")
+check(parse_int("  7 ") == 7, "parse_int ignores spaces around the number")
+check(parse_float("3.5") == 3.5, "parse_float reads 3.5")
+
+check(memory_used() > 0, "memory_used is more than zero")
+before = memory_used()
+xs = list()
+push(xs, "a")
+after = memory_used()
+check(after >= before, "memory_used never goes backwards")
+
+orig = list()
+push(orig, 1)
+push(orig, 2)
+snap = copy(orig)
+push(snap, 3)
+check(len(orig) == 2, "copy leaves the original alone")
+check(len(snap) == 3, "copy gives a list that can change on its own")
+d = dict()
+d["x"] = 1
+d2 = copy(d)
+d2["x"] = 9
+check(d["x"] == 1, "copy of a record leaves the original alone")
+check(d2["x"] == 9, "copy of a record can change on its own")
+
+lines = list()
+push(lines, "name,age")
+push(lines, "Ada,36")
+check(write_lines("tests/_p3_sheet.csv", lines) == 1, "write_lines writes")
+check(read_lines("tests/_p3_sheet.csv")[0] == "name,age", "read_lines reads the first line")
+check(len(read_lines("tests/_p3_sheet.csv")) == 2, "read_lines reads every line")
+more = list()
+push(more, "Bo,41")
+check(append_lines("tests/_p3_sheet.csv", more) == 1, "append_lines adds")
+check(len(read_lines("tests/_p3_sheet.csv")) == 3, "append_lines grows the file")
+check(path_join("data", "sheet.csv") == "data/sheet.csv", "path_join joins with one slash")
+check(path_join("data/", "sheet.csv") == "data/sheet.csv", "path_join does not double the slash")
+check(path_base("data/sheet.csv") == "sheet.csv", "path_base takes the file name")
+check(path_dir("data/sheet.csv") == "data", "path_dir takes the folder")
+check(path_dir("sheet.csv") == ".", "path_dir with no folder gives dot")
+check(path_ext("data/sheet.csv") == ".csv", "path_ext takes the extension")
+check(path_ext("data/sheet") == "", "path_ext with no extension gives empty text")
+check(is_dir("tests") == true, "is_dir says yes to a folder")
+check(is_dir("tests/errors.roy") == false, "is_dir says no to a file")
+check(is_dir("tests/no_such_folder") == false, "is_dir says no to a missing path")
+check(make_dir("tests/_p3_dir") == 1, "make_dir makes a folder")
+check(make_dir("tests/_p3_dir") == 1, "make_dir again still says yes")
+check(is_dir("tests/_p3_dir") == true, "the folder is there after make_dir")
+check(copy_file("tests/_p3_sheet.csv", "tests/_p3_dir/copy.csv") == 1, "copy_file copies")
+check(file_exists("tests/_p3_dir/copy.csv") == true, "the copy is there")
+check(rename_file("tests/_p3_dir/copy.csv", "tests/_p3_dir/moved.csv") == 1, "rename_file moves")
+check(file_exists("tests/_p3_dir/moved.csv") == true, "the moved file is there")
+check(file_exists("tests/_p3_dir/copy.csv") == false, "the old name is gone after rename")
+check(copy_file("tests/no_such_file.csv", "tests/_p3_dir/x.csv") == 0, "copy_file of a missing file says no")
+check(delete_file("tests/_p3_sheet.csv") == 1, "clean up the sheet")
+check(delete_file("tests/_p3_dir/moved.csv") == 1, "clean up the moved file")

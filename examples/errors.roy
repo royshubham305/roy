@@ -1,0 +1,52 @@
+def try_load() -> val:
+    return csv_read("no_such_sheet.csv")
+
+def try_divide() -> val:
+    return box(10 / 0)
+
+def try_good() -> val:
+    return box(10 / 2)
+
+def tidy():
+    print("tidy: the temp file is gone")
+
+def work_with_sheet() -> val:
+    defer(tidy)
+    r = attempt(try_load)
+    if as_bool(r["ok"]) == false:
+        print("could not load the sheet:")
+        print(as_text(r["error"]))
+        return box(0)
+    rows = csv_dicts(r["value"])
+    return box(len(rows))
+
+print("--- a missing file, caught, not a crash ---")
+print(as_int(work_with_sheet()))
+
+print("--- a bad division, caught ---")
+r = attempt(try_divide)
+print(as_bool(r["ok"]), as_text(r["error"]))
+r = attempt(try_good)
+print(as_bool(r["ok"]), as_int(r["value"]))
+
+print("--- numbers that say what they are ---")
+print(is_number("42"), parse_int("42"))
+print(is_number("forty two"))
+
+print("--- a folder, walked ---")
+print(make_dir("examples/_p3_out"))
+lines = list()
+push(lines, "name,age")
+push(lines, "Ada,36")
+print(write_lines("examples/_p3_out/sheet.csv", lines))
+print(read_lines("examples/_p3_out/sheet.csv"))
+print(path_join("examples/_p3_out", "sheet.csv"))
+print(list_dir("examples/_p3_out"))
+print(memory_used())
+
+print("--- a copy that leaves the original alone ---")
+orig = list()
+push(orig, 1)
+snap = copy(orig)
+push(snap, 2)
+print(len(orig), len(snap))

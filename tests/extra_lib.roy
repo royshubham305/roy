@@ -1,0 +1,67 @@
+# extra_lib.roy - stats, dates and validate modules written in Roy.
+
+import "../lib/stats.roy"
+import "../lib/dates.roy"
+import "../lib/validate.roy"
+
+# ---- stats ----------------------------------------------------------
+a = ints(8)
+a[0] = 2
+a[1] = 4
+a[2] = 4
+a[3] = 4
+a[4] = 5
+a[5] = 5
+a[6] = 7
+a[7] = 9
+check(sum_all(a, 8) == 40, "sum_all")
+check(mean(a, 8) == 5.0, "mean")
+check(median(a, 8) == 4.5, "median even")
+check(median(a, 7) == 4.0, "median odd")
+check(spread(a, 8) == 7, "spread")
+check(stddev(a, 8) == 2.0, "stddev")
+check(count_above(a, 8, 5) == 2, "count_above")
+check(count_below(a, 8, 5) == 4, "count_below")
+check(mean(a, 0) == 0.0, "mean of nothing")
+check(median(a, 0) == 0.0, "median of nothing")
+
+# ---- dates ----------------------------------------------------------
+check(is_leap(2024) and not is_leap(2023), "leap")
+check(is_leap(2000) and not is_leap(1900), "century leap")
+check(days_in_month(2024, 2) == 29, "february leap")
+check(days_in_month(2023, 2) == 28, "february plain")
+check(days_in_month(2024, 4) == 30, "april")
+check(days_in_month(2024, 1) == 31, "january")
+check(days_in_year(2024) == 366 and days_in_year(2023) == 365, "days_in_year")
+check(day_of_year(2024, 3, 1) == 61, "day_of_year leap")
+check(day_of_year(2023, 3, 1) == 60, "day_of_year plain")
+check(day_of_year(2024, 12, 31) == 366, "last day")
+check(day_of_week(2000, 1, 1) == 6, "2000-01-01 was Saturday")
+check(day_of_week(2024, 2, 29) == 4, "2024-02-29 was Thursday")
+check(day_of_week(1969, 7, 20) == 0, "moon landing was Sunday")
+check(day_name(0) == "Sunday" and day_name(6) == "Saturday", "day_name")
+check(day_name(9) == "", "day_name out of range")
+check(is_weekend(2024, 2, 24) and not is_weekend(2024, 2, 26), "is_weekend")
+
+# ---- validate -------------------------------------------------------
+check(is_blank("   \t\n"), "is_blank true")
+check(not is_blank(" a "), "is_blank false")
+check(only_digits("2024") and not only_digits("20 24"), "only_digits")
+check(not only_digits(""), "only_digits empty")
+check(only_letters("Roy") and not only_letters("Roy1"), "only_letters")
+check(is_username("roy_dev") and not is_username("2roy"), "is_username")
+check(not is_username("ab"), "is_username too short")
+check(not is_username("this_name_is_too_long"), "is_username too long")
+check(looks_like_email("me@example.com"), "email ok")
+check(not looks_like_email("me.example.com"), "email no at")
+check(not looks_like_email("me@@example.com"), "email two ats")
+check(not looks_like_email("me@example"), "email no dot")
+check(not looks_like_email("me@.com"), "email dot first")
+check(not looks_like_email("me @example.com"), "email space")
+check(password_strength("abc") == 0, "weak password")
+check(password_strength("abcdefgh") == 1, "long only")
+check(password_strength("Abcdefg1") == 3, "good password")
+check(password_strength("Abcdefg1!") == 4, "strong password")
+check(is_strong_password("Abcdefg1") and not is_strong_password("abc"), "is_strong_password")
+
+say "extra lib ok"

@@ -1,0 +1,38 @@
+# Tables: plain helpers for CSV data, in pure Roy.
+# A table is a list of records, like csv_dicts() gives back.
+# Every function here works on that shape, so an AI or a person can
+# read a sheet, ask for a column, and add it up, with no other language.
+
+def column(dicts: val, key: str) -> val:
+    out = list()
+    i = 0
+    while i < len(dicts):
+        push(out, get(dicts[i], key, ""))
+        i = i + 1
+    return out
+
+def sum_column(dicts: val, key: str) -> float:
+    total = 0.0
+    i = 0
+    while i < len(dicts):
+        total = total + as_float(get(dicts[i], key, "0"))
+        i = i + 1
+    return total
+
+def filter_by(dicts: val, key: str, value: val) -> val:
+    out = list()
+    i = 0
+    while i < len(dicts):
+        if same(get(dicts[i], key, ""), value):
+            push(out, dicts[i])
+        i = i + 1
+    return out
+
+def headers(rows: val) -> val:
+    if len(rows) == 0:
+        return list()
+    return rows[0]
+
+def table_text(dicts: val) -> str:
+    rows = csv_from_dicts(dicts)
+    return csv_text(rows)

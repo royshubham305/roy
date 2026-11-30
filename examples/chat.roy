@@ -1,0 +1,16 @@
+# chat.roy - the machine asks, you answer.
+#   ./roy run examples/chat.roy
+#   printf 'Ada\n30\ngood\n' | ./roy run examples/chat.roy
+
+say "Roy here. Let's talk."
+set name to ask "your name? "
+set age to ask number "how old are you? "
+say "hello,", name
+
+if age is less than 13: say "you are young - the best time to start building things."
+otherwise: say "nice to meet you."
+
+if ask "how are you? " contains "good": say "glad to hear it."
+otherwise: say "that is okay. code anyway."
+
+say "goodbye,", name

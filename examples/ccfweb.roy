@@ -1,0 +1,150 @@
+# CC Foundation Web, built in Roy: a website, a web app and an Android app.
+# Run it from the roy folder, then open http://127.0.0.1:18081/ in a browser.
+# It answers 100 requests and stops; pass 0 to serve() to run until stopped.
+# The start form saves each enquiry to sqlite, and /enquiries lists them.
+import "../lib/web.roy"
+
+# The secret signs CSRF and session tokens. Set ROY_SECRET in the
+# environment in production; the demo value below only runs the
+# example as it is, with no real users. It is a recipe, because a
+# top level name is not visible inside a function.
+def site_secret() -> str:
+    s = env_var("ROY_SECRET")
+    if s == "":
+        return "ccfweb-demo-secret-change-me"
+    return s
+
+db = db_open("examples/_ccfweb.db")
+db_exec(db, "CREATE TABLE IF NOT EXISTS enquiries (id INTEGER PRIMARY KEY, name TEXT, email TEXT, service TEXT, message TEXT, created INT)")
+db_close(db)
+
+def service(name: str, price: str, blurb: str) -> dict:
+    d = dict()
+    d["name"] = name
+    d["price"] = price
+    d["text"] = blurb
+    return d
+
+def services() -> val:
+    out = list()
+    push(out, service("Web Development", "from $20", "A fast, modern website for your business, built to bring in customers while you sleep."))
+    push(out, service("Graphic Design", "from $10", "Logos, posts and graphics that make your business look professional."))
+    push(out, service("Digital Marketing", "from $20/month", "Reach more customers with campaigns that bring real enquiries."))
+    push(out, service("Academic Projects", "from $20", "Final year and semester projects, built and explained, ready to submit."))
+    push(out, service("App UI/UX Design", "from $20", "Clean app screens that are easy to use and look great."))
+    push(out, service("SEO Services", "from $20/month", "Your website metadata and keywords optimized, and listed on Google Search Console, so it shows on Google."))
+    push(out, service("Video Editing", "from $15", "Clean, sharp video edits for your business and social media."))
+    push(out, service("AI Automation", "Custom", "Automate the repetitive work in your business with AI."))
+    return out
+
+def layout(title: str, body: str) -> str:
+    head = "<!doctype html><html><head><meta charset=\"utf-8\"><title>" + title + " | CC Foundation Web</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body>"
+    nav = "<header><img src=\"/logo.jpg\" alt=\"CC Foundation Web\" style=\"height:40px;vertical-align:middle;margin-right:12px\"><a class=\"brand\" href=\"/\">CC Foundation Web</a><a href=\"/services\">Services</a><a href=\"/start\">Start a project</a></header><main>"
+    foot = "</main><footer>ccfoundationweb.dev | Websites, online stores and SEO for small businesses worldwide.</footer></body></html>"
+    return head + nav + body + foot
+
+def service_cards() -> str:
+    cards = ""
+    for s in services():
+        cards = cards + "<div class=\"card\"><h3>" + as_text(s["name"]) + "</h3><p>" + as_text(s["text"]) + "</p><p class=\"price\">" + as_text(s["price"]) + "</p></div>"
+    return cards
+
+def home_page() -> str:
+    body = "<div class=\"hero\"><h1>Websites, online stores and SEO for small businesses worldwide.</h1><p>We build websites, online stores and marketing that bring in customers. Start your project in the client portal.</p><a class=\"btn\" href=\"/start\">Start your project</a></div>"
+    body = body + img_tag("/hero.png", "CC Foundation Web")
+    body = body + "<h2>Watch how it works</h2>" + video_tag("/intro.mp4")
+    body = body + "<h2>What we do</h2><div class=\"cards\">" + service_cards() + "</div>"
+    body = body + "<h2>How it works</h2><ol><li>We talk first, about your idea and what a good result looks like.</li><li>We agree the scope and the timing.</li><li>We build it, you review it, and we deliver it.</li></ol>"
+    return layout("Home", body)
+
+def services_page() -> str:
+    body = "<h1>Services</h1><p>Eight services, one team. Pick one, or tell us what you need on the start page.</p><div class=\"cards\">" + service_cards() + "</div>"
+    return layout("Services", body)
+
+def start_page(error: str, token: str) -> str:
+    opts = ""
+    for s in services():
+        opts = opts + "<option>" + as_text(s["name"]) + "</option>"
+    err = ""
+    if len(error) > 0:
+        err = "<p class=\"error\">" + error + "</p>"
+    body = "<h1>Start your project</h1><p>Tell us about your idea and what a good result looks like. We reply to your email.</p>" + err
+    body = body + "<form method=\"post\" action=\"/start\">" + csrf_field(token) + "<label>Your full name</label><input name=\"name\"><label>Your email</label><input name=\"email\" type=\"email\"><label>Service you need</label><select name=\"service\">" + opts + "</select><label>What do you need? What does a good result look like?</label><textarea name=\"message\" rows=\"5\"></textarea><button>Send</button></form>"
+    return layout("Start a project", body)
+
+def start_resp(req: dict, error: str) -> dict:
+    secret = site_secret()
+    sess = cookie_of(req, "session")
+    fresh = 0
+    if sess == "":
+        sess = session_new(secret, uuid())
+        fresh = 1
+    token = csrf_token(secret, sess)
+    resp = secure(ok(start_page(error, token)))
+    if fresh == 1:
+        hdrs = security_headers()
+        hdrs["Set-Cookie"] = set_cookie("session", sess, 86400)
+        resp["headers"] = hdrs
+    return resp
+
+def thanks_page() -> str:
+    body = "<h1>Thank you</h1><p>Your project request is in. We will reply to your email soon.</p><a class=\"btn\" href=\"/\">Back home</a>"
+    return layout("Thank you", body)
+
+def enquiries_page() -> str:
+    db = db_open("examples/_ccfweb.db")
+    rows = db_query(db, "SELECT name, email, service, message, created FROM enquiries ORDER BY id DESC")
+    db_close(db)
+    items = ""
+    for row in rows:
+        items = items + "<div class=\"card\"><h3>" + html_escape(as_text(row["name"])) + " (" + html_escape(as_text(row["service"])) + ")</h3><p>" + html_escape(as_text(row["message"])) + "</p><p>" + html_escape(as_text(row["email"])) + " | " + format(as_int(row["created"]), "date") + "</p></div>"
+    if len(items) == 0:
+        items = "<p>No enquiries yet.</p>"
+    body = "<h1>Enquiries</h1>" + items
+    return layout("Enquiries", body)
+
+def handle(req: dict) -> val:
+    method = as_text(req["method"])
+    path = as_text(req["path"])
+    p = path_only(path)
+    if method == "POST" and p == "/start":
+        secret = site_secret()
+        sess = cookie_of(req, "session")
+        tok = form_param(as_text(req["body"]), "csrf")
+        if not csrf_check(tok, secret, sess, 3600):
+            return start_resp(req, "That form has expired. Please send it again.")
+        name = form_param(as_text(req["body"]), "name")
+        email = form_param(as_text(req["body"]), "email")
+        svc = form_param(as_text(req["body"]), "service")
+        message = form_param(as_text(req["body"]), "message")
+        if len(name) == 0:
+            return start_resp(req, "Please write your full name.")
+        if not contains(email, "@"):
+            return start_resp(req, "Please write a valid email address.")
+        db = db_open("examples/_ccfweb.db")
+        vals = list()
+        push(vals, name)
+        push(vals, email)
+        push(vals, svc)
+        push(vals, message)
+        push(vals, now())
+        db_param(db, "INSERT INTO enquiries (name, email, service, message, created) VALUES (?, ?, ?, ?, ?)", vals)
+        db_close(db)
+        return secure(redirect("/thanks"))
+    if p == "/":
+        return secure(ok(home_page()))
+    if p == "/services":
+        return secure(ok(services_page()))
+    if p == "/start":
+        return start_resp(req, "")
+    if p == "/thanks":
+        return secure(ok(thanks_page()))
+    if p == "/enquiries":
+        return secure(ok(enquiries_page()))
+    if p == "/api/services":
+        return secure(json_out(services()))
+    if p == "/style.css" or p == "/logo.jpg" or p == "/hero.png" or p == "/intro.mp4":
+        return secure(static_file("examples/ccfweb", path))
+    return secure(not_found())
+print("CC Foundation Web is running at http://127.0.0.1:18081/")
+serve(18081, handle, 0)

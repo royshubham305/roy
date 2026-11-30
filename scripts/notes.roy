@@ -1,0 +1,17 @@
+#!/usr/bin/env roy
+# notes.roy - a tiny notebook that survives between runs.
+#   ./notes.roy "buy milk"     add a note
+#   ./notes.roy                show the notes
+
+file = "notes.txt"
+
+if arg_count() is 0:
+    n = line_count(file)
+    say "you have", n, "note(s)"
+    i = 0
+    while i < n:
+        say " ", i + 1, ":", line_at(file, i)
+        i = i + 1
+otherwise:
+    write_append(file, arg(0) + "\n")
+    say "saved:", arg(0)

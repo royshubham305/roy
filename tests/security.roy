@@ -1,0 +1,27 @@
+# security.roy - arrays know their size, and arithmetic cannot crash the program.
+
+a = ints(5)
+for i in 0..4: a[i] = i * i
+check(len(a) is 5, "an array knows its size")
+check(a[0] is 0, "first slot")
+check(a[4] is 16, "last slot")
+
+f = floats(3)
+f[1] = 2.5
+check(f[1] is 2.5, "float array read and write")
+check(len(f) is 3, "float array length")
+
+check(7 // 2 is 3, "integer division")
+check(7 % 2 is 1, "remainder")
+check(7.5 / 2.5 is 3.0, "decimal division")
+
+def total(xs: [int]) -> int:
+    s = 0
+    for i in range(len(xs)): s = s + xs[i]
+    return s
+check(total(a) is 30, "array keeps its size inside a recipe")
+
+empty = ints(0)
+check(len(empty) is 0, "an empty array is allowed")
+
+say "security ok"

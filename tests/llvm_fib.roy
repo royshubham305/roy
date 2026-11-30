@@ -1,0 +1,29 @@
+# llvm_fib.roy - the LLVM backend: recursion, loops and branching.
+
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+check(fib(0) == 0, "fib 0")
+check(fib(1) == 1, "fib 1")
+check(fib(10) == 55, "fib 10")
+check(fib(20) == 6765, "fib 20")
+
+total = 0
+for i in range(1, 16):
+    if i % 15 == 0:
+        total = total + 100
+    elif i % 3 == 0:
+        total = total + 10
+    elif i % 5 == 0:
+        total = total + 5
+    else:
+        total = total + 1
+check(total == 158, "fizzbuzz loop adds up")
+
+n = 0
+while n < 5:
+    n = n + 1
+check(n == 5, "while counts to five")
+print("fib ok")

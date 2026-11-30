@@ -1,0 +1,373 @@
+# `roy explain`: read a program back in plain English. A port of
+# expr_words, _word, explain_stmts, explain_lines and explain_file
+# from roy.py, over the bootstrap parser AST. Recipes only.
+import "../royc.roy"
+import "cmd_json.roy"
+import "cmd_misc.roy"
+import "cmd_libapi.roy"
+import "cmd_text.roy"
+import "jsonstr.roy"
+
+def phaseb_op_word(op: str) -> str:
+    if op == "+":
+        return "plus"
+    if op == "-":
+        return "minus"
+    if op == "*":
+        return "times"
+    if op == "/":
+        return "divided by"
+    if op == "//":
+        return "divided by and rounded down"
+    if op == "%":
+        return "remainder"
+    if op == "==":
+        return "is"
+    if op == "!=":
+        return "is not"
+    if op == "<":
+        return "is less than"
+    if op == ">":
+        return "is bigger than"
+    if op == "<=":
+        return "at most"
+    if op == ">=":
+        return "at least"
+    if op == "and":
+        return "and"
+    if op == "or":
+        return "or"
+    return op
+
+def phaseb_word(e: val) -> str:
+    w = phaseb_expr_words(e)
+    if as_text(e[0]) == "bin":
+        return "(" + w + ")"
+    return w
+
+def phaseb_expr_words(e: val) -> str:
+    k = as_text(e[0])
+    if k == "int":
+        return to_text(as_int(e[1]))
+    if k == "float":
+        return j_float_repr(as_float(e[1]))
+    if k == "str":
+        return "\"" + replace(as_text(e[1]), "\n", " ") + "\""
+    if k == "bool":
+        if as_bool(e[1]):
+            return "True"
+        return "False"
+    if k == "link":
+        return "a link to " + as_text(e[1])
+    if k == "name":
+        return as_text(e[1])
+    if k == "index":
+        return "item " + phaseb_word(e[2]) + " of " + phaseb_word(e[1])
+    if k == "un":
+        if as_text(e[1]) == "not":
+            return "not " + phaseb_expr_words(e[2])
+        return "minus " + phaseb_expr_words(e[2])
+    if k == "bin":
+        if as_text(e[1]) == "%":
+            return "what is left over when you divide " + phaseb_word(e[2]) + " by " + phaseb_word(e[3])
+        return phaseb_word(e[2]) + " " + phaseb_op_word(as_text(e[1])) + " " + phaseb_word(e[3])
+    if k == "lambda":
+        ps = list()
+        for p in e[1]:
+            push(ps, as_text(p))
+        ps_s = join(ps, ", ")
+        if ps_s == "":
+            ps_s = "nothing"
+        return "a recipe that takes " + ps_s + " and gives back " + phaseb_expr_words(e[2])
+    if k == "call":
+        return phaseb_call_words(as_text(e[1]), e[2])
+    if k == "list":
+        items = e[1]
+        if len(items) == 0:
+            return "an empty list"
+        parts = list()
+        for x in items:
+            push(parts, phaseb_word(x))
+        return "a list with " + join(parts, ", ")
+    if k == "dictlit":
+        pairs = e[1]
+        if len(pairs) == 0:
+            return "an empty record"
+        parts = list()
+        for pair in pairs:
+            push(parts, phaseb_word(pair[0]) + " is " + phaseb_word(pair[1]))
+        return "a record where " + join(parts, ", ")
+    return phaseb_py_value(e)
+
+def phaseb_py_value(e: val) -> str:
+    if kind_of(e) == "str":
+        return "'" + as_text(e) + "'"
+    if kind_of(e) == "list":
+        parts = list()
+        for x in e:
+            push(parts, phaseb_py_value(x))
+        if len(parts) == 1:
+            return "(" + as_text(parts[0]) + ",)"
+        return "(" + join(parts, ", ") + ")"
+    return to_text(e)
+
+def phaseb_call_words(name: str, args: val) -> str:
+    if name == "get" and len(args) == 3:
+        return "what " + phaseb_word(args[0]) + " stores under " + phaseb_word(args[1]) + ", or " + phaseb_word(args[2]) + " if that key is not there"
+    if (name == "rand_int" or name == "random") and len(args) == 2:
+        return "a random number from " + phaseb_word(args[0]) + " to " + phaseb_word(args[1])
+    if name == "check" and len(args) > 0:
+        return "a test that " + phaseb_expr_words(args[0])
+    if (name == "contains" or name == "starts_with" or name == "ends_with") and len(args) == 2:
+        phrase = "contains"
+        if name == "starts_with":
+            phrase = "starts with"
+        if name == "ends_with":
+            phrase = "ends with"
+        return phaseb_word(args[0]) + " " + phrase + " " + phaseb_word(args[1])
+    if name == "del_key" and len(args) == 2:
+        return "removing the key " + phaseb_word(args[0]) + " from " + phaseb_word(args[1])
+    if name == "line_at" and len(args) == 2:
+        return "line " + phaseb_word(args[0]) + " of " + phaseb_word(args[1])
+    if name == "substr" and len(args) == 2:
+        return "the slice of " + phaseb_word(args[0]) + " starting at " + phaseb_word(args[1])
+    if name == "has" and len(args) == 2:
+        return phaseb_word(args[0]) + " holds the key " + phaseb_word(args[1])
+    if name == "key_at" and len(args) == 2:
+        return "key number " + phaseb_word(args[0]) + " of " + phaseb_word(args[1])
+    if name == "same" and len(args) == 2:
+        return phaseb_word(args[0]) + " and " + phaseb_word(args[1]) + " hold the same thing"
+    if name == "push" and len(args) == 2:
+        return "add " + phaseb_word(args[0]) + " to the end of " + phaseb_word(args[1])
+    special = phaseb_call_special(name)
+    if special != "":
+        if len(args) == 0:
+            return special
+        return phaseb_fill_one(special, phaseb_word(args[0]))
+    if len(args) == 0:
+        return replace(name, "_", " ")
+    parts = list()
+    for a in args:
+        push(parts, phaseb_word(a))
+    return replace(name, "_", " ") + " of " + join(parts, ", ")
+
+def phaseb_fill_one(tpl: str, word: str) -> str:
+    pos = find(tpl, '{}')
+    if pos < 0:
+        return tpl
+    return substr(tpl, 0, pos) + word + substr(tpl, pos + 2, len(tpl) - (pos + 2))
+
+def phaseb_call_special(name: str) -> str:
+    if name == "ask":
+        return 'the answer to {}'
+    if name == "ask_int":
+        return 'the number typed after {}'
+    if name == "ask_float":
+        return 'the decimal typed after {}'
+    if name == "ask_bool":
+        return 'the yes or no answer to {}'
+    if name == "len":
+        return 'the length of {}'
+    if name == "arg":
+        return 'argument {}'
+    if name == "file_size":
+        return 'the size of {}'
+    if name == "line_count":
+        return 'the number of lines in {}'
+    if name == "upper":
+        return '{} in capitals'
+    if name == "lower":
+        return '{} in lowercase'
+    if name == "trim":
+        return '{} without spaces at the ends'
+    if name == "to_int":
+        return '{} as a whole number'
+    if name == "to_text":
+        return '{} as text'
+    if name == "read_line":
+        return "the next line typed in"
+    if name == "read_stdin":
+        return "everything typed in"
+    if name == "arg_count":
+        return "how many arguments were given"
+    if name == "dict":
+        return "a record that stores values under text keys"
+    if name == "list":
+        return "a list that grows as you push items in"
+    if name == "keys":
+        return 'the keys of {}'
+    if name == "kind_of":
+        return 'what kind of value {} is'
+    if name == "as_int":
+        return '{} as a whole number'
+    if name == "as_float":
+        return '{} as a decimal number'
+    if name == "as_text":
+        return '{} written as text'
+    if name == "as_bool":
+        return '{} as a yes or no'
+    if name == "json_parse":
+        return 'the JSON text {} read as data'
+    if name == "json_ok":
+        return 'whether {} is valid JSON'
+    if name == "json_text":
+        return '{} written out as JSON text'
+    return ""
+
+def phaseb_is_none(e: val) -> bool:
+    if kind_of(e) != "list":
+        return False
+    if len(e) != 1:
+        return False
+    return as_text(e[0]) == "__none__"
+
+def phaseb_pad(depth: int) -> str:
+    out = ""
+    for i in range(depth):
+        out = out + "  "
+    return out
+
+def phaseb_explain_stmts(stmts: val, depth: int, out: val, seen: set) -> val:
+    pad = phaseb_pad(depth)
+    for s in stmts:
+        k = as_text(s[0])
+        if k == "assign":
+            name = as_text(s[1])
+            val = s[2]
+            if as_text(val[0]) == "call" and (as_text(val[1]) == "ask" or as_text(val[1]) == "ask_int" or as_text(val[1]) == "ask_float" or as_text(val[1]) == "ask_bool"):
+                push(out, pad + "ask " + phaseb_expr_words(val[2][0]) + " and keep the answer in " + name)
+            elif has(seen, name):
+                push(out, pad + "change " + name + " to " + phaseb_expr_words(val))
+            else:
+                push(out, pad + "remember " + phaseb_expr_words(val) + " as " + name)
+            add(seen, name)
+        elif k == "setindex":
+            push(out, pad + "put " + phaseb_expr_words(s[3]) + " into slot " + phaseb_expr_words(s[2]) + " of " + as_text(s[1][1]))
+        elif k == "expr":
+            e = s[1]
+            if as_text(e[0]) == "call" and as_text(e[1]) == "print":
+                parts = list()
+                for a in e[2]:
+                    push(parts, phaseb_expr_words(a))
+                push(out, pad + "say " + join(parts, " and "))
+            elif as_text(e[0]) == "call" and as_text(e[1]) == "check" and len(e[2]) > 0:
+                push(out, pad + "check that " + phaseb_expr_words(e[2][0]))
+            else:
+                push(out, pad + "work out " + phaseb_expr_words(e))
+        elif k == "if":
+            branches = s[1]
+            for bi in range(len(branches)):
+                pair = branches[bi]
+                head = "if "
+                if bi > 0:
+                    head = "or, if "
+                push(out, pad + head + phaseb_expr_words(pair[0]) + ", then:")
+                phaseb_explain_stmts(pair[1], depth + 1, out, seen)
+            if not phaseb_is_none(s[2]):
+                push(out, pad + "otherwise:")
+                phaseb_explain_stmts(s[2], depth + 1, out, seen)
+        elif k == "while":
+            push(out, pad + "keep repeating while " + phaseb_expr_words(s[1]) + ":")
+            phaseb_explain_stmts(s[2], depth + 1, out, seen)
+        elif k == "for" or k == "pfor":
+            var = as_text(s[1])
+            fargs = s[2]
+            together = ""
+            if k == "pfor":
+                together = " in parallel"
+            if len(fargs) == 1:
+                push(out, pad + "count " + var + " from 0 to just below " + phaseb_word(fargs[0]) + ", doing this each time" + together + ":")
+                phaseb_explain_stmts(s[3], depth + 1, out, seen)
+            else:
+                start = ["int", 0]
+                end_expr = fargs[len(fargs) - 1]
+                step = phaseb_null()
+                if len(fargs) >= 2:
+                    start = fargs[0]
+                    end_expr = fargs[1]
+                if len(fargs) == 3:
+                    step = fargs[2]
+                top = end_expr
+                if as_text(end_expr[0]) == "bin" and as_text(end_expr[1]) == "+" and kind_of(end_expr[3]) == "list" and len(end_expr[3]) == 2 and as_text(end_expr[3][0]) == "int" and as_int(end_expr[3][1]) == 1:
+                    top = end_expr[2]
+                if kind_of(step) == "null":
+                    push(out, pad + "count " + var + " from " + phaseb_word(start) + " to " + phaseb_word(top) + ", doing this each time:")
+                else:
+                    push(out, pad + "count " + var + " from " + phaseb_word(start) + " to " + phaseb_word(top) + ", adding " + phaseb_word(step) + " each time:")
+                phaseb_explain_stmts(s[3], depth + 1, out, seen)
+        elif k == "foreach":
+            push(out, pad + "for each " + as_text(s[1]) + " in " + phaseb_expr_words(s[2]) + ", doing this each time:")
+            phaseb_explain_stmts(s[3], depth + 1, out, seen)
+        elif k == "match":
+            push(out, pad + "match " + phaseb_expr_words(s[1]) + ":")
+            for case in s[2]:
+                values = case[0]
+                parts = list()
+                for v in values:
+                    push(parts, phaseb_expr_words(v))
+                push(out, pad + "  when it is " + join(parts, " or ") + ":")
+                phaseb_explain_stmts(case[1], depth + 2, out, seen)
+            if not phaseb_is_none(s[3]):
+                push(out, pad + "  otherwise:")
+                phaseb_explain_stmts(s[3], depth + 2, out, seen)
+        elif k == "def":
+            names = list()
+            for pair in s[2]:
+                push(names, as_text(pair[0]))
+            if len(names) > 0:
+                takes = "that takes " + join(names, ", ")
+            else:
+                takes = "that takes nothing"
+            push(out, pad + "a recipe called " + as_text(s[1]) + ", " + takes + ":")
+            phaseb_explain_stmts(s[4], depth + 1, out, seen)
+        elif k == "return":
+            if phaseb_is_none(s[1]):
+                push(out, pad + "give back nothing")
+            else:
+                push(out, pad + "give back " + phaseb_expr_words(s[1]))
+        elif k == "import":
+            push(out, pad + "also use the file " + as_text(s[1]))
+        elif k == "break":
+            push(out, pad + "stop this loop")
+        elif k == "continue":
+            push(out, pad + "skip the rest of this turn")
+        elif k == "pass":
+            push(out, pad + "do nothing here")
+    return out
+
+def phaseb_explain_lines(src: str) -> val:
+    lexed = lex_roy(src)
+    parsed = parse_tokens(get(lexed, "toks", list()))
+    errs = get(parsed, "errors", list())
+    lex_errs = get(lexed, "problems", list())
+    if len(lex_errs) > 0:
+        errs = lex_errs
+    if len(errs) > 0:
+        first = errs[0]
+        return {"ok": False, "message": as_text(get(first, "message", "unknown error")), "hint": as_text(get(first, "hint", "")), "lines": list()}
+    out = list()
+    seen = set()
+    phaseb_explain_stmts(get(parsed, "stmts", list()), 0, out, seen)
+    return {"ok": True, "message": "", "hint": "", "lines": out}
+
+def phaseb_cmd_explain(args: val, json_mode: bool) -> int:
+    path = ""
+    if len(args) > 0:
+        path = as_text(args[0])
+    if path == "":
+        return phaseb_cli_error("explain", "", "roy explain needs a file", "try: roy explain app.roy", 2, json_mode)
+    if not file_exists(path) and not is_dir(path):
+        return phaseb_cli_error("explain", path, "cannot read '" + path + "': No such file or directory", "pass a readable .roy file", 1, json_mode)
+    if is_dir(path):
+        return phaseb_cli_error("explain", path, "cannot read '" + path + "': Is a directory", "pass a readable .roy file", 1, json_mode)
+    src = read_file(path)
+    got = phaseb_explain_lines(src)
+    if not as_bool(get(got, "ok", False)):
+        return phaseb_cli_error("explain", path, as_text(get(got, "message", "unknown error")), as_text(get(got, "hint", "")), 1, json_mode)
+    out = get(got, "lines", list())
+    body = path_base(path) + ", in plain English:\n\n"
+    for row in out:
+        body = body + "  " + as_text(row) + "\n"
+    if len(out) == 0:
+        body = body + "  (nothing to do)\n"
+    return phaseb_print_only("explain", 0, body, json_mode)

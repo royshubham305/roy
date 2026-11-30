@@ -1,0 +1,65 @@
+# signing.roy - Ed25519 keys and signatures, checked against the
+# RFC 8032 test vectors and against Python hashlib. The vectors are
+# public test values, never real keys. A test that needs a real key
+# generates it with ed25519_new_seed at test time, and the seed is
+# never printed, logged, or written to a file.
+import "../bootstrap/ed25519.roy"
+
+# ---- RFC 8032 TEST 1, empty message -----------------------------------
+seed1 = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+pk1 = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+sig1 = "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+check(ed25519_publickey(seed1) == pk1, "RFC 8032 TEST 1 public key")
+check(ed25519_sign(seed1, "") == sig1, "RFC 8032 TEST 1 signature")
+check(ed25519_verify(pk1, "", sig1), "RFC 8032 TEST 1 verifies")
+check(ed25519_fingerprint(pk1) == "21fe31dfa154", "fingerprint of the RFC key")
+check(ed25519_key_fingerprint(pk1) == "21fe31dfa154", "module fingerprint")
+
+# ---- RFC 8032 TEST 2, message "r" --------------------------------------
+seed2 = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb"
+pk2 = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
+sig2 = "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+check(ed25519_publickey(seed2) == pk2, "RFC 8032 TEST 2 public key")
+check(ed25519_sign(seed2, "r") == sig2, "RFC 8032 TEST 2 signature")
+check(ed25519_verify(pk2, "r", sig2), "RFC 8032 TEST 2 verifies")
+
+# ---- key generation, signing, and rejection ----------------------------
+pair1 = ed25519_new_keypair()
+pair2 = ed25519_new_keypair()
+seed_a = as_text(get(pair1, "seed", ""))
+pub_a = as_text(get(pair1, "public", ""))
+seed_b = as_text(get(pair2, "seed", ""))
+pub_b = as_text(get(pair2, "public", ""))
+check(len(seed_a) == 64, "generated seed is 64 hex chars")
+check(len(pub_a) == 64, "generated public key is 64 hex chars")
+check(seed_a != seed_b, "two keys in a row differ")
+check(pub_a != pub_b, "two public keys differ")
+msg = "hello roy"
+sig = ed25519_sign_message(seed_a, msg)
+check(len(sig) == 128, "signature is 128 hex chars")
+check(ed25519_verify_message(pub_a, msg, sig), "generated key signs and verifies")
+check(ed25519_verify(pub_a, msg, sig), "builtin verifies the module signature")
+bad_sig = "00" + substr(sig, 2, len(sig) - 2)
+check(not ed25519_verify(pub_a, msg, bad_sig), "bad signature rejected")
+check(not ed25519_verify(pub_a, "hello novb", sig), "tampered message rejected")
+check(not ed25519_verify(pub_b, msg, sig), "wrong public key rejected")
+
+# ---- bad input gives "" or False, never a panic -----------------------
+check(ed25519_publickey("abcd") == "", "wrong length seed gives empty public key")
+check(ed25519_publickey("zz61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60") == "", "bad hex seed gives empty public key")
+check(ed25519_sign("abcd", msg) == "", "wrong length seed gives empty signature")
+check(not ed25519_verify(pk1, "", "zz"), "bad hex signature rejected")
+check(ed25519_fingerprint("abcd") == "", "wrong length public key gives empty fingerprint")
+check(not ed25519_verify(pk1, "x", sig1), "TEST 1 signature does not verify a different message")
+
+# ---- digests ------------------------------------------------------------
+check(sha512("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f", "sha512 of abc")
+check(sha512("") == "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e", "sha512 of empty text")
+check(sha512("café") == "0c9dac7fe613719170790f08a5f7b9f5ef876c7b57ff429074bf417969c2c54107d924daf5e706568afca4712d91da1cfdf77588d76403a845177e23e3aeb8ce", "sha512 of café")
+check(sha256_file("/tmp/roy_signing_missing.txt") == "", "sha256_file of a missing file is empty")
+set fixture to "/tmp/roy_signing_fixture.txt"
+check(write_file(fixture, "abc") is 1, "write the sha256_file fixture")
+check(sha256_file(fixture) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256_file of the abc fixture")
+check(delete_file(fixture) is 1, "delete the sha256_file fixture")
+
+print("signing ok")

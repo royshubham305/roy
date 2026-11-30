@@ -1,0 +1,26 @@
+# guess.roy - guess my number, 1 to 100.
+#   ./roy run examples/guess.roy
+#   printf '50\n25\n12\n6\n3\n1\n2\nn\n' | ./roy run examples/guess.roy
+
+say "I picked a number from 1 to 100."
+
+set playing to True
+while playing:
+    set secret to random from 1 to 100
+    set tries to 0
+    set found to False
+    while not found:
+        set guess to ask number "your guess? "
+        if guess is 0:
+            say "no more answers - bye."
+            stop
+        increase tries by 1
+        if guess is less than secret: say "bigger!"
+        or if guess is bigger than secret: say "smaller!"
+        otherwise:
+            say "yes! you got it in", tries, "tries."
+            set found to True
+    if ask yes or no "play again? ": say "here we go again."
+    otherwise: set playing to False
+
+say "thanks for playing."

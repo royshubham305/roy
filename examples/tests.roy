@@ -1,0 +1,50 @@
+# tests.roy - a tour of the language surface
+print("--- booleans")
+print(True, False, True and False, True or False, not True)
+print(1 < 2, 2 <= 2, 3 > 4, 3 != 3)
+
+print("--- arithmetic")
+print(7 / 2, 7 // 2, 7 % 2)
+print(-5 + 2, -2.5 * 2.0, 2 * 3 + 4 * 5)
+
+print("--- strings")
+s = "roy"
+print(len(s), s + "lang", s + 42, 3.5 + "!")
+
+print("--- functions")
+def twice(x: int):
+    return x * 2
+
+def shout(msg: str):
+    print(msg, "!")
+
+def sign(x: int) -> str:
+    if x < 0:
+        return "neg"
+    elif x == 0:
+        return "zero"
+    return "pos"
+
+print(twice(21), sign(-3), sign(0), sign(9))
+shout("hello")
+
+print("--- loops with break/continue")
+total = 0
+for i in range(1, 20):
+    if i % 2 == 0:
+        continue
+    if i > 11:
+        break
+    total = total + i
+print("sum of odd <= 11 =", total)
+
+print("--- arrays")
+a = ints(5)
+for i in range(5):
+    a[i] = i * i
+print(a[0], a[1], a[2], a[3], a[4])
+
+print("--- floats and math")
+print(sqrt(2.0), abs(-7), abs(-2.5))
+
+print("done")

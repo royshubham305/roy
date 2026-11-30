@@ -1,0 +1,666 @@
+# The Kotlin codegen, written in Roy. This is stage 4 of the
+# bootstrap: the Roy port of the GenKt class in roy_kt_gen.py. It
+# reads the same AST the Roy parser makes, and it must give the same
+# answers as the Python GenKt: the same problems, and byte for byte
+# the same MainActivity text. The builtin table comes from
+# kt_tables.roy and the string and float helpers from jsonstr.roy,
+# shared with the JavaScript port. Like GenJS, this generator does
+# no type checking at all: it accepts programs the C checker would
+# reject, exactly as the Python GenKt does. Where it differs from
+# the JavaScript port: user functions become b_<name> members with
+# Any? parameters, callbacks are wrapped by callback_arg, ints
+# carry an L suffix, and gen() splits the top level from the
+# recipes so compile_to_kt can assemble the activity around them.
+import "lexer.roy"
+import "parser.roy"
+import "kt_tables.roy"
+import "jsonstr.roy"
+
+# -- small helpers, copied from the stage 3 port ------------------------
+
+def k_char_rank(c: str) -> int:
+    alpha = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    rank_at = find(alpha, c)
+    if rank_at >= 0:
+        return rank_at
+    return 1000
+
+def k_str_less(a: str, b: str) -> bool:
+    if a == b:
+        return False
+    ca = chars(a)
+    cb = chars(b)
+    i = 0
+    while i < len(ca) and i < len(cb):
+        x = as_text(ca[i])
+        y = as_text(cb[i])
+        if x != y:
+            return k_char_rank(x) < k_char_rank(y)
+        i = i + 1
+    return len(ca) < len(cb)
+
+def k_parse_line(msg: str) -> int:
+    if not starts_with(msg, "line "):
+        return 0
+    rest = substr(msg, 5, len(msg) - 5)
+    digits = ""
+    for c in chars(rest):
+        if is_digit(as_text(c)):
+            digits = digits + as_text(c)
+        else:
+            break
+    if digits == "":
+        return 0
+    return to_int(digits)
+
+def k_fail(st: val, msg: str, hint: str) -> val:
+    line = k_parse_line(msg)
+    if line == 0:
+        line = as_int(get(st, "line", 0))
+    st["last_line"] = line
+    st["last_hint"] = hint
+    fail(msg)
+    return ""
+
+def k_note(st: val, err_text: str) -> val:
+    diags = get(st, "last_diagnostics", list())
+    if len(diags) > 0:
+        errs = get(st, "errors", list())
+        for d in diags:
+            push(errs, d)
+        return ""
+    line = k_parse_line(err_text)
+    if line == 0:
+        line = as_int(get(st, "last_line", 0))
+    hint = as_text(get(st, "last_hint", ""))
+    errs = get(st, "errors", list())
+    push(errs, {"line": line, "file": as_text(get(st, "file", "")), "message": err_text, "hint": hint})
+    return ""
+
+def k_emit(st: val, code: str) -> val:
+    out = get(st, "out", list())
+    push(out, str_repeat("    ", as_int(get(st, "ind", 0))) + code)
+    return ""
+
+def k_sort_pairs(rows: val) -> val:
+    n = len(rows)
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n:
+            if k_str_less(as_text(rows[j][0]), as_text(rows[i][0])):
+                tmp = rows[i]
+                rows[i] = rows[j]
+                rows[j] = tmp
+            j = j + 1
+        i = i + 1
+    return ""
+
+def k_pad_num(n: int) -> str:
+    s = to_text(n)
+    while len(s) < 12:
+        s = "0" + s
+    return s
+
+def k_combine_list(st: val, errs: val) -> val:
+    items = list()
+    spots = set()
+    order = list()
+    pos = 0
+    for d in errs:
+        if as_text(get(d, "message", "")) == "":
+            continue
+        push(order, [as_text(get(d, "file", "")) + "|" + k_pad_num(as_int(get(d, "line", 0))) + "|" + k_pad_num(pos), d])
+        pos = pos + 1
+    k_sort_pairs(order)
+    for pair in order:
+        d = pair[1]
+        spot = as_text(get(d, "file", "")) + "|" + to_text(as_int(get(d, "line", 0)))
+        if has(spots, spot):
+            continue
+        add(spots, spot)
+        push(items, {"line": as_int(get(d, "line", 0)), "file": as_text(get(d, "file", "")), "message": as_text(get(d, "message", "")), "hint": as_text(get(d, "hint", ""))})
+        if len(items) >= 12:
+            break
+    return items
+
+def k_combine(st: val, errs: val) -> val:
+    items = k_combine_list(st, errs)
+    st["last_diagnostics"] = items
+    if len(items) == 0:
+        return k_fail(st, "unknown error", "")
+    first = items[0]
+    return k_fail(st, as_text(get(first, "message", "")), as_text(get(first, "hint", "")))
+
+def k_join_path(base: str, p: str) -> str:
+    if starts_with(p, "/"):
+        return p
+    if base == "":
+        return p
+    return base + "/" + p
+
+def k_normpath(p: str) -> str:
+    absolute = starts_with(p, "/")
+    parts = list()
+    for piece in split(p, "/"):
+        if piece == "" or piece == ".":
+            continue
+        if piece == "..":
+            if len(parts) > 0 and as_text(parts[len(parts) - 1]) != "..":
+                pop(parts)
+            else:
+                if not absolute:
+                    push(parts, "..")
+            continue
+        push(parts, piece)
+    out = join(parts, "/")
+    if absolute:
+        out = "/" + out
+    if out == "":
+        out = "."
+    return out
+
+# -- the GenKt state ------------------------------------------------------
+# One record, kept in the store so the zero argument recipes that
+# attempt() needs can reach it. The shape mirrors GenKt.__init__:
+# the output lines, the indent, the names declared with var in the
+# current scope, the user function names with their parameter
+# counts (the callback checks need the count), the package, and
+# the tables.
+
+def new_kt_state(stmts: val, package: str) -> val:
+    st = dict()
+    st["ast"] = stmts
+    st["out"] = list()
+    st["ind"] = 0
+    st["declared"] = dict()
+    st["line"] = 0
+    st["file"] = ""
+    st["last_line"] = 0
+    st["last_hint"] = ""
+    st["last_diagnostics"] = list()
+    st["errors"] = list()
+    st["package"] = package
+    st["kt_table"] = builtin_kt_table()
+    st["byte_table"] = byte_table()
+    funcs = dict()
+    for s in stmts:
+        if kind_of(s) == "list" and len(s) > 1 and as_text(s[0]) == "def":
+            funcs[as_text(s[1])] = len(s[2])
+    st["funcs"] = funcs
+    return st
+
+def k_state() -> val:
+    return recall("roy_kt_state")
+
+# -- the splice -----------------------------------------------------------
+# Statements only, no line numbers, the same shape as the JavaScript
+# splice: a lex problem in an imported file stops at once with that
+# one problem, parse problems are combined with the resolved path
+# stamped on each, and a missing file fails with the [Errno 2]
+# sentence.
+
+def k_splice_expand(st: val, stmts: val, src_file: str, base_dir: str, seen: set, pkg_root: str, out: val) -> val:
+    for s in stmts:
+        if kind_of(s) == "list" and len(s) > 1 and as_text(s[0]) == "import":
+            path = as_text(s[1])
+            if starts_with(path, "pkg:"):
+                resolved = k_normpath(k_join_path(k_join_path(pkg_root, "roy_packages"), substr(path, 4, len(path) - 4) + "/main.roy"))
+            else:
+                resolved = k_normpath(k_join_path(base_dir, path))
+            if has(seen, resolved):
+                continue
+            add(seen, resolved)
+            if not file_exists(resolved):
+                return k_fail(st, "cannot import '" + path + "': [Errno 2] No such file or directory: '" + resolved + "'", "")
+            sub_src = read_file(resolved)
+            sub_lex = lex_roy(sub_src)
+            sub_probs = get(sub_lex, "problems", list())
+            if len(sub_probs) > 0:
+                first = sub_probs[0]
+                return k_fail(st, as_text(get(first, "message", "")), as_text(get(first, "hint", "")))
+            sub_parse = parse_tokens(get(sub_lex, "toks", list()))
+            sub_errs = list()
+            for pe in get(sub_parse, "errors", list()):
+                pe["file"] = resolved
+                push(sub_errs, pe)
+            if len(sub_errs) > 0:
+                return k_combine(st, sub_errs)
+            k_splice_expand(st, get(sub_parse, "stmts", list()), resolved, path_dir(resolved), seen, pkg_root, out)
+        else:
+            push(out, s)
+    return ""
+
+def kt_splice_run() -> val:
+    st = k_state()
+    stmts = recall("roy_kt_splice_stmts")
+    path = as_text(recall("roy_kt_splice_path"))
+    base_dir = as_text(recall("roy_kt_splice_basedir"))
+    seen = set()
+    out = list()
+    k_splice_expand(st, stmts, path, base_dir, seen, base_dir, out)
+    return out
+
+# -- statements -----------------------------------------------------------
+
+def k_range_args(st: val, args: val) -> val:
+    if len(args) == 1:
+        return ["0L", k_expr(st, args[0]), "1L"]
+    if len(args) == 2:
+        return [k_expr(st, args[0]), k_expr(st, args[1]), "1L"]
+    return [k_expr(st, args[0]), k_expr(st, args[1]), k_expr(st, args[2])]
+
+def k_stmt(st: val, s: val) -> val:
+    if kind_of(s) != "list" or len(s) == 0:
+        return ""
+    tag = as_text(s[0])
+    if tag == "expr":
+        e = s[1]
+        if kind_of(e) == "list" and len(e) > 2 and as_text(e[0]) == "call" and as_text(e[1]) == "defer":
+            return k_fail(st, "Kotlin cannot do defer() yet", "a UI program has no cleanup to defer")
+    if tag == "assign":
+        name = as_text(s[1])
+        kt = k_expr(st, s[2])
+        declared = get(st, "declared", dict())
+        if has(declared, name):
+            k_emit(st, name + " = " + kt)
+        else:
+            declared[name] = 1
+            k_emit(st, "var " + name + ": Any? = " + kt)
+        return ""
+    if tag == "setindex":
+        tgt = k_expr(st, s[1])
+        idx = k_expr(st, s[2])
+        val = k_expr(st, s[3])
+        k_emit(st, "Roy.setAt(" + tgt + ", " + idx + ", " + val + ")")
+        return ""
+    if tag == "return":
+        if j_is_none(s[1]):
+            k_emit(st, "return null")
+        else:
+            k_emit(st, "return " + k_expr(st, s[1]))
+        return ""
+    if tag == "pass":
+        k_emit(st, ";")
+        return ""
+    if tag == "break":
+        k_emit(st, "break")
+        return ""
+    if tag == "continue":
+        k_emit(st, "continue")
+        return ""
+    if tag == "expr":
+        k_emit(st, k_expr(st, s[1]))
+        return ""
+    if tag == "def":
+        name = as_text(s[1])
+        ps = s[2]
+        body = s[4]
+        parts = list()
+        for p in ps:
+            push(parts, as_text(p[0]) + ": Any?")
+        params = join(parts, ", ")
+        k_emit(st, 'fun b_' + name + '(' + params + '): Any? {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        saved = get(st, "declared", dict())
+        new_decl = dict()
+        for p in ps:
+            new_decl[as_text(p[0])] = 1
+        st["declared"] = new_decl
+        for b in body:
+            k_stmt(st, b)
+        if len(body) == 0 or as_text(body[len(body) - 1][0]) != "return":
+            k_emit(st, "return null")
+        st["declared"] = saved
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        k_emit(st, '}')
+        return ""
+    if tag == "if":
+        branches = s[1]
+        else_body = s[2]
+        i = 0
+        for branch in branches:
+            cond = branch[0]
+            body = branch[1]
+            if i == 0:
+                k_emit(st, 'if (Roy.truthy(' + k_expr(st, cond) + ')) {')
+            else:
+                k_emit(st, '} else if (Roy.truthy(' + k_expr(st, cond) + ')) {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in body:
+                k_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            i = i + 1
+        if not j_is_none(else_body):
+            k_emit(st, '} else {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in else_body:
+                k_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            k_emit(st, '}')
+        else:
+            k_emit(st, '}')
+        return ""
+    if tag == "while":
+        cond = s[1]
+        body = s[2]
+        k_emit(st, 'while (Roy.truthy(' + k_expr(st, cond) + ')) {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            k_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        k_emit(st, '}')
+        return ""
+    if tag == "for":
+        var = as_text(s[1])
+        args = s[2]
+        body = s[3]
+        rng = k_range_args(st, args)
+        k_emit(st, 'for (' + var + ' in Roy.range(' + as_text(rng[0]) + ', ' + as_text(rng[1]) + ', ' + as_text(rng[2]) + ')) {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            k_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        k_emit(st, '}')
+        return ""
+    if tag == "pfor":
+        var = as_text(s[1])
+        args = s[2]
+        body = s[3]
+        rng = k_range_args(st, args)
+        k_emit(st, 'for (' + var + ' in Roy.range(' + as_text(rng[0]) + ', ' + as_text(rng[1]) + ', ' + as_text(rng[2]) + ')) {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            k_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        k_emit(st, '}')
+        return ""
+    if tag == "foreach":
+        var = as_text(s[1])
+        it = s[2]
+        body = s[3]
+        k_emit(st, 'for (' + var + ' in Roy.iter(' + k_expr(st, it) + ')) {')
+        st["ind"] = as_int(get(st, "ind", 0)) + 1
+        for b in body:
+            k_stmt(st, b)
+        st["ind"] = as_int(get(st, "ind", 0)) - 1
+        k_emit(st, '}')
+        return ""
+    if tag == "match":
+        subject = s[1]
+        cases = s[2]
+        else_body = s[3]
+        subj = k_expr(st, subject)
+        first = True
+        for case in cases:
+            patterns = case[0]
+            body = case[1]
+            conds = list()
+            for p in patterns:
+                push(conds, "Roy.eq(" + subj + ", " + k_expr(st, p) + ")")
+            if first:
+                kw = "if"
+            else:
+                kw = "else if"
+            first = False
+            k_emit(st, kw + ' (' + join(conds, ' || ') + ') {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in body:
+                k_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            k_emit(st, '}')
+        if not j_is_none(else_body) and len(else_body) > 0:
+            k_emit(st, 'else {')
+            st["ind"] = as_int(get(st, "ind", 0)) + 1
+            for b in else_body:
+                k_stmt(st, b)
+            st["ind"] = as_int(get(st, "ind", 0)) - 1
+            k_emit(st, '}')
+        return ""
+    if tag == "import":
+        return ""
+    return k_fail(st, "Kotlin cannot do '" + tag + "' yet", "that statement has no Kotlin form yet")
+
+# -- expressions ----------------------------------------------------------
+
+def k_arg_parts(st: val, args: val) -> str:
+    parts = list()
+    for a in args:
+        push(parts, k_expr(st, a))
+    return join(parts, ", ")
+
+def k_expr(st: val, e: val) -> str:
+    tag = as_text(e[0])
+    if tag == "name":
+        return as_text(e[1])
+    if tag == "int":
+        return to_text(as_int(e[1])) + "L"
+    if tag == "float":
+        return j_float_repr(as_float(e[1]))
+    if tag == "str":
+        return j_kt_str(as_text(e[1]), get(st, "byte_table", dict()))
+    if tag == "bool":
+        if as_bool(e[1]):
+            return "true"
+        return "false"
+    if tag == "nothing":
+        return "null"
+    if tag == "bin":
+        return k_binop(st, e)
+    if tag == "un":
+        op = as_text(e[1])
+        sub = k_expr(st, e[2])
+        if op == "not":
+            return "(!Roy.truthy(" + sub + "))"
+        if op == "-":
+            return "Roy.neg(" + sub + ")"
+        return "(" + op + sub + ")"
+    if tag == "call":
+        return k_call(st, e)
+    if tag == "index":
+        return "Roy.at(" + k_expr(st, e[1]) + ", " + k_expr(st, e[2]) + ")"
+    if tag == "lambda":
+        names = e[1]
+        parts = list()
+        for nm in names:
+            push(parts, as_text(nm))
+        return '{ ' + join(parts, ", ") + ' -> ' + k_expr(st, e[2]) + ' }'
+    if tag == "interp":
+        return k_interp(st, e)
+    if tag == "list":
+        parts = list()
+        for x in e[1]:
+            push(parts, k_expr(st, x))
+        return "mutableListOf(" + join(parts, ", ") + ")"
+    if tag == "dictlit":
+        parts = list()
+        for pair in e[1]:
+            push(parts, k_expr(st, pair[0]) + " to " + k_expr(st, pair[1]))
+        return "mutableMapOf(" + join(parts, ", ") + ")"
+    return k_fail(st, "Kotlin cannot do '" + tag + "' yet", "that expression has no Kotlin form yet")
+
+def k_binop(st: val, e: val) -> str:
+    op = as_text(e[1])
+    left = k_expr(st, e[2])
+    right = k_expr(st, e[3])
+    if op == "and":
+        return "(Roy.truthy(" + left + ") && Roy.truthy(" + right + "))"
+    if op == "or":
+        return "(Roy.truthy(" + left + ") || Roy.truthy(" + right + "))"
+    if op == "+":
+        return "Roy.plus(" + left + ", " + right + ")"
+    if op == "-":
+        return "Roy.minus(" + left + ", " + right + ")"
+    if op == "*":
+        return "Roy.times(" + left + ", " + right + ")"
+    if op == "/":
+        return "Roy.div(" + left + ", " + right + ")"
+    if op == "//":
+        return "Roy.idiv(" + left + ", " + right + ")"
+    if op == "%":
+        return "Roy.mod(" + left + ", " + right + ")"
+    if op == "==":
+        return "Roy.eq(" + left + ", " + right + ")"
+    if op == "!=":
+        return "(!Roy.eq(" + left + ", " + right + "))"
+    if op == "is":
+        return "Roy.eq(" + left + ", " + right + ")"
+    if op == "is not":
+        return "(!Roy.eq(" + left + ", " + right + "))"
+    if op == "<":
+        return "Roy.lt(" + left + ", " + right + ")"
+    if op == ">":
+        return "Roy.gt(" + left + ", " + right + ")"
+    if op == "<=":
+        return "Roy.le(" + left + ", " + right + ")"
+    if op == ">=":
+        return "Roy.ge(" + left + ", " + right + ")"
+    if op == "in":
+        return "Roy.containsItem(" + right + ", " + left + ")"
+    return k_fail(st, "Kotlin cannot do '" + op + "' yet", "that operator has no Kotlin form yet")
+
+def k_callback_arg(st: val, arg: val, nparams: int) -> str:
+    tag = as_text(arg[0])
+    if tag == "lambda":
+        names = arg[1]
+        if len(names) != nparams:
+            return k_fail(st, "the callback needs " + to_text(nparams) + " parameter(s), the lambda has " + to_text(len(names)), "give the lambda the same parameters the recipe would take")
+        parts = list()
+        for nm in names:
+            push(parts, as_text(nm))
+        if len(parts) > 0:
+            return '{ ' + join(parts, ", ") + ' -> ' + k_expr(st, arg[2]) + ' }'
+        return '{ ' + k_expr(st, arg[2]) + ' }'
+    if tag == "name":
+        fname = as_text(arg[1])
+        funcs = get(st, "funcs", dict())
+        if not has(funcs, fname):
+            return k_fail(st, "Kotlin needs a defined function '" + fname + "' here", 'define `' + fname + '` before use')
+        count = as_int(get(funcs, fname, 0))
+        if count != nparams:
+            return k_fail(st, fname + "() takes " + to_text(count) + " parameter(s), the callback needs " + to_text(nparams), 'change `' + fname + '` to take ' + to_text(nparams) + ' parameter(s)')
+        if nparams == 0:
+            return '{ b_' + fname + '() }'
+        if nparams == 1:
+            return '{ v -> b_' + fname + '(v) }'
+        return '{ a, b -> b_' + fname + '(a, b) }'
+    return k_fail(st, "a callback takes a function name, not a value", "define a recipe first, then pass its name, or write a lambda: map(xs, x => x * 2)")
+
+def k_call(st: val, e: val) -> str:
+    name = as_text(e[1])
+    args = e[2]
+    if name == "ui_button":
+        label = k_expr(st, args[0])
+        handler = k_callback_arg(st, args[1], 0)
+        return "RoyUI.button(" + label + ", " + handler + ")"
+    if name == "map" or name == "filter" or name == "any" or name == "all" or name == "sort_by" or name == "group_by":
+        xs = k_expr(st, args[0])
+        cb = k_callback_arg(st, args[1], 1)
+        kt_name = name
+        if name == "sort_by":
+            kt_name = "sortBy"
+        if name == "group_by":
+            kt_name = "groupBy"
+        return "Roy." + kt_name + "(" + xs + ", " + cb + ")"
+    if name == "reduce":
+        xs = k_expr(st, args[0])
+        cb = k_callback_arg(st, args[1], 2)
+        init = k_expr(st, args[2])
+        return "Roy.reduce(" + xs + ", " + cb + ", " + init + ")"
+    if name == "attempt":
+        cb = k_callback_arg(st, args[0], 0)
+        return "Roy.attempt(" + cb + ")"
+    table = get(st, "kt_table", dict())
+    rt = as_text(get(table, name, ""))
+    if rt != "":
+        return rt + "(" + k_arg_parts(st, args) + ")"
+    funcs = get(st, "funcs", dict())
+    if has(funcs, name):
+        return "b_" + name + "(" + k_arg_parts(st, args) + ")"
+    return k_fail(st, "Kotlin cannot do " + name + "() yet", "that builtin has no Kotlin form yet")
+
+def k_interp(st: val, e: val) -> str:
+    out = '"'
+    for part in e[1]:
+        if as_text(part[0]) == "str":
+            s = as_text(part[1])
+            s = replace(s, '\\', '\\\\')
+            s = replace(s, '"', '\\"')
+            s = replace(s, "$", "${\'$\'}")
+            out = out + s
+        else:
+            out = out + '${Roy.text(' + k_expr(st, part[1]) + ')}'
+    out = out + '"'
+    return out
+
+# -- gen and assembly -----------------------------------------------------
+# GenKt.gen gives back the top level as one body and every recipe as
+# its own member function; compile_to_kt then assembles the
+# MainActivity around them.
+
+def k_gen(st: val) -> val:
+    top = list()
+    defs = list()
+    stmts = get(st, "ast", list())
+    for s in stmts:
+        if kind_of(s) != "list" or len(s) == 0:
+            continue
+        st["out"] = list()
+        st["ind"] = 0
+        k_stmt(st, s)
+        if as_text(s[0]) == "def":
+            push(defs, join(get(st, "out", list()), "\n"))
+        else:
+            for line in get(st, "out", list()):
+                push(top, as_text(line))
+    return {"top": join(top, "\n"), "defs": join(defs, "\n\n")}
+
+def k_assemble(st: val, top: str, defs: str) -> str:
+    package = as_text(get(st, "package", ""))
+    lines = list()
+    push(lines, "package " + package)
+    push(lines, "")
+    push(lines, "import android.app.Activity")
+    push(lines, "import android.os.Bundle")
+    push(lines, "")
+    push(lines, 'class MainActivity : Activity() {')
+    push(lines, '    override fun onCreate(savedInstanceState: Bundle?) {')
+    push(lines, "        super.onCreate(savedInstanceState)")
+    push(lines, "        RoyUI.init(this)")
+    push(lines, "        b_top()")
+    push(lines, '    }')
+    push(lines, "")
+    push(lines, '    fun b_top(): Any? {')
+    for line in split(top, "\n"):
+        if as_text(line) == "":
+            push(lines, "")
+        else:
+            push(lines, "        " + as_text(line))
+    push(lines, "        return null")
+    push(lines, '    }')
+    if strip(defs) != "":
+        push(lines, "")
+        for line in split(defs, "\n"):
+            if as_text(line) == "":
+                push(lines, "")
+            else:
+                push(lines, "    " + as_text(line))
+    push(lines, '}')
+    return join(lines, "\n") + "\n"
+
+def kt_gen_run() -> val:
+    st = k_state()
+    made = k_gen(st)
+    return k_assemble(st, as_text(get(made, "top", "")), as_text(get(made, "defs", "")))
+
+def gen_roy_kt(stmts: val, package: str) -> val:
+    st = new_kt_state(stmts, package)
+    store("roy_kt_state", st)
+    r = attempt(kt_gen_run)
+    if not as_bool(get(r, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            return {"kt": "", "problems": diags}
+        prob = {"line": as_int(get(st, "last_line", 0)), "file": "", "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"kt": "", "problems": [prob]}
+    return {"kt": as_text(get(r, "value", "")), "problems": list()}

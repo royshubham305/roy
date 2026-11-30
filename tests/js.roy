@@ -1,0 +1,111 @@
+# js.roy - the JavaScript target: a Roy program that runs in a browser
+# or in Node.js. This suite exercises the shapes the JS generator must
+# get right: values, lists, records, callbacks, errors, and the web
+# helpers. Run it in C as usual, and run it in JavaScript with
+#   roy js tests/js.roy --out /tmp/js_test.js && node /tmp/js_test.js
+# Both must print the same checks and exit 0.
+
+def double_it(v: val) -> val:
+    return box(as_int(v) * 2)
+
+def is_big(v: val) -> bool:
+    return as_int(v) > 3
+
+# values and text
+check(1 + 2 == 3, "whole numbers add")
+check(1.5 + 1.5 == 3.0, "decimals add")
+check("Roy" + "!" == "Roy!", "text joins")
+check(7 // 2 == 3, "whole division")
+check(7 % 3 == 1, "remainder")
+check(2.5 > 2, "a decimal is bigger than a whole number")
+check(not (1 == 2), "not flips a comparison")
+check(len("Roy") == 3, "text has a length")
+check(to_text(42) == "42", "a number becomes text")
+check(to_int("42") == 42, "text becomes a number")
+check(kind_of(1) == "int", "kind of a whole number")
+check(kind_of(1.5) == "float", "kind of a decimal")
+check(kind_of("x") == "str", "kind of text")
+check(kind_of(true) == "bool", "kind of true")
+check(kind_of(list()) == "list", "kind of a list")
+check(kind_of(dict()) == "dict", "kind of a record")
+
+# lists and callbacks
+nums = list()
+push(nums, 3)
+push(nums, 1)
+push(nums, 4)
+check(len(nums) == 3, "a list grows")
+check(sum(nums) == 8, "a list sums")
+check(min_of(nums) == 1, "the smallest")
+check(max_of(nums) == 4, "the biggest")
+sort(nums)
+check(nums[0] == 1 and nums[2] == 4, "a list sorts")
+doubled = map(nums, double_it)
+check(len(doubled) == 3 and doubled[0] == 2 and doubled[1] == 6 and doubled[2] == 8, "map doubles each item")
+big = filter(nums, is_big)
+check(len(big) == 1 and big[0] == 4, "filter keeps the big ones")
+check(any(nums, is_big), "any finds a big one")
+check(not all(nums, is_big), "all needs every one")
+check(all(nums, x => x > 0), "all over a list with a lambda")
+
+# records and tuples
+d = dict()
+d["name"] = "Ada"
+d["age"] = 36
+check(d["name"] == "Ada", "a record keeps text")
+check(d["age"] == 36, "a record keeps a number")
+check(has(d, "name"), "has finds a key")
+check(not has(d, "missing"), "has says no for a missing key")
+check(get(d, "missing", "none") == "none", "get falls back")
+dk = keys(d)
+check(len(dk) == 2 and dk[0] == "name" and dk[1] == "age", "keys lists the keys")
+p = pair("Chai", 120)
+check(kind_of(p) == "tuple", "a pair is a tuple")
+check(first(p) == "Chai", "first of a pair")
+check(second(p) == 120, "second of a pair")
+pl = to_list(p)
+check(len(pl) == 2 and pl[0] == "Chai" and pl[1] == 120, "a tuple becomes a list")
+
+# text and JSON
+check(upper("roy") == "ROY", "upper")
+check(lower("ROY") == "roy", "lower")
+check(strip("  hi  ") == "hi", "strip")
+sp = split("a,b,c", ",")
+check(len(sp) == 3 and sp[0] == "a" and sp[1] == "b" and sp[2] == "c", "split")
+jn = list()
+push(jn, "a")
+push(jn, "b")
+check(join(jn, "-") == "a-b", "join")
+check(json_text(dict()) == '{}', "an empty record as JSON")
+jp = json_parse("{\"a\": 1}")
+check(jp["a"] == 1, "JSON parses")
+check(json_ok("{\"a\": 1}"), "good JSON is ok")
+check(not json_ok("{nope"), "bad JSON is not ok")
+check(format(1234.5, "money") == "$1,234.50", "money formats")
+check(format(0.5, "percent") == "50%", "percent formats")
+check(describe(42) == "the number 42", "describe a number")
+check(describe("hi") == 'the text "hi"', "describe text")
+
+# errors as values
+def try_divide() -> val:
+    return box(1 // 0)
+
+r = attempt(try_divide)
+check(not as_bool(r["ok"]), "attempt catches division by zero")
+check(r["error"] == "division by zero", "attempt keeps the plain sentence")
+
+def try_good() -> val:
+    return box(6 * 7)
+
+r = attempt(try_good)
+check(as_bool(r["ok"]) and as_int(r["value"]) == 42, "attempt keeps a good value")
+
+# a set
+s = set()
+add(s, 1)
+add(s, 2)
+add(s, 1)
+check(len(s) == 2, "a set drops a duplicate")
+check(contains_item(to_list(s), 2), "a set holds a member")
+
+print("js target checks done")

@@ -1,0 +1,15 @@
+# llvm_nul.roy - the LLVM backend: NUL bytes and UTF-8 in text.
+# A NUL is a real character in Roy text, not the end of it.
+
+s = "a\0b"
+check(len(s) == 3, "a NUL byte counts as one character")
+check(s[1] == "\0", "the middle character is a NUL")
+write_file("tests/_llvm_nul_tmp.bin", s)
+t = read_file("tests/_llvm_nul_tmp.bin")
+check(len(t) == 3, "a NUL survives a file round trip")
+check(t == s, "the round trip keeps the bytes")
+check(delete_file("tests/_llvm_nul_tmp.bin") == 1, "the temp file is removed")
+check("café" == "café", "UTF-8 text compares")
+check(len("café") == 5, "len counts bytes, so é counts as two")
+check("café"[0] == "c" and "café"[2] == "f", "ASCII letters read back by number")
+print("nul ok")

@@ -1,0 +1,15 @@
+# llvm_hello.roy - the LLVM backend: hello, arithmetic and printing.
+# Run under both backends: `roy test tests` and `roy test tests --llvm`.
+
+say "hello roy"
+check(1 + 2 == 3, "add")
+check(3 * 4 == 12, "multiply")
+check(10 - 7 == 3, "subtract")
+check(7 / 2 == 3.5, "divide gives a decimal")
+check(7 // 2 == 3, "whole divide")
+check(7 % 3 == 1, "remainder")
+check(2.5 * 4 == 10.0, "decimal multiply")
+check(True and not False, "and not")
+check("abc" + "def" == "abcdef", "text joins with +")
+check(len("hello") == 5, "len counts text")
+print("hello ok")

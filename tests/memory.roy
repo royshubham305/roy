@@ -1,0 +1,58 @@
+# Arenas: memory that is freed all at once, and memory_used() that
+# reports what is held right now.
+
+def fill() -> val:
+    arena_begin()
+    words = strs(100)
+    for i in range(100):
+        words[i] = "some text to fill the arena with"
+    arena_end()
+    return box(1)
+
+def boom() -> val:
+    arena_begin()
+    xs = ints(10)
+    xs[99] = 1
+    arena_end()
+    return box(1)
+
+def nested() -> val:
+    arena_begin()
+    arena_begin()
+    arena_end()
+    return box(1)
+
+def no_arena() -> val:
+    arena_end()
+    return box(1)
+
+before = memory_used()
+began = arena_begin()
+check(began == 1, "arena_begin gives back 1")
+words = strs(100)
+for i in range(100):
+    words[i] = "some text to fill the arena with"
+inside = memory_used()
+check(inside > before, "memory grows inside an arena")
+ended = arena_end()
+after_end = memory_used()
+check(ended == 1, "arena_end gives back 1")
+check(after_end == before, "memory_used drops back after arena_end")
+
+r = attempt(fill)
+check(r["ok"] == true, "an arena that opens and closes inside a recipe works")
+
+r = attempt(boom)
+check(r["ok"] == false, "an error inside an arena is still caught")
+check(arena_begin() == 1, "a fresh arena opens after an error abandoned one")
+check(arena_end() == 1, "the fresh arena closes cleanly")
+
+r = attempt(nested)
+check(r["ok"] == false, "opening an arena inside an arena stops with a sentence")
+
+r = attempt(no_arena)
+check(r["ok"] == false, "closing an arena that was never opened stops with a sentence")
+
+check(memory_used() >= 0, "memory_used never goes below zero")
+
+say "memory ok"

@@ -1,0 +1,20 @@
+# Dump the bootstrap lexer's tokens for one file, one token per line, so the
+# output can be diffed against the Python lexer's dump of the same file.
+# Usage: roy run lexdump.roy <file>
+
+import "lexer.roy"
+
+def esc_dump(s: str) -> str:
+    s = replace_all(s, "\\", "\\\\")
+    s = replace_all(s, "\n", "\\n")
+    s = replace_all(s, "\r", "\\r")
+    s = replace_all(s, "\t", "\\t")
+    s = replace_all(s, "|", "\\p")
+    return s
+
+src = read_file(arg(0))
+out = lex_roy(src)
+for t in get(out, "toks", list()):
+    print("TOK|" + get(t, "kind", "") + "|" + esc_dump(as_text(get(t, "val", ""))) + "|" + to_text(get(t, "line", 0)))
+for p in get(out, "problems", list()):
+    print("PROBLEM|" + to_text(get(p, "line", 0)) + "|" + esc_dump(as_text(get(p, "message", ""))) + "|" + esc_dump(as_text(get(p, "hint", ""))))

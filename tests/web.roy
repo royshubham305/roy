@@ -1,0 +1,154 @@
+# web.roy - the web framework: HTML helpers, routing, static files,
+# forms, JSON, and serve() with a request record and a response record.
+import "../lib/web.roy"
+
+# ---- helpers, no server needed ---------------------------------------
+check(html_escape("<a>&\"'") == "&lt;a&gt;&amp;&quot;&#39;", "html_escape escapes every special character")
+check(content_type("a.html") == "text/html", "content_type reads html")
+check(content_type("a.css") == "text/css", "content_type reads css")
+check(content_type("a.js") == "text/javascript", "content_type reads js")
+check(content_type("a.json") == "application/json", "content_type reads json")
+check(content_type("a.png") == "image/png", "content_type reads png")
+check(content_type("a.gif") == "image/gif", "content_type reads gif")
+check(content_type("a.webp") == "image/webp", "content_type reads webp")
+check(content_type("a.mp4") == "video/mp4", "content_type reads mp4")
+check(content_type("a.webm") == "video/webm", "content_type reads webm")
+check(content_type("a.ico") == "image/x-icon", "content_type reads ico")
+check(content_type("a.pdf") == "application/pdf", "content_type reads pdf")
+check(content_type("a.mp3") == "audio/mpeg", "content_type reads mp3")
+check(content_type("a.txt") == "text/plain", "content_type reads txt")
+check(content_type("a.bin") == "application/octet-stream", "content_type falls back")
+check(path_only("/a/b?x=1") == "/a/b", "path_only drops the query")
+check(path_only("/a/b") == "/a/b", "path_only keeps a plain path")
+check(query_of("/a/b?x=1&y=2") == "x=1&y=2", "query_of takes the query")
+check(query_of("/a/b") == "", "query_of is empty without a query")
+check(query_param("/a?note=hello+world", "note") == "hello world", "query_param decodes a value")
+check(query_param("/a?x=1", "y") == "", "query_param is empty when missing")
+check(form_param("note=hello+world&x=1", "note") == "hello world", "form_param reads a form field")
+check(form_param("a=1&b=2", "b") == "2", "form_param reads the second field")
+check(contains(page("T", "<p>hi</p>"), "<title>T</title>"), "page puts the title in")
+check(contains(page("T", "<p>hi</p>"), "<p>hi</p>"), "page keeps the body")
+r = ok("<p>hi</p>")
+check(r["status"] == 200 and r["type"] == "text/html" and r["body"] == "<p>hi</p>", "ok is a 200 HTML answer")
+n = not_found()
+check(n["status"] == 404, "not_found is a 404")
+d = redirect("/home")
+check(d["status"] == 302 and d["location"] == "/home", "redirect is a 302 with a location")
+j = json_out(box(1))
+check(j["status"] == 200 and j["type"] == "application/json", "json_out is a 200 JSON answer")
+fr = file_response("tests/pic.png")
+check(fr["status"] == 200 and fr["type"] == "image/png" and fr["file"] == "tests/pic.png", "file_response names the file and its type")
+check(contains(img_tag("/pic.png", "a picture"), "<img src=\"/pic.png\""), "img_tag writes an image tag")
+check(contains(img_tag("/pic.png", "a picture"), "alt=\"a picture\""), "img_tag keeps the alt text")
+check(contains(video_tag("/clip.mp4"), "<video controls src=\"/clip.mp4\""), "video_tag writes a video tag")
+check(contains(audio_tag("/song.mp3"), "<audio controls src=\"/song.mp3\""), "audio_tag writes an audio tag")
+
+# ---- static files -----------------------------------------------------
+write_file("tests/_webtest.txt", "hello from a file")
+f = static_file("tests", "/_webtest.txt")
+check(f["status"] == 200 and f["type"] == "text/plain" and f["file"] == "tests/_webtest.txt", "static_file names the file to send, it does not read it")
+check(static_file("tests", "/pic.png")["file"] == "tests/pic.png", "static_file names a binary file too")
+check(static_file("tests", "/nope.txt")["status"] == 404, "static_file says 404 when missing")
+check(static_file("tests", "/../roy.py")["status"] == 404, "static_file refuses to climb out of its folder")
+delete_file("tests/_webtest.txt")
+
+# ---- serve end to end -------------------------------------------------
+def handle(req: dict) -> val:
+    path = as_text(req["path"])
+    if path_only(path) == "/":
+        return ok(page("Hi", "<h1>Hi</h1>"))
+    if path_only(path) == "/json":
+        d = dict()
+        d["ok"] = true
+        return json_out(d)
+    if path_only(path) == "/go":
+        return redirect("/")
+    if path_only(path) == "/echo" and as_text(req["method"]) == "POST":
+        return ok("<p>" + html_escape(form_param(as_text(req["body"]), "msg")) + "</p>")
+    if path_only(path) == "/pic.png":
+        return static_file("tests", path)
+    if path_only(path) == "/clip.mp4":
+        return static_file("tests", path)
+    return not_found()
+
+def serve_one(port: int):
+    serve(port, handle, 7)
+
+def try_home() -> val:
+    return http_get("http://127.0.0.1:18095/")
+
+def try_json() -> val:
+    return http_get("http://127.0.0.1:18095/json")
+
+def try_go() -> val:
+    return http_get("http://127.0.0.1:18095/go")
+
+def try_post() -> val:
+    return http_post("http://127.0.0.1:18095/echo", "msg=hello+there")
+
+def try_nope() -> val:
+    return http_get("http://127.0.0.1:18095/nope")
+
+def try_pic() -> val:
+    return http_get("http://127.0.0.1:18095/pic.png")
+
+def try_clip() -> val:
+    return http_get("http://127.0.0.1:18095/clip.mp4")
+
+t = spawn(serve_one, 18095)
+sleep(1)
+
+tries = 0
+home = box(0)
+while tries < 5:
+    r = attempt(try_home)
+    if as_bool(r["ok"]):
+        home = r["value"]
+        break
+    tries = tries + 1
+    sleep(1)
+check(home["status"] == 200, "the home page answers 200")
+check(contains(as_text(home["body"]), "<h1>Hi</h1>"), "the home page is HTML")
+check(as_text(home["headers"]["content-type"]) == "text/html", "the home page says it is HTML")
+
+jr = attempt(try_json)
+check(as_bool(jr["ok"]), "the JSON route is reached")
+js = jr["value"]
+check(js["status"] == 200, "the JSON route answers 200")
+check(as_text(js["headers"]["content-type"]) == "application/json", "the JSON route says it is JSON")
+check(contains(as_text(js["body"]), "\"ok\":true"), "the JSON route answers JSON")
+
+gr = attempt(try_go)
+check(as_bool(gr["ok"]), "the redirect is reached")
+go = gr["value"]
+check(go["status"] == 302, "the redirect answers 302")
+check(as_text(go["headers"]["location"]) == "/", "the redirect points home")
+
+p = attempt(try_post)
+check(as_bool(p["ok"]), "the POST reaches the server")
+posted = p["value"]
+check(posted["status"] == 200, "the POST answers 200")
+check(contains(as_text(posted["body"]), "hello there"), "the POST reads the form field")
+
+nr = attempt(try_nope)
+check(as_bool(nr["ok"]), "the missing page is reached")
+nope = nr["value"]
+check(nope["status"] == 404, "a missing page answers 404")
+
+pr = attempt(try_pic)
+check(as_bool(pr["ok"]), "the picture is reached")
+pic = pr["value"]
+check(pic["status"] == 200, "the picture answers 200")
+check(as_text(pic["headers"]["content-type"]) == "image/png", "the picture says it is a PNG")
+check(as_text(pic["headers"]["content-length"]) == to_text(file_size("tests/pic.png")), "the picture sends every byte")
+
+cr = attempt(try_clip)
+check(as_bool(cr["ok"]), "the clip is reached")
+clip = cr["value"]
+check(clip["status"] == 200, "the clip answers 200")
+check(as_text(clip["headers"]["content-type"]) == "video/mp4", "the clip says it is an MP4")
+check(as_text(clip["headers"]["content-length"]) == to_text(file_size("tests/clip.mp4")), "the clip sends every byte")
+
+print(wait(t))
+
+say "web ok"

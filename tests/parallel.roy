@@ -1,0 +1,31 @@
+# A parallel for splits the iterations across threads. Each iteration
+# writes its own slot, so no two threads share a value. The result must
+# match the serial loop exactly.
+
+n = 100000
+a = floats(n)
+out = floats(n)
+serial = floats(n)
+for i in range(n):
+    a[i] = i * 0.5
+parallel for i in range(n):
+    out[i] = a[i] * 2.0 + 1.0
+for i in range(n):
+    serial[i] = a[i] * 2.0 + 1.0
+same = True
+i = 0
+while i < n:
+    if out[i] != serial[i]:
+        same = False
+    i = i + 1
+check(same, "a parallel for matches the serial loop")
+check(out[99999] == 100000.0, "the last slot is right")
+
+# a parallel for over a range with a start and a stop
+total = ints(4)
+parallel for i in range(2, 6):
+    total[i - 2] = i * i
+check(total[0] == 4, "range(2, 6) starts at 2")
+check(total[3] == 25, "range(2, 6) ends at 5")
+
+say "parallel ok"

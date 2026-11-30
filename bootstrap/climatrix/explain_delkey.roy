@@ -1,0 +1,3 @@
+d = dict()
+del_key(d, "k")
+say "removed"

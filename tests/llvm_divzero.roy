@@ -1,0 +1,23 @@
+# llvm_divzero.roy - the LLVM backend: division by zero stops with the
+# same message as the C backend. (A program that divides by zero
+# outright stops with exit 1; here attempt() catches the stop so the
+# file itself passes under `roy test` in both modes.)
+
+def boom() -> val:
+    return box(1 / 0)
+
+def boom_int() -> val:
+    return box(1 // 0)
+
+def boom_mod() -> val:
+    return box(1 % 0)
+
+r = attempt(boom)
+check(as_bool(r["ok"]) == false, "attempt catches division by zero")
+check(as_text(r["error"]) == "division by zero", "the message is the plain sentence")
+r2 = attempt(boom_int)
+check(as_text(r2["error"]) == "division by zero", "whole division stops the same way")
+r3 = attempt(boom_mod)
+check(as_text(r3["error"]) == "division by zero (in a remainder)", "a remainder stops with its own sentence")
+check(1 / 2 == 0.5, "a good division still works")
+print("divzero ok")

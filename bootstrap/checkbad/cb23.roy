@@ -1,0 +1,7 @@
+day = "Monday"
+match day:
+    case "Monday":
+        x = 1
+        x = "two"
+    case "Tuesday":
+        say "tue"

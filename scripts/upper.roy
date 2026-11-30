@@ -1,0 +1,5 @@
+#!/usr/bin/env roy
+# upper.roy - shout whatever comes in on stdin.
+#   echo "quiet please" | ./upper.roy
+
+say strip(upper(read_stdin()))

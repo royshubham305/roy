@@ -1,0 +1,127 @@
+# collections.roy - list and set helpers written in Roy itself, on the
+# Phase 1 builtins. Import with:  import "lib/collections.roy"
+
+def copy_list(xs: val) -> val:
+    return slice(xs, 0, len(xs))
+
+def take(xs: val, n: int) -> val:
+    return slice(xs, 0, n)
+
+def drop(xs: val, n: int) -> val:
+    return slice(xs, n, len(xs))
+
+def first_item(xs: val) -> val:
+    return xs[0]
+
+def last_item(xs: val) -> val:
+    return xs[len(xs) - 1]
+
+def count_item(xs: val, v: val) -> int:
+    n = 0
+    for x in xs:
+        if same(x, v):
+            n = n + 1
+    return n
+
+def unique_list(xs: val) -> val:
+    seen = set()
+    out = list()
+    for x in xs:
+        if not has(seen, x):
+            add(seen, x)
+            push(out, x)
+    return out
+
+def sorted_copy(xs: val) -> val:
+    out = copy_list(xs)
+    sort(out)
+    return out
+
+def reversed_copy(xs: val) -> val:
+    out = copy_list(xs)
+    reverse(out)
+    return out
+
+def set_to_list_sorted(s: set) -> val:
+    out = to_list(s)
+    sort(out)
+    return out
+
+def list_to_set(xs: val) -> set:
+    s = set()
+    for x in xs:
+        add(s, x)
+    return s
+
+def join_words(words: val) -> str:
+    return join(words, " ")
+
+def split_words(s: str) -> val:
+    return split(s, " ")
+
+def range_list(a: int, b: int) -> val:
+    out = list()
+    i = a
+    while i < b:
+        push(out, i)
+        i = i + 1
+    return out
+
+def repeat_list(x: val, n: int) -> val:
+    out = list()
+    i = 0
+    while i < n:
+        push(out, x)
+        i = i + 1
+    return out
+
+def chunk(xs: val, n: int) -> val:
+    out = list()
+    i = 0
+    while i < len(xs):
+        push(out, slice(xs, i, i + n))
+        i = i + n
+    return out
+
+def flatten(xs: val) -> val:
+    out = list()
+    for x in xs:
+        if kind_of(x) == "list":
+            for y in x:
+                push(out, y)
+        else:
+            push(out, x)
+    return out
+
+def counter(xs: val) -> dict:
+    counts = dict()
+    for x in xs:
+        k = to_text(x)
+        if has(counts, k):
+            counts[k] = as_int(counts[k]) + 1
+        else:
+            counts[k] = 1
+    return counts
+
+def chain(a: val, b: val) -> val:
+    return concat(a, b)
+
+def cycle(xs: val, n: int) -> val:
+    out = list()
+    i = 0
+    while i < n:
+        for x in xs:
+            push(out, x)
+        i = i + 1
+    return out
+
+def enumerate_list(xs: val) -> val:
+    out = list()
+    i = 0
+    for x in xs:
+        pair = list()
+        push(pair, i)
+        push(pair, x)
+        push(out, pair)
+        i = i + 1
+    return out

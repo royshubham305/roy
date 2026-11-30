@@ -1,0 +1,149 @@
+# Shared helpers for the JavaScript and Kotlin codegen ports. The two
+# generators both need the same three things: a JSON string literal in
+# the shape Python json.dumps writes it, a float in the shape Python
+# repr writes it, and the ["__none__"] test for a missing value.
+# Nothing here is Roy specific to one target; jsgen.roy and ktgen.roy
+# both import this file.
+import "byte_table.roy"
+
+def j_is_none(v: val) -> bool:
+    if kind_of(v) != "list":
+        return False
+    if len(v) != 1:
+        return False
+    return as_text(v[0]) == "__none__"
+
+def j_hex(v: int, width: int) -> str:
+    digits = "0123456789abcdef"
+    out = ""
+    n = v
+    if n == 0:
+        out = "0"
+    while n > 0:
+        out = digits[n % 16] + out
+        n = n // 16
+    while len(out) < width:
+        out = "0" + out
+    return out
+
+def j_fixed_or_sci(s: str) -> str:
+    neg = starts_with(s, "-")
+    work = s
+    if neg:
+        work = substr(s, 1, len(s) - 1)
+    epos = find(work, "e")
+    mant = substr(work, 0, epos)
+    expstr = substr(work, epos + 1, len(work) - epos - 1)
+    if starts_with(expstr, "+"):
+        expstr = substr(expstr, 1, len(expstr) - 1)
+    exp = to_int(expstr)
+    if exp < -4 or exp >= 16:
+        return s
+    digits = replace(mant, ".", "")
+    if exp >= 0:
+        need = exp + 1
+        if len(digits) > need:
+            out = substr(digits, 0, need) + "." + substr(digits, need, len(digits) - need)
+        else:
+            out = digits + str_repeat("0", need - len(digits)) + ".0"
+    else:
+        out = "0." + str_repeat("0", -exp - 1) + digits
+    if neg:
+        out = "-" + out
+    return out
+
+def j_float_repr(v: float) -> str:
+    prec = 1
+    out = ""
+    while prec <= 17:
+        s = format(v, "%." + to_text(prec) + "g")
+        if to_float(s) == v:
+            out = s
+            break
+        prec = prec + 1
+    if out == "":
+        out = format(v, "%.17g")
+    if contains(out, "e"):
+        return j_fixed_or_sci(out)
+    if not contains(out, "."):
+        out = out + ".0"
+    return out
+
+# A Roy string as a JSON string literal, the way Python json.dumps
+# writes it: double quotes, backslash and quote escaped, the four
+# control characters a Roy value can hold written short, and every
+# other byte above plain ASCII decoded from UTF-8 and written as
+# \uXXXX, with a surrogate pair above the basic plane. Roy strings
+# are byte strings in the C target and chars() splits them by byte,
+# so the decoder walks bytes and reads each code point out of the
+# byte table, which maps one byte to [kind, bits]. A byte the table
+# does not know is written raw, which only happens for bytes that
+# cannot appear in a valid UTF-8 value.
+
+def j_json_str(s: str, table: val) -> str:
+    printable = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    out = '"'
+    bs = chars(s)
+    i = 0
+    while i < len(bs):
+        b = as_text(bs[i])
+        if b == '"':
+            out = out + '\\"'
+        elif b == "\\":
+            out = out + "\\\\"
+        elif b == "\n":
+            out = out + "\\n"
+        elif b == "\t":
+            out = out + "\\t"
+        elif b == "\r":
+            out = out + "\\r"
+        elif b == "\0":
+            out = out + "\\u0000"
+        elif find(printable, b) >= 0:
+            out = out + b
+        else:
+            entry = get(table, b, list())
+            if kind_of(entry) != "list" or len(entry) < 2:
+                out = out + b
+            elif as_int(entry[0]) == 0:
+                out = out + b
+            else:
+                kind = as_int(entry[0])
+                cp = as_int(entry[1])
+                need = kind - 1
+                got = 0
+                ok = True
+                while got < need:
+                    if i + 1 + got >= len(bs):
+                        ok = False
+                        break
+                    nb = as_text(bs[i + 1 + got])
+                    nentry = get(table, nb, list())
+                    if kind_of(nentry) != "list" or len(nentry) < 2:
+                        ok = False
+                        break
+                    if as_int(nentry[0]) != 0:
+                        ok = False
+                        break
+                    cp = cp * 64 + as_int(nentry[1])
+                    got = got + 1
+                if not ok:
+                    out = out + b
+                else:
+                    i = i + need
+                    if cp <= 65535:
+                        out = out + "\\u" + j_hex(cp, 4)
+                    else:
+                        rest = cp - 65536
+                        hi = 55296 + rest // 1024
+                        lo = 56320 + rest % 1024
+                        out = out + "\\u" + j_hex(hi, 4) + "\\u" + j_hex(lo, 4)
+        i = i + 1
+    out = out + '"'
+    return out
+
+# A Roy string as a Kotlin string literal: the JSON form, with every
+# dollar escaped the Kotlin way, because Kotlin reads $ as a template.
+
+def j_kt_str(s: str, table: val) -> str:
+    return replace(j_json_str(s, table), "$", "${\'$\'}")

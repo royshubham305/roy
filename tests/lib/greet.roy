@@ -1,0 +1,2 @@
+message(who: text):
+    give back "hi, " + who

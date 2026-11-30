@@ -1,0 +1,13 @@
+# greet a name
+# one line, one greeting
+def greet(name: str) -> str:
+    return "hello " + name
+
+def add(a: int, b: int) -> int:
+    return a + b
+
+# no comment above this one
+def plain() -> int:
+    return 1
+
+say greet("Ada")

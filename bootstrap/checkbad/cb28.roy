@@ -1,0 +1,2 @@
+say len("a", "b")
+say len(1)

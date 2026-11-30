@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""roy - developer CLI for the Roy language (v0.16).
+
+Usage:
+    roy app.roy            run a script directly (like `python app.py`)
+    roy new app.roy        create a script with a shebang and chmod +x
+    roy run app.roy        compile and run
+    roy build app.roy      build an executable ( -o name )
+    roy emit app.roy       print the generated C
+    roy html app.roy       render output as an HTML page ( -o page.html )
+    roy check file.roy     parse + typecheck only ( --json for diagnostics )
+    roy api  [name]       every builtin, type, word, module, command, exit code
+    roy explain file.roy   read a program back to you in plain English
+    roy fix file.roy       rewrite && || ! true else-if ; f-string `${}` into Roy
+    roy practice          ten exercises that check themselves (no other course)
+    roy try 'say "hi"'    run one line of code without creating a file
+    roy lib [name]        list the standard library ( --source reads one )
+    roy project myapp     starter project: main.roy, lib/, tests/, README, AGENTS.md
+    roy agents            print (or --write) the AGENTS.md an AI reads
+    roy agent             JSON-lines channel: check/run/test as one protocol
+    roy prompt            compact language card for AI agents
+    roy doctor            verify python + cc + codegen end to end
+    roy learn [n]         twelve beginner lessons (or one of them)
+    roy test [dir]        run .roy test files (default: tests/)
+    roy fmt file.roy [dir] normalise formatting ( --check reports instead )
+    roy repl              interactive session
+    roy version           print version
+
+Every command takes --json: one object, the same keys each time, with the
+file, line and exact source text of any problem. Exit codes are fixed:
+0 worked, 1 the program needs a fix, 2 the command was wrong, 3 the program
+failed, 4 a check failed, 5 a file was missing.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import roy
+
+
+def main():
+    try:
+        roy.main(sys.argv)
+    except roy.RoyError as e:
+        print(f"roy: error: {e}", file=sys.stderr)
+        sys.exit(1)
+    except BrokenPipeError:
+        # e.g. `roy explain big.roy | head` - leave quietly
+        try:
+            sys.stdout.close()
+        except OSError:
+            pass
+        os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

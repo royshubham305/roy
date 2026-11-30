@@ -1,0 +1,11 @@
+# A package is a folder with a roy.toml and a main.roy. Publish it once,
+# install it into a project, and import it by name.
+#
+#   roy publish ./greet
+#   roy install greet
+#
+# Then a program imports it with pkg: and uses it like any other file.
+
+import "pkg:greet"
+
+print(greet("world"))

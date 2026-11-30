@@ -1,0 +1,78 @@
+# CC Foundation Web as a native Android app, built in Roy.
+# No WebView anywhere: the screens below are real Android views.
+# Run it on a computer to see the preview:
+#     roy run examples/ccfweb_ui.roy
+# Build the app:
+#     roy android ccfweb --ui examples/ccfweb_ui.roy --assets examples/ccfweb --package dev.ccfoundation.web
+#     build_apk.sh ccfweb app-debug.apk
+# The form reads the fields by name, because a button handler cannot
+# see a top level name: ui_value("name") reads the field called "name".
+
+def service(name: str, price: str, blurb: str) -> dict:
+    d = dict()
+    d["name"] = name
+    d["price"] = price
+    d["text"] = blurb
+    return d
+
+def services() -> val:
+    out = list()
+    push(out, service("Web Development", "from $20", "A fast, modern website for your business, built to bring in customers while you sleep."))
+    push(out, service("Graphic Design", "from $10", "Logos, posts and graphics that make your business look professional."))
+    push(out, service("Digital Marketing", "from $20/month", "Reach more customers with campaigns that bring real enquiries."))
+    push(out, service("Academic Projects", "from $20", "Final year and semester projects, built and explained, ready to submit."))
+    push(out, service("App UI/UX Design", "from $20", "Clean app screens that are easy to use and look great."))
+    push(out, service("SEO Services", "from $20/month", "Your website metadata and keywords optimized, and listed on Google Search Console, so it shows on Google."))
+    push(out, service("Video Editing", "from $15", "Clean, sharp video edits for your business and social media."))
+    push(out, service("AI Automation", "Custom", "Automate the repetitive work in your business with AI."))
+    return out
+
+def service_names() -> val:
+    names = list()
+    for svc in services():
+        push(names, as_text(svc["name"]))
+    return names
+
+def home_screen():
+    ui_screen("CC Foundation Web")
+    ui_image("logo")
+    ui_heading("CC Foundation Web")
+    ui_text("Websites, online stores and SEO for small businesses worldwide.")
+    ui_heading("Services")
+    for svc in services():
+        ui_card(as_text(svc["name"]), as_text(svc["text"]), as_text(svc["price"]))
+    ui_button("Start a project", start_screen)
+    ui_button("Visit ccfoundationweb.dev", visit_site)
+    ui_show()
+
+def start_screen():
+    ui_screen("Start a project")
+    ui_text("Tell us about your project. Start with your full name and email.")
+    ui_input("name", "Full name")
+    ui_input("email", "Email address")
+    ui_choice("service", service_names())
+    ui_input("message", "What do you need?")
+    ui_button("Send enquiry", send_enquiry)
+    ui_button("Back to home", home_screen)
+    ui_show()
+
+def send_enquiry():
+    name = ui_value("name")
+    email = ui_value("email")
+    if len(name) == 0:
+        ui_toast("Please write your full name.")
+        return
+    if len(email) == 0 or find(email, "@") == -1:
+        ui_toast("Please write a valid email address.")
+        return
+    ui_screen("Thank you")
+    ui_text("Thank you, " + name + ". Your enquiry is noted on this phone.")
+    ui_text("To reach us for real, open the portal at ccfoundationweb.dev.")
+    ui_button("Open the portal", visit_site)
+    ui_button("Back to home", home_screen)
+    ui_show()
+
+def visit_site():
+    ui_open("https://ccfoundationweb.dev")
+
+home_screen()

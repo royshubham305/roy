@@ -1,0 +1,25 @@
+# english_math.roy - the sentence forms that do arithmetic.
+set total to 10
+add 5 to total
+check(total is 15, "add")
+subtract 3 from total
+check(total is 12, "subtract")
+multiply total by 4
+check(total is 48, "multiply")
+divide total by 6
+check(total is 8, "divide")
+increase total by 2
+check(total is 10, "increase")
+decrease total by 4
+check(total is 6, "decrease")
+
+set n to 7
+check(n is bigger than 5, "is bigger than")
+check(n is smaller than 10, "is smaller than")
+check(n is equal to 7, "is equal to")
+check(n is not 8, "is not")
+
+set empty to ask("")
+check(len(empty) is 0, "ask returns empty at EOF")
+
+print("english math ok")

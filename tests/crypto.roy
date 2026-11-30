@@ -1,0 +1,69 @@
+# crypto.roy - password hashing, digests, and the security headers.
+# The digests are checked against the standard test vectors, the same
+# ones Python hashlib gives. The serve part runs on port 18094, and
+# needs the server and the client in one process, so it does not run
+# in JavaScript, where a server and its client deadlock. The reply
+# headers come back with lower case names, like content-type.
+import "../lib/web.roy"
+
+# ---- digests -----------------------------------------------------------
+check(sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 of empty text")
+check(sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 of abc")
+check(sha256("The quick brown fox jumps over the lazy dog") == "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592", "sha256 of the fox sentence")
+check(sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 of the 56 byte vector")
+check(sha256("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb", "sha256 of 64 a's")
+check(hmac_sha256("key", "The quick brown fox jumps over the lazy dog") == "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8", "hmac_sha256 matches the RFC vector")
+check(hmac_sha256("Jefe", "what do ya want for nothing?") == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", "hmac_sha256 matches the Jefe vector")
+
+# ---- passwords ---------------------------------------------------------
+stored = password_hash("hunter2")
+check(starts_with(stored, "pbkdf2-sha256$100000$"), "password_hash names its scheme and its rounds")
+check(password_check("hunter2", stored), "password_check accepts the right password")
+check(not password_check("hunter3", stored), "password_check refuses the wrong password")
+check(not password_check("hunter2", "not a hash at all"), "password_check refuses garbage")
+check(not password_check("hunter2", "pbkdf2-sha256$100000$zzzz$zzzz"), "password_check refuses a bad salt")
+other = password_hash("hunter2")
+check(other != stored, "two hashes of one password differ, the salt is fresh")
+check(password_check("hunter2", other), "password_check accepts the second hash too")
+check(password_check("", password_hash("")), "password_check accepts an empty password")
+
+# ---- headers -----------------------------------------------------------
+h = security_headers()
+check(h["X-Content-Type-Options"] == "nosniff", "security_headers says nosniff")
+check(h["X-Frame-Options"] == "DENY", "security_headers says DENY for frames")
+check(h["Referrer-Policy"] == "strict-origin-when-cross-origin", "security_headers sets the referrer policy")
+check(h["Content-Security-Policy"] == "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:", "security_headers sets the content policy")
+r = secure(ok("<p>hi</p>"))
+check(r["status"] == 200 and r["headers"]["X-Frame-Options"] == "DENY", "secure adds the headers to an answer")
+
+# ---- serve end to end --------------------------------------------------
+def safe_handle(req: dict) -> val:
+    return secure(ok(page("Safe", "<h1>Safe</h1>")))
+
+def serve_safe(port: int):
+    serve(port, safe_handle, 1)
+
+def try_safe() -> val:
+    return http_get("http://127.0.0.1:18094/")
+
+t = spawn(serve_safe, 18094)
+sleep(1)
+
+tries = 0
+safe = box(0)
+while tries < 5:
+    r = attempt(try_safe)
+    if as_bool(r["ok"]):
+        safe = r["value"]
+        break
+    tries = tries + 1
+    sleep(1)
+check(safe["status"] == 200, "the safe page answers 200")
+check(as_text(safe["headers"]["x-frame-options"]) == "DENY", "the safe page sends the frame header")
+check(as_text(safe["headers"]["x-content-type-options"]) == "nosniff", "the safe page sends the nosniff header")
+check(as_text(safe["headers"]["content-security-policy"]) == "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:", "the safe page sends the content policy")
+check(as_text(safe["headers"]["referrer-policy"]) == "strict-origin-when-cross-origin", "the safe page sends the referrer policy")
+
+print(wait(t))
+
+say "crypto ok"

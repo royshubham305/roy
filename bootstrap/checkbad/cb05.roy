@@ -1,0 +1,2 @@
+def f(a: int) -> int:
+    return missing_name

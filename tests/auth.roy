@@ -1,0 +1,129 @@
+# auth.roy - CSRF tokens, sessions, and the login helpers.
+# A token is one line, v1$<seconds>$<subject>$<hmac>, signed with
+# HMAC-SHA256 over "<kind>:<subject>:<seconds>", so a CSRF token can
+# never be replayed as a session token. The serve part runs on port
+# 18093, and needs the server and the client in one process, so it
+# does not run in JavaScript, where a server and its client deadlock.
+import "../lib/web.roy"
+
+# ---- token shape and round trips --------------------------------------
+check(starts_with(csrf_token("s", "sess"), "v1$"), "csrf_token names its version")
+check(starts_with(session_new("s", "shubham"), "v1$"), "session_new names its version")
+tok = csrf_token("s", "sess")
+check(csrf_check(tok, "s", "sess", 3600), "csrf_check accepts its own token")
+check(session_user(session_new("s", "shubham"), "s", 3600) == "shubham", "session_user reads the user back")
+check(session_valid(session_new("s", "shubham"), "s", 3600), "session_valid accepts its own token")
+check(session_user(session_new("s", "shubham yadav"), "s", 3600) == "shubham yadav", "session_user round trips a user id with a space")
+check(session_user(session_new("s", "a.b"), "s", 3600) == "a.b", "session_user round trips a user id with a dot")
+check(session_user(session_new("s", "shubham$yadav%test"), "s", 3600) == "shubham$yadav%test", "session_user round trips a user id with a dollar and a percent")
+
+# ---- refusals -----------------------------------------------------------
+check(not csrf_check(tok, "wrong", "sess", 3600), "csrf_check refuses the wrong secret")
+check(not csrf_check(tok, "s", "other", 3600), "csrf_check refuses the wrong session")
+check(not csrf_check("garbage", "s", "sess", 3600), "csrf_check refuses garbage")
+check(not csrf_check(tok, "s", "", 3600), "csrf_check refuses an empty session")
+check(not csrf_check(session_new("s", "shubham"), "s", "shubham", 3600), "a session token is not a CSRF token")
+check(not session_valid(csrf_token("s", "sess"), "s", 3600), "a CSRF token is not a session token")
+check(not session_valid(session_new("s", "shubham"), "wrong", 3600), "session_valid refuses the wrong secret")
+check(not session_valid("garbage", "s", 3600), "session_valid refuses garbage")
+check(session_user("garbage", "s", 3600) == "", "session_user gives an empty string for garbage")
+check(not session_valid(session_new("s", "shubham"), "s", -1), "session_valid refuses a negative age")
+last = char_at(tok, len(tok) - 1)
+if last == "a":
+    bad = substr(tok, 0, len(tok) - 1) + "b"
+else:
+    bad = substr(tok, 0, len(tok) - 1) + "a"
+check(not csrf_check(bad, "s", "sess", 3600), "csrf_check refuses a tampered token")
+
+# ---- expiry, built by hand with the same HMAC ---------------------------
+old_ts = to_int(now()) - 10000
+old_mac = hmac_sha256("s", "session:plainuser:" + to_text(old_ts))
+old_tok = "v1$" + to_text(old_ts) + "$plainuser$" + old_mac
+check(not session_valid(old_tok, "s", 3600), "session_valid refuses a stale token")
+check(session_valid(old_tok, "s", 20000), "session_valid accepts the same token with a longer age")
+fut_ts = to_int(now()) + 3600
+fut_mac = hmac_sha256("s", "session:plainuser:" + to_text(fut_ts))
+fut_tok = "v1$" + to_text(fut_ts) + "$plainuser$" + fut_mac
+check(not session_valid(fut_tok, "s", 3600), "session_valid refuses a token from the future")
+
+# ---- web helpers ---------------------------------------------------------
+check(csrf_field("tok123") == "<input type=\"hidden\" name=\"csrf\" value=\"tok123\">", "csrf_field builds the hidden input")
+check(set_cookie("session", "abc", 86400) == "session=abc; Max-Age=86400; Path=/; HttpOnly", "set_cookie builds the cookie header")
+req = dict()
+cookies = dict()
+cookies["session"] = session_new("s", "shubham")
+req["cookies"] = cookies
+check(cookie_of(req, "session") == cookies["session"], "cookie_of reads a cookie")
+check(cookie_of(req, "missing") == "", "cookie_of gives an empty string for a missing cookie")
+check(login_user(req, "s", 3600) == "shubham", "login_user reads the user from the session cookie")
+req2 = dict()
+check(login_user(req2, "s", 3600) == "", "login_user gives an empty string with no cookie")
+
+# ---- a stored value given back as plain text -------------------------
+# A recipe declared to give back text that returns a stored value used
+# to hand the caller the record pointer as text. The fix reads the
+# value out on the return, and the same fix covers numbers and
+# true/false.
+def read_back(d: dict, key: str) -> str:
+    return get(d, key, "")
+
+def read_num(d: dict, key: str) -> int:
+    return get(d, key, 0)
+
+holder = dict()
+holder["name"] = "shubham"
+holder["n"] = 42
+check(read_back(holder, "name") == "shubham", "a stored value given back as text reads the value")
+check(read_back(holder, "missing") == "", "a stored value given back as text gives an empty string when missing")
+check(read_num(holder, "n") == 42, "a stored value given back as a number reads the value")
+
+# ---- serve end to end -----------------------------------------------------
+def auth_handle(req: dict) -> val:
+    p = path_only(as_text(req["path"]))
+    if p == "/token":
+        return ok_type(csrf_token("test-secret", "test-session"), "text/plain")
+    if as_text(req["method"]) == "POST" and p == "/send":
+        got = form_param(as_text(req["body"]), "csrf")
+        if csrf_check(got, "test-secret", "test-session", 3600):
+            return ok("accepted")
+        bad = dict()
+        bad["status"] = 403
+        bad["type"] = "text/plain"
+        bad["body"] = "rejected"
+        return bad
+    return not_found()
+
+def serve_auth(port: int):
+    serve(port, auth_handle, 3)
+
+def try_token() -> val:
+    return http_get("http://127.0.0.1:18093/token")
+
+t = spawn(serve_auth, 18093)
+sleep(1)
+
+tries = 0
+got_token = ""
+while tries < 5:
+    r = attempt(try_token)
+    if as_bool(r["ok"]):
+        got_token = as_text(r["value"]["body"])
+        break
+    tries = tries + 1
+    sleep(1)
+check(starts_with(got_token, "v1$"), "the token route answers a token")
+
+# The server is up by now, proven by the token fetch, so the two posts
+# call http_post directly: attempt() only takes a function with no
+# arguments, and the token is only known at run time.
+good = http_post("http://127.0.0.1:18093/send", "csrf=" + got_token + "&name=test")
+check(good["status"] == 200, "a form with a good token is accepted")
+check(as_text(good["body"]) == "accepted", "the good form answers accepted")
+
+bad_resp = http_post("http://127.0.0.1:18093/send", "csrf=garbage&name=test")
+check(bad_resp["status"] == 403, "a form with a bad token is refused")
+check(as_text(bad_resp["body"]) == "rejected", "the bad form answers rejected")
+
+print(wait(t))
+
+say "auth ok"

@@ -1,0 +1,473 @@
+# `roy lib` and `roy api`. Recipes only, no top level code.
+# lib_modules is a port of lib_modules() in roy.py, reading the
+# lib/*.roy files on disk; api is a port of api_command() over the
+# generated tables in phaseb_api.roy, so the printed surface and the
+# --json surface match Python exactly.
+import "../royc.roy"
+import "cmd_json.roy"
+import "cmd_misc.roy"
+import "phaseb_api.roy"
+
+def phaseb_lib_dir() -> str:
+    if is_dir("roy/lib"):
+        return "roy/lib"
+    if is_dir("lib"):
+        return "lib"
+    sp = phaseb_self_path()
+    if sp != "":
+        if is_dir(path_dir(sp) + "/roy/lib"):
+            return path_dir(sp) + "/roy/lib"
+        if is_dir(path_dir(sp) + "/lib"):
+            return path_dir(sp) + "/lib"
+        parent = path_dir(path_dir(sp))
+        if is_dir(parent + "/roy/lib"):
+            return parent + "/roy/lib"
+        if is_dir(parent + "/lib"):
+            return parent + "/lib"
+    return "roy/lib"
+
+def phaseb_lib_modules() -> val:
+    d = phaseb_lib_dir()
+    mods = list()
+    if not is_dir(d):
+        return mods
+    names = list()
+    for e in list_dir(d):
+        if ends_with(as_text(e), ".roy"):
+            push(names, as_text(e))
+    sort(names)
+    for fname in names:
+        path = d + "/" + as_text(fname)
+        src_lines = lines(read_file(path))
+        desc = ""
+        defs = list()
+        for raw in src_lines:
+            tline = strip(as_text(raw))
+            if starts_with(tline, "#") and desc == "":
+                words = tline
+                while starts_with(words, "#"):
+                    words = substr(words, 1, len(words) - 1)
+                words = strip(words)
+                if starts_with(words, as_text(fname) + " - "):
+                    words = substr(words, len(as_text(fname)) + 3, len(words) - (len(as_text(fname)) + 3))
+                if words != "" and not contains(words, "Import with"):
+                    desc = words
+            if starts_with(tline, "def "):
+                sig = tline
+                while ends_with(sig, ":"):
+                    sig = substr(sig, 0, len(sig) - 1)
+                sig = trim_end(sig)
+                push(defs, sig)
+        mod = dict()
+        mod["name"] = substr(as_text(fname), 0, len(as_text(fname)) - 4)
+        mod["file"] = path
+        mod["desc"] = desc
+        mod["defs"] = defs
+        push(mods, mod)
+    return mods
+
+def phaseb_lib_functions() -> val:
+    found = dict()
+    for mod in phaseb_lib_modules():
+        for sig in get(mod, "defs", list()):
+            words = replace(as_text(sig), "def ", "")
+            words = strip(words)
+            name = words
+            paren = find(words, "(")
+            if paren >= 0:
+                name = substr(words, 0, paren)
+            name = strip(name)
+            if name != "":
+                found[name] = [as_text(get(mod, "name", "")), words]
+    return found
+
+def phaseb_lib_text(mods: val) -> str:
+    total = 0
+    for m in mods:
+        total = total + len(get(m, "defs", list()))
+    out = "Roy standard library - " + to_text(total) + " functions in " + to_text(len(mods)) + " modules, all written in Roy itself.\n\n"
+    for m in mods:
+        out = out + "  " + phaseb_pad_right(as_text(get(m, "name", "")), 10) + phaseb_pad_left(to_text(len(get(m, "defs", list()))), 3) + "  " + as_text(get(m, "desc", "")) + "\n"
+    out = out + "\nsee one module:   roy lib stats\nsee its source:   roy lib stats --source\nuse it in a file: import \"lib/stats.roy\"\n"
+    return out
+
+def phaseb_lib_module_text(found_mod: val) -> str:
+    name = as_text(get(found_mod, "name", ""))
+    out = name + " - " + as_text(get(found_mod, "desc", "")) + "  (" + to_text(len(get(found_mod, "defs", list()))) + " functions)\nimport \"lib/" + path_base(as_text(get(found_mod, "file", ""))) + "\"\n\n"
+    for sig in get(found_mod, "defs", list()):
+        out = out + "  " + as_text(sig) + "\n"
+    out = out + "\nfull code:  roy lib " + name + " --source\n"
+    return out
+
+def phaseb_cli_error(cmd: str, file: str, message: str, hint: str, code: int, json_mode: bool) -> int:
+    if json_mode:
+        row = dict()
+        row["ok"] = False
+        if file == "":
+            row["file"] = phaseb_null()
+        else:
+            row["file"] = file
+        row["line"] = phaseb_null()
+        row["text"] = phaseb_null()
+        row["message"] = message
+        if hint == "":
+            row["hint"] = phaseb_null()
+        else:
+            row["hint"] = hint
+        row["cmd"] = cmd
+        row["code"] = code
+        phaseb_json_out(row)
+    else:
+        warn("roy: error: " + message + "\n  fix: " + hint)
+    return code
+
+def phaseb_cmd_lib(args: val, json_mode: bool) -> int:
+    show_source = False
+    rest = list()
+    for a in args:
+        if as_text(a) == "--source":
+            show_source = True
+        elif as_text(a) != "--json":
+            push(rest, as_text(a))
+    which = ""
+    if len(rest) > 0:
+        which = as_text(rest[0])
+    mods = phaseb_lib_modules()
+    if len(mods) == 0:
+        if json_mode:
+            data = dict()
+            data["ok"] = False
+            data["error"] = "no library modules found"
+            data["code"] = 5
+            phaseb_json_out(phaseb_envelope("lib", data))
+        else:
+            print("no library modules found (expected a lib/ folder of .roy files)")
+        return 5
+    total = 0
+    for m in mods:
+        total = total + len(get(m, "defs", list()))
+    wanted = ""
+    if which != "":
+        wanted = which
+        if ends_with(wanted, ".roy"):
+            wanted = substr(wanted, 0, len(wanted) - 4)
+    if json_mode and wanted == "":
+        modules = list()
+        for m in mods:
+            funcs = list()
+            for sig in get(m, "defs", list()):
+                push(funcs, strip(replace(as_text(sig), "def ", "")))
+            row = dict()
+            row["name"] = as_text(get(m, "name", ""))
+            row["file"] = path_base(as_text(get(m, "file", "")))
+            row["means"] = as_text(get(m, "desc", ""))
+            row["count"] = len(get(m, "defs", list()))
+            row["functions"] = funcs
+            push(modules, row)
+        data = dict()
+        data["modules"] = modules
+        data["total"] = total
+        data["count"] = len(mods)
+        phaseb_json_out(phaseb_envelope("lib", data))
+        return 0
+    if wanted == "":
+        phaseb_print_exact(phaseb_lib_text(mods))
+        return 0
+    found_mod = phaseb_null()
+    for m in mods:
+        if as_text(get(m, "name", "")) == wanted:
+            found_mod = m
+    if kind_of(found_mod) == "null":
+        names = list()
+        for m in mods:
+            push(names, as_text(get(m, "name", "")))
+        near = g_did_you_mean(wanted, names)
+        hint = "run `roy lib` to list every module"
+        if near != "":
+            hint = "did you mean '" + near + "'?"
+        return phaseb_cli_error("lib", which, "no library module named '" + which + "'", hint, 2, json_mode)
+    if show_source:
+        phaseb_print_exact(read_file(as_text(get(found_mod, "file", ""))))
+        return 0
+    if json_mode:
+        funcs = list()
+        for sig in get(found_mod, "defs", list()):
+            push(funcs, strip(replace(as_text(sig), "def ", "")))
+        data = dict()
+        data["name"] = as_text(get(found_mod, "name", ""))
+        data["file"] = path_base(as_text(get(found_mod, "file", "")))
+        data["means"] = as_text(get(found_mod, "desc", ""))
+        data["count"] = len(get(found_mod, "defs", list()))
+        data["functions"] = funcs
+        data["import"] = 'import "lib/' + as_text(get(found_mod, "name", "")) + '.roy"'
+        phaseb_json_out(phaseb_envelope("lib", data))
+        return 0
+    phaseb_print_exact(phaseb_lib_module_text(found_mod))
+    return 0
+
+def phaseb_api_entry_json(entry: val) -> val:
+    row = dict()
+    row["name"] = as_text(get(entry, "name", ""))
+    row["call"] = as_text(get(entry, "call", ""))
+    row["returns"] = as_text(get(entry, "returns", ""))
+    row["group"] = as_text(get(entry, "group", ""))
+    row["means"] = as_text(get(entry, "means", ""))
+    if as_text(get(entry, "english", "")) == "":
+        row["english"] = phaseb_null()
+    else:
+        row["english"] = as_text(get(entry, "english", ""))
+    return row
+
+def phaseb_api_data() -> val:
+    entries = phaseb_api_entries()
+    builtins = list()
+    for e in entries:
+        push(builtins, phaseb_api_entry_json(e))
+    mods = phaseb_lib_modules()
+    library = list()
+    for m in mods:
+        funcs = list()
+        for sig in get(m, "defs", list()):
+            push(funcs, strip(replace(as_text(sig), "def ", "")))
+        row = dict()
+        row["name"] = as_text(get(m, "name", ""))
+        row["file"] = path_base(as_text(get(m, "file", "")))
+        row["means"] = as_text(get(m, "desc", ""))
+        row["functions"] = funcs
+        push(library, row)
+    exit_codes = dict()
+    exit_codes["0"] = "it worked"
+    exit_codes["1"] = "the program needs a fix (a Roy error)"
+    exit_codes["2"] = "the command was wrong"
+    exit_codes["3"] = "the program ran and reported failure"
+    exit_codes["4"] = "a check inside a test failed"
+    exit_codes["5"] = "a file or folder was missing"
+    data = dict()
+    data["version"] = "Roy 0.38 (roy toolchain)"
+    data["builtins"] = builtins
+    data["groups"] = phaseb_groups()
+    data["types"] = phaseb_type_doc()
+    data["keywords"] = phaseb_keywords()
+    data["english_words"] = phaseb_english_types()
+    operators = dict()
+    operators["same_meaning"] = phaseb_foreign_ops()
+    operators["words"] = phaseb_op_words()
+    data["operators"] = operators
+    data["foreign_names"] = phaseb_foreign()
+    data["dot_calls"] = phaseb_dot_calls()
+    data["library"] = library
+    data["commands"] = phaseb_commands()
+    data["exit_codes"] = exit_codes
+    data["notes"] = phaseb_api_notes()
+    return data
+
+def phaseb_py_str_repr(s: str) -> str:
+    if not contains(s, "'"):
+        return "'" + s + "'"
+    out = replace(s, "\\", "\\\\")
+    out = replace(out, '"', '\\"')
+    return '"' + out + '"'
+
+def phaseb_py_dict_repr(d: val) -> str:
+    parts = list()
+    for k in keys(d):
+        v = get(d, as_text(k), 0)
+        if kind_of(v) == "dict":
+            push(parts, phaseb_py_str_repr(as_text(k)) + ": " + phaseb_py_dict_repr(v))
+        else:
+            push(parts, phaseb_py_str_repr(as_text(k)) + ": " + phaseb_py_str_repr(as_text(v)))
+    return "{" + join(parts, ", ") + "}"
+
+def phaseb_section_label(row: val) -> str:
+    if kind_of(row) == "dict":
+        if has(row, "name"):
+            return as_text(get(row, "name", ""))
+        if has(row, "call"):
+            return as_text(get(row, "call", ""))
+        return as_text(get(row, "means", ""))
+    return as_text(row)
+
+def phaseb_api_plain() -> str:
+    data = phaseb_api_data()
+    builtins = get(data, "builtins", list())
+    library = get(data, "library", list())
+    total = len(builtins)
+    extra = 0
+    for m in library:
+        extra = extra + len(get(m, "functions", list()))
+    out = "ROY'S SHIPPED SURFACE - " + to_text(total) + " builtins and " + to_text(extra) + " library functions, nothing to install\n\n"
+    order = ["output", "counting", "maths", "text", "asking", "files", "system", "records", "json"]
+    for group in order:
+        picks = list()
+        for r in builtins:
+            if as_text(get(r, "group", "")) == as_text(group):
+                push(picks, r)
+        if len(picks) > 0:
+            out = out + "  " + as_text(group) + "\n"
+            for r in picks:
+                out = out + "    " + phaseb_pad_right(as_text(get(r, "call", "")), 28) + " -> " + phaseb_pad_right(as_text(get(r, "returns", "")), 16) + " " + as_text(get(r, "means", "")) + "\n"
+            out = out + "\n"
+    out = out + "  types\n"
+    for row in get(data, "types", list()):
+        words = ""
+        if as_text(get(row, "in_words", "")) != "":
+            words = "  (as a word: " + as_text(get(row, "in_words", "")) + ")"
+        out = out + "    " + phaseb_pad_right(as_text(get(row, "name", "")), 8) + " " + phaseb_pad_right(as_text(get(row, "means", "")), 52) + " C: " + as_text(get(row, "c", "")) + words + "\n"
+    out = out + "\n  text substitutes values\n"
+    out = out + '    say "hi {name}"    ->  hi Ada' + "\n"
+    out = out + "    single quotes and " + "'" + "'" + "'" + "blocks" + "'" + "'" + "'" + " keep braces as typed" + "\n"
+    out = out + '    {{ and }} write one real brace, \\{ writes one' + "\n"
+    out = out + '    f"hi {name}" and `hi ${name}` are the same text (Python, JS)' + "\n"
+    out = out + "    a yes/no answer reads as true / false everywhere\n"
+    out = out + "\n  library modules  (roy lib <name> for signatures)\n"
+    for mod in library:
+        out = out + "    " + phaseb_pad_right(as_text(get(mod, "name", "")), 10) + phaseb_pad_left(to_text(len(get(mod, "functions", list()))), 3) + "  " + as_text(get(mod, "means", "")) + "\n"
+    out = out + "\n  commands: " + join(get(data, "commands", list()), " ") + "\n"
+    codes = list()
+    for k in keys(get(data, "exit_codes", dict())):
+        push(codes, as_text(k) + " " + as_text(get(get(data, "exit_codes", dict()), as_text(k), "")))
+    out = out + "  exit codes: " + join(codes, ", ") + "\n"
+    out = out + "\nmachine readable:  roy api --json   (also over `roy agent`)\n"
+    return out
+
+def phaseb_cmd_api(args: val, json_mode: bool) -> int:
+    rest = list()
+    for a in args:
+        if not starts_with(as_text(a), "-"):
+            push(rest, as_text(a))
+    what = ""
+    if len(rest) > 0:
+        what = as_text(rest[0])
+    data = phaseb_api_data()
+    if what != "":
+        name = strip(what)
+        paren = find(name, "(")
+        if paren >= 0:
+            name = strip(substr(name, 0, paren))
+        key = lower(name)
+        sections = phaseb_api_sections()
+        is_section = False
+        for s in sections:
+            if as_text(s) == key:
+                is_section = True
+        if is_section:
+            value = get(data, key, 0)
+            if json_mode:
+                row = dict()
+                row["name"] = key
+                row["section"] = True
+                row[key] = value
+                phaseb_json_out(phaseb_envelope("api", row))
+                return 0
+            if kind_of(value) == "dict":
+                for k in keys(value):
+                    v = get(value, as_text(k), 0)
+                    if kind_of(v) == "dict":
+                        print("  " + as_text(k) + ": " + phaseb_py_dict_repr(v))
+                    else:
+                        print("  " + as_text(k) + ": " + as_text(v))
+            else:
+                for item in value:
+                    print("  " + phaseb_section_label(item))
+            print("")
+            print(to_text(len(value)) + " of them as data:  roy api " + key + " --json")
+            return 0
+        hit = phaseb_null()
+        for e in get(data, "builtins", list()):
+            if as_text(get(e, "name", "")) == name:
+                hit = e
+        if kind_of(hit) != "null":
+            if json_mode:
+                phaseb_json_out(phaseb_envelope("api", hit))
+                return 0
+            out = as_text(get(hit, "call", "")) + "   ->   " + as_text(get(hit, "returns", "")) + "\n  what:    " + as_text(get(hit, "means", "")) + "\n"
+            if as_text(get(hit, "english", "")) != "":
+                out = out + "  in words: " + as_text(get(hit, "english", "")) + "\n"
+            out = out + "  group:   " + as_text(get(hit, "group", "")) + "\n\nroy api            every name\nroy api --json       the same, as data\n"
+            phaseb_print_exact(out)
+            return 0
+        funcs = phaseb_lib_functions()
+        if has(funcs, name):
+            pair = get(funcs, name, list())
+            mod = as_text(pair[0])
+            sig = as_text(pair[1])
+            if json_mode:
+                row = dict()
+                row["name"] = name
+                row["call"] = sig
+                row["module"] = mod
+                row["library"] = True
+                row["import"] = 'import "lib/' + mod + '.roy"'
+                phaseb_json_out(phaseb_envelope("api", row))
+                return 0
+            out = sig + "\n  written in Roy, in lib/" + mod + ".roy\n  use it: import \"lib/" + mod + ".roy\"   (or: roy lib " + mod + ")\n"
+            phaseb_print_exact(out)
+            return 0
+        type_hit = phaseb_null()
+        for trow in get(data, "types", list()):
+            if as_text(get(trow, "name", "")) == name:
+                type_hit = trow
+        if kind_of(type_hit) != "null":
+            made = as_text(get(phaseb_type_made(), name, ""))
+            if json_mode:
+                row = dict()
+                row["name"] = name
+                row["type"] = True
+                row["c"] = as_text(get(type_hit, "c", ""))
+                row["means"] = as_text(get(type_hit, "means", ""))
+                row["in_words"] = as_text(get(type_hit, "in_words", ""))
+                row["made_by"] = made
+                phaseb_json_out(phaseb_envelope("api", row))
+                return 0
+            out = name + "   ->   C type " + as_text(get(type_hit, "c", "")) + "\n  what:    " + as_text(get(type_hit, "means", "")) + "\n"
+            if as_text(get(type_hit, "in_words", "")) != "":
+                out = out + "  in words: " + as_text(get(type_hit, "in_words", "")) + "\n"
+            if made != "":
+                out = out + "  made by: " + made + "\n"
+            out = out + "\nroy api            every name\nroy api --json       the same, as data\n"
+            phaseb_print_exact(out)
+            return 0
+        keywords = phaseb_keywords()
+        english_types = phaseb_english_types()
+        is_keyword = False
+        for k in keywords:
+            if as_text(k) == name:
+                is_keyword = True
+        if is_keyword or has(english_types, name):
+            if is_keyword:
+                means = "a word the language keeps: it starts a statement, names a type or joins conditions"
+            else:
+                means = "an English word Roy understands in place of a type name"
+            if json_mode:
+                row = dict()
+                row["name"] = name
+                row["keyword"] = True
+                row["means"] = means
+                if has(english_types, name):
+                    row["type"] = as_text(get(english_types, name, ""))
+                else:
+                    row["type"] = phaseb_null()
+                phaseb_json_out(phaseb_envelope("api", row))
+                return 0
+            out = name + "   -   " + means + "\n"
+            if has(english_types, name):
+                out = out + "  type: " + as_text(get(english_types, name, "")) + "\n"
+            out = out + "  it cannot be used as a variable or function name\n\nroy api            every reserved word\nroy api keywords --json   the full list as data\n"
+            phaseb_print_exact(out)
+            return 0
+        choices = list()
+        for e in get(data, "builtins", list()):
+            push(choices, as_text(get(e, "name", "")))
+        for k in keys(funcs):
+            push(choices, as_text(k))
+        sort(choices)
+        near = g_did_you_mean(name, choices)
+        hint = "run `roy api` to see every name, or `roy lib` for the library modules"
+        if near != "":
+            hint = "did you mean '" + near + "'? see all of it with `roy api`"
+        return phaseb_cli_error("api", what, "nothing in Roy is called '" + name + "'", hint, 2, json_mode)
+    if json_mode:
+        phaseb_json_out(phaseb_envelope("api", data))
+        return 0
+    phaseb_print_exact(phaseb_api_plain())
+    return 0

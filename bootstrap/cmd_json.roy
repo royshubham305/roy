@@ -1,0 +1,178 @@
+# JSON output for the stage 5 phase B commands.
+# Recipes only, no top level code. Python's json.dumps writes objects
+# with the separators ', ' and ': ' and keeps non-ASCII text raw
+# (ensure_ascii=False), while Roy's json_text writes compact
+# separators, so every --json answer and every agent reply goes
+# through phaseb_json here instead of json_text. Floats go through
+# j_float_repr, the Python repr shape from jsonstr.roy. Only the four
+# control characters that can reach a Roy string value are escaped
+# short; any other control byte read in from a file stays raw, where
+# Python would write \u00XX, a known gap.
+import "jsonstr.roy"
+
+def phaseb_null() -> val:
+    parsed = json_parse('{"v": null}')
+    return get(parsed, "v", 0)
+
+def phaseb_json_str(s: str) -> str:
+    out = '"'
+    for c in chars(s):
+        ch = as_text(c)
+        if ch == '"':
+            out = out + '\\"'
+        elif ch == '\\':
+            out = out + '\\\\'
+        elif ch == '\n':
+            out = out + '\\n'
+        elif ch == '\r':
+            out = out + '\\r'
+        elif ch == '\t':
+            out = out + '\\t'
+        else:
+            out = out + ch
+    return out + '"'
+
+def phaseb_json(v: val) -> str:
+    k = kind_of(v)
+    if k == "dict":
+        parts = list()
+        for key in keys(v):
+            push(parts, phaseb_json_str(as_text(key)) + ": " + phaseb_json(get(v, as_text(key), 0)))
+        return "{" + join(parts, ", ") + "}"
+    if k == "list":
+        parts = list()
+        for item in v:
+            push(parts, phaseb_json(item))
+        return "[" + join(parts, ", ") + "]"
+    if k == "str":
+        return phaseb_json_str(as_text(v))
+    if k == "int":
+        return to_text(as_int(v))
+    if k == "float":
+        return j_float_repr(as_float(v))
+    if k == "bool":
+        if as_bool(v):
+            return "true"
+        return "false"
+    if k == "null":
+        return "null"
+    return phaseb_json_str(to_text(v))
+
+def phaseb_json_canonical(v: val) -> str:
+    k = kind_of(v)
+    if k == "dict":
+        names = list()
+        for key in keys(v):
+            push(names, as_text(key))
+        sort(names)
+        parts = list()
+        for n in names:
+            push(parts, phaseb_json_str(as_text(n)) + ":" + phaseb_json_canonical(get(v, as_text(n), 0)))
+        return "{" + join(parts, ",") + "}"
+    if k == "list":
+        parts = list()
+        for item in v:
+            push(parts, phaseb_json_canonical(item))
+        return "[" + join(parts, ",") + "]"
+    if k == "str":
+        return phaseb_json_str(as_text(v))
+    if k == "int":
+        return to_text(as_int(v))
+    if k == "float":
+        return j_float_repr(as_float(v))
+    if k == "bool":
+        if as_bool(v):
+            return "true"
+        return "false"
+    if k == "null":
+        return "null"
+    return phaseb_json_str(to_text(v))
+
+def phaseb_json_out(payload: val) -> val:
+    print(phaseb_json(payload))
+    return ""
+
+def phaseb_envelope(cmd: str, data: val) -> val:
+    row = dict()
+    row["ok"] = as_bool(get(data, "ok", True))
+    row["cmd"] = cmd
+    for k in keys(data):
+        name = as_text(k)
+        if name != "ok":
+            row[name] = get(data, name, 0)
+    return row
+
+def phaseb_clip(body: str, limit: int) -> val:
+    if len(body) <= limit:
+        return {"text": body, "truncated": False}
+    return {"text": substr(body, 0, limit), "truncated": True}
+
+def phaseb_agent_clip(body: str, limit: int) -> val:
+    if len(body) <= limit:
+        return {"text": body, "truncated": False}
+    rest = len(body) - limit
+    return {"text": substr(body, 0, limit) + "\n... clipped: " + to_text(rest) + " more characters", "truncated": True}
+
+def phaseb_problem_text(problem: val, main_lines: val, main_path: str) -> val:
+    line = as_int(get(problem, "line", 0))
+    f = as_text(get(problem, "file", ""))
+    if line < 1:
+        return phaseb_null()
+    if f == "" or f == main_path:
+        if line <= len(main_lines):
+            return as_text(main_lines[line - 1])
+        return phaseb_null()
+    if file_exists(f):
+        rows = lines(read_file(f))
+        if line <= len(rows):
+            return as_text(rows[line - 1])
+    return phaseb_null()
+
+def phaseb_problem_item(problem: val, main_lines: val, main_path: str, file_out: str) -> val:
+    line = as_int(get(problem, "line", 0))
+    msg = as_text(get(problem, "message", ""))
+    f = as_text(get(problem, "file", ""))
+    if line != 0 and not starts_with(msg, "line "):
+        msg = "line " + to_text(line) + ": " + msg
+    where = f
+    if where == "":
+        where = file_out
+    row = dict()
+    if where == "":
+        row["file"] = phaseb_null()
+    else:
+        row["file"] = where
+    if line == 0:
+        row["line"] = phaseb_null()
+    else:
+        row["line"] = line
+    row["text"] = phaseb_problem_text(problem, main_lines, main_path)
+    row["message"] = msg
+    hint = as_text(get(problem, "hint", ""))
+    if hint == "":
+        row["hint"] = phaseb_null()
+    else:
+        row["hint"] = hint
+    return row
+
+def phaseb_error_json(cmd: str, stage: str, code: int, problems: val, note: str, main_lines: val, main_path: str) -> val:
+    head = phaseb_problem_item(problems[0], main_lines, main_path, main_path)
+    row = dict()
+    row["ok"] = False
+    row["file"] = get(head, "file", phaseb_null())
+    row["line"] = get(head, "line", 0)
+    row["text"] = get(head, "text", 0)
+    row["message"] = as_text(get(head, "message", ""))
+    row["hint"] = get(head, "hint", 0)
+    if len(problems) > 1:
+        row["count"] = len(problems)
+        items = list()
+        for p in problems:
+            push(items, phaseb_problem_item(p, main_lines, main_path, main_path))
+        row["diagnostics"] = items
+        if note != "":
+            row["note"] = note
+    row["cmd"] = cmd
+    row["stage"] = stage
+    row["code"] = code
+    return row

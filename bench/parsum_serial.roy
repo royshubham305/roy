@@ -1,0 +1,7 @@
+# The serial twin of parsum.roy: same work, a plain for loop.
+n = 50000000
+out = floats(n)
+for i in range(n):
+    x = i * 0.0000001
+    out[i] = x * x + x * 3.0 + 1.0
+print(out[n - 1])

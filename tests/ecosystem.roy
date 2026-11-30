@@ -1,0 +1,9 @@
+# Packages, docs and the debugger are commands, so this suite checks the
+# part a program can see: importing a package by name.
+
+import "pkg:greet"
+
+check(greet("world") == "hello, world", "a package greets by name")
+check(greet("roy") == "hello, roy", "the same package greets again")
+
+say "ecosystem ok"

@@ -1,0 +1,1170 @@
+# Stage 5 phase B: build/run with the deferred flags, js --html,
+# the standalone html command, ci, bench, debug, gdb/lldb, android
+# --url, and the test runner ci needs. Recipes only, no top level
+# code. The coordinator wires these into cli.roy; the scratch main
+# wires them for the matrix. Anything that needs the C codegen to
+# carry a flag (html=True, debug=True) is marked where it falls
+# short, because gen_roy_c always builds with both flags off.
+import "../royc.roy"
+import "jsgen_cli.roy"
+import "js_data.roy"
+import "cmd_json.roy"
+import "phaseb_data.roy"
+
+
+def phaseb_help_text() -> str:
+    rows = ["Roy 0.38 (roy toolchain)", "usage: roy <command> [args>", "commands:", "  check <file>            parse and typecheck only", "  run <file> [args]       compile and run", "  emit <file>             print the generated C", "  build <file> [-o out]   build an executable", "  test [target]           run .roy test files", "  js <file> [--out path]  write JavaScript", "  fmt [targets] [--check] normalise formatting", "  doctor                  verify the toolchain end to end", "  fix <file>              rewrite foreign syntax into Roy", "  lib [module]            list the standard library", "  api [name]              every builtin, type and word", "  prompt                  the whole language card in one screen", "  agents                  this file", "  explain <file>          read the program back in plain English", "  new <file>              start a new script", "  project <name>          start a new project", "  doc [file]              Markdown from every recipe", "  debug <file>            run with a debugger build", "  learn [n]               read a lesson", "  practice [n]            try an exercise", "  try <line>              run one line of Roy", "  publish <folder>        publish a package", "  install <name|folder>   install a package", "  list                    list installed packages", "  registry <subcommand>   manage remote registries", "  verify <folder>         check a package", "  untrust <name>          forget a trusted key", "  update                  update installed packages", "  agent                   JSON-lines machine channel", "  ci [--matrix]           tests, doctor and format in one command", "  bench                   time every benchmark at each level", "  gdb <file> [line]       debug with gdb", "  lldb <file> [line]      debug with lldb", "  android <name>          generate an Android project", "  html <file>             build a web page from the output", "  version                 print the version", "  help                    print this help", "The repl, debug --trace and html link anchors stay in the Python toolchain."]
+    return join(rows, "\n")
+
+def phaseb_print_exact(body: str) -> val:
+    if body == "":
+        return ""
+    out = body
+    if ends_with(body, "\n"):
+        out = substr(body, 0, len(body) - 1)
+    print(out)
+    return ""
+
+def phaseb_warn_exact(body: str) -> val:
+    if body == "":
+        return ""
+    out = body
+    if ends_with(body, "\n"):
+        out = substr(body, 0, len(body) - 1)
+    warn(out)
+    return ""
+
+def phaseb_abs(p: str) -> str:
+    if starts_with(p, "/"):
+        full = p
+    else:
+        full = cwd() + "/" + p
+    parts = split(full, "/")
+    out = list()
+    for part in parts:
+        pp = as_text(part)
+        if pp == "" or pp == ".":
+            continue
+        if pp == "..":
+            if len(out) > 0:
+                pop(out)
+            continue
+        push(out, pp)
+    return "/" + join(out, "/")
+
+def phaseb_shell_quote(s: str) -> str:
+    return "'" + replace(s, "'", "'\\''") + "'"
+
+def phaseb_join(dir: str, name: str) -> str:
+    if dir == "":
+        return name
+    if ends_with(dir, "/"):
+        return dir + name
+    return dir + "/" + name
+
+def phaseb_self_path() -> str:
+    q = "'"
+    cmd = "readlink /proc/$(awk " + q + '/^PPid:/ {print $2}' + q + " /proc/$PPID/status)/exe"
+    r = run_command(cmd)
+    if as_int(get(r, "code", 1)) != 0:
+        return ""
+    return strip(as_text(get(r, "out", "")))
+
+def phaseb_script_args(rest: val, path: str) -> val:
+    out = list()
+    skipped_file = False
+    skip_next = False
+    i = 0
+    while i < len(rest):
+        a = as_text(rest[i])
+        take = True
+        if skip_next:
+            skip_next = False
+            take = False
+        elif a == path and not skipped_file:
+            skipped_file = True
+            take = False
+        elif a == "-o":
+            skip_next = True
+            take = False
+        elif starts_with(a, "-"):
+            take = False
+        if take:
+            push(out, a)
+        i = i + 1
+    return out
+
+def phaseb_compile(src: str, base_dir: str, src_name: str) -> val:
+    lexed = lex_roy(src)
+    parsed = parse_tokens(get(lexed, "toks", list()))
+    probs = list()
+    for lp in get(lexed, "problems", list()):
+        push(probs, lp)
+    for pe in get(parsed, "errors", list()):
+        push(probs, pe)
+    if len(probs) > 0:
+        st = new_gen_state(list(), dict(), src_name)
+        diags = g_combine_list(st, probs)
+        return {"ok": False, "value": "", "error": royc_error_text(diags, "one error per line, in file order"), "code": 1, "problems": diags, "note": "one error per line, in file order"}
+    st = new_gen_state(list(), dict(), src_name)
+    store("roy_gen_state", st)
+    store("roy_cd_stmts", get(parsed, "stmts", list()))
+    store("roy_cd_lines", get(parsed, "lines", dict()))
+    store("roy_cd_path", src_name)
+    store("roy_cd_basedir", base_dir)
+    r = attempt(royc_splice_wrap)
+    if not as_bool(get(r, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            return {"ok": False, "value": "", "error": royc_error_text(diags, "one error per line, in file order"), "code": 1, "problems": diags, "note": "one error per line, in file order"}
+        prob = {"line": as_int(get(st, "last_line", 0)), "file": as_text(get(st, "file", "")), "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"ok": False, "value": "", "error": royc_error_text([prob], ""), "code": 1, "problems": [prob], "note": ""}
+    spliced = get(r, "value", dict())
+    result = gen_roy_c(get(spliced, "stmts", list()), get(spliced, "lines", dict()), src_name)
+    probs2 = get(result, "problems", list())
+    if len(probs2) > 0:
+        return {"ok": False, "value": "", "error": royc_error_text(probs2, "fix them in file order; a later one can be caused by an earlier line"), "code": 1, "problems": probs2, "note": "fix them in file order; a later one can be caused by an earlier line"}
+    return {"ok": True, "value": as_text(get(result, "c", "")), "error": "", "code": 0, "problems": list(), "note": ""}
+
+def phaseb_single_problem(message: str, hint: str) -> val:
+    return [{"line": 0, "file": "", "message": message, "hint": hint}]
+
+def phaseb_build_flags(src: str, out_path: str, base_dir: str, src_name: str, opt: str, lto: bool, pgo: bool, pgo_args: val) -> val:
+    compiled = phaseb_compile(src, base_dir, src_name)
+    if not as_bool(get(compiled, "ok", False)):
+        return {"ok": False, "error": as_text(get(compiled, "error", "")), "code": 1, "c_path": "", "problems": get(compiled, "problems", list()), "note": as_text(get(compiled, "note", ""))}
+    c = as_text(get(compiled, "value", ""))
+    pick = royc_pick_compiler()
+    is_tcc = as_bool(get(pick, "is_tcc", False))
+    if is_tcc and contains(c, "#include <regex.h>"):
+        msg = "this program uses regex, which TinyCC cannot build"
+        hint = "install gcc or clang, or run it with ROY_CC=cc"
+        return {"ok": False, "error": msg + "\n  fix: " + hint, "code": 1, "c_path": "", "problems": phaseb_single_problem(msg, hint), "note": ""}
+    if is_tcc and (lto or pgo):
+        msg = "TinyCC cannot do LTO or PGO; use a full C compiler for that"
+        hint = "install gcc or clang, or run without --lto and --pgo"
+        return {"ok": False, "error": msg + "\n  fix: " + hint, "code": 1, "c_path": "", "problems": phaseb_single_problem(msg, hint), "note": ""}
+    if lto and not pgo:
+        return phaseb_build_plain(src, out_path, base_dir, src_name, opt + " -flto")
+    if pgo:
+        profdir = royc_tmp_dir("roy_prof_")
+        make_dir(profdir)
+        gen_opt = opt + " -fprofile-generate=" + profdir
+        if lto:
+            gen_opt = gen_opt + " -flto"
+        first = phaseb_build_plain(src, out_path, base_dir, src_name, gen_opt)
+        if not as_bool(get(first, "ok", False)):
+            return first
+        c_path = as_text(get(first, "c_path", ""))
+        ran = royc_run_binary(phaseb_abs(out_path), pgo_args)
+        if as_int(get(ran, "code", 1)) != 0:
+            msg = "the profiling run failed, so there is no profile to build with"
+            hint = "run the program once by hand first"
+            return {"ok": False, "error": msg + "\n  fix: " + hint, "code": 1, "c_path": "", "problems": phaseb_single_problem(msg, hint), "note": ""}
+        use_opt = opt + " -fprofile-use=" + profdir + " -fprofile-correction"
+        if lto:
+            use_opt = use_opt + " -flto"
+        return phaseb_build_c_path(c_path, out_path, use_opt)
+    return phaseb_build_plain(src, out_path, base_dir, src_name, opt)
+
+def phaseb_make_dirs(path: str) -> val:
+    if path == "" or path == "/" or is_dir(path):
+        return 1
+    parts = split(path, "/")
+    cur = ""
+    if starts_with(path, "/"):
+        cur = "/"
+    for part in parts:
+        pp = as_text(part)
+        if pp == "" or pp == ".":
+            continue
+        if cur == "" or cur == "/":
+            cur = cur + pp
+        else:
+            cur = cur + "/" + pp
+        if not is_dir(cur):
+            make_dir(cur)
+    return 1
+
+def phaseb_split_fix(err: str) -> val:
+    mark = "\n  fix: "
+    pos = find(err, mark)
+    if pos < 0:
+        return {"message": err, "hint": ""}
+    return {"message": substr(err, 0, pos), "hint": substr(err, pos + len(mark), len(err) - (pos + len(mark)))}
+
+def phaseb_build_plain(src: str, out_path: str, base_dir: str, src_name: str, opt: str) -> val:
+    built = royc_build(src, out_path, base_dir, src_name, opt)
+    if as_bool(get(built, "ok", False)):
+        return {"ok": True, "error": "", "code": 0, "c_path": as_text(get(built, "c_path", "")), "problems": list(), "note": ""}
+    err = as_text(get(built, "error", ""))
+    if starts_with(err, "C compilation failed:\n"):
+        rest = substr(err, len("C compilation failed:\n"), len(err) - len("C compilation failed:\n"))
+        return {"ok": False, "error": err, "code": 1, "c_path": "", "problems": phaseb_single_problem("C compilation failed:\n" + rest, ""), "note": ""}
+    split = phaseb_split_fix(err)
+    return {"ok": False, "error": err, "code": as_int(get(built, "code", 1)), "c_path": "", "problems": phaseb_single_problem(as_text(get(split, "message", "")), as_text(get(split, "hint", ""))), "note": ""}
+
+def phaseb_build_c_path(c_path: str, out_path: str, opt: str) -> val:
+    c = read_file(c_path)
+    pick = royc_pick_compiler()
+    cc = as_text(get(pick, "cc", "cc"))
+    is_tcc = as_bool(get(pick, "is_tcc", False))
+    if is_tcc and contains(c, "#include <regex.h>"):
+        err = "this program uses regex, which TinyCC cannot build" + "\n  fix: install gcc or clang, or run it with ROY_CC=cc"
+        return {"ok": False, "error": err, "code": 1, "c_path": "", "problems": phaseb_single_problem("this program uses regex, which TinyCC cannot build", "install gcc or clang, or run it with ROY_CC=cc"), "note": ""}
+    extra = ""
+    if is_tcc:
+        extra = extra + " -DROY_THREAD="
+        tcc_lib = path_dir(cc) + "/lib/tcc"
+        if file_exists(tcc_lib + "/include/stddef.h"):
+            extra = extra + " -B" + tcc_lib
+    else:
+        if contains(c, "#pragma omp"):
+            extra = extra + " -fopenmp"
+    if contains(c, "roy_tls_wrap"):
+        extra = extra + " -lssl -lcrypto"
+    if contains(c, "sqlite3_open"):
+        if file_exists("/usr/lib/x86_64-linux-gnu/libsqlite3.so.0"):
+            extra = extra + " /usr/lib/x86_64-linux-gnu/libsqlite3.so.0"
+        elif file_exists("/usr/lib/aarch64-linux-gnu/libsqlite3.so.0"):
+            extra = extra + " /usr/lib/aarch64-linux-gnu/libsqlite3.so.0"
+        elif file_exists("/usr/lib/libsqlite3.so.0"):
+            extra = extra + " /usr/lib/libsqlite3.so.0"
+        elif file_exists("/usr/local/lib/libsqlite3.so.0"):
+            extra = extra + " /usr/local/lib/libsqlite3.so.0"
+        else:
+            extra = extra + " -lsqlite3"
+    if is_tcc:
+        cmd = royc_quote(cc) + " -std=c99 -o " + royc_quote(out_path) + " " + royc_quote(c_path) + " -lm -lpthread" + extra
+    else:
+        cmd = royc_quote(cc) + " " + opt + " -std=c99 -fwrapv -o " + royc_quote(out_path) + " " + royc_quote(c_path) + " -lm -lpthread" + extra
+    r = run_command(cmd)
+    if as_int(get(r, "code", 1)) != 0 and not is_tcc:
+        cmd2 = replace(cmd, " -fwrapv", "")
+        r = run_command(cmd2)
+    if as_int(get(r, "code", 1)) != 0:
+        err = "C compilation failed:" + "\n" + as_text(get(r, "err", ""))
+        return {"ok": False, "error": err, "code": 1, "c_path": "", "problems": phaseb_single_problem(err, ""), "note": ""}
+    return {"ok": True, "error": "", "code": 0, "c_path": c_path, "problems": list(), "note": ""}
+
+def phaseb_py_escape(s: str) -> str:
+    return replace(g_html_escape(s), "'", "&#x27;")
+
+def phaseb_make_page(title: str, body: str) -> str:
+    tpl = phaseb_page_tpl()
+    esc_title = phaseb_py_escape(title)
+    pos = find(tpl, '{title}')
+    before = substr(tpl, 0, pos)
+    rest = substr(tpl, pos + len('{title}'), len(tpl) - (pos + len('{title}')))
+    pos2 = find(rest, '{body}')
+    middle = substr(rest, 0, pos2)
+    after = substr(rest, pos2 + len('{body}'), len(rest) - (pos2 + len('{body}')))
+    return phaseb_unbrace(before) + esc_title + phaseb_unbrace(middle) + body + phaseb_unbrace(after)
+
+def phaseb_unbrace(s: str) -> str:
+    return replace(replace(s, '{{', '{'), '}}', '}')
+
+def phaseb_last_lines(s: str, n: int) -> val:
+    if s == "":
+        return list()
+    parts = lines(s)
+    total = len(parts)
+    start = total - n
+    if start < 0:
+        start = 0
+    out = list()
+    i = start
+    while i < total:
+        push(out, as_text(parts[i]))
+        i = i + 1
+    return out
+
+def phaseb_build_error_json(cmd: str, path: str, built: val, src_lines: val) -> val:
+    problems = get(built, "problems", list())
+    note = as_text(get(built, "note", ""))
+    return phaseb_error_json(cmd, "compile", as_int(get(built, "code", 1)), problems, note, src_lines, path)
+
+def phaseb_build(args: val, json_mode: bool) -> int:
+    if len(args) < 1:
+        print(phaseb_help_text())
+        return 2
+    path = as_text(args[0])
+    lto = False
+    pgo = False
+    for a in args:
+        if as_text(a) == "--lto":
+            lto = True
+        if as_text(a) == "--pgo":
+            pgo = True
+    out = "a.out"
+    oi = -1
+    i = 0
+    while i < len(args):
+        if as_text(args[i]) == "-o":
+            oi = i
+        i = i + 1
+    if oi >= 0 and oi + 1 < len(args):
+        out = as_text(args[oi + 1])
+    opt = "-O2"
+    for a in args:
+        if as_text(a) == "--fast":
+            opt = "-O3 -march=native"
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        if json_mode:
+            row = dict()
+            row["ok"] = False
+            row["file"] = path
+            row["line"] = phaseb_null()
+            row["text"] = phaseb_null()
+            row["message"] = as_text(get(read, "error", ""))
+            row["hint"] = phaseb_null()
+            row["cmd"] = "build"
+            row["code"] = as_int(get(read, "code", 5))
+            phaseb_json_out(row)
+        else:
+            warn("roy: error: " + as_text(get(read, "error", "")))
+        return as_int(get(read, "code", 5))
+    src = as_text(get(read, "value", ""))
+    script_args = phaseb_script_args(args, path)
+    built = phaseb_build_flags(src, out, path_dir(phaseb_abs(path)), path, opt, lto, pgo, script_args)
+    if not as_bool(get(built, "ok", False)):
+        if json_mode:
+            phaseb_json_out(phaseb_build_error_json("build", path, built, lines(src)))
+        else:
+            warn("roy: error: " + as_text(get(built, "error", "")))
+        return as_int(get(built, "code", 1))
+    if json_mode:
+        data = dict()
+        data["file"] = path
+        data["binary"] = out
+        data["stage"] = "build"
+        phaseb_json_out(phaseb_envelope("build", data))
+    else:
+        print("built " + out)
+    return 0
+
+def phaseb_run(args: val, json_mode: bool) -> int:
+    if len(args) < 1:
+        print(phaseb_help_text())
+        return 2
+    path = as_text(args[0])
+    lto = False
+    pgo = False
+    for a in args:
+        if as_text(a) == "--lto":
+            lto = True
+        if as_text(a) == "--pgo":
+            pgo = True
+    opt = "-O2"
+    for a in args:
+        if as_text(a) == "--fast":
+            opt = "-O3 -march=native"
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        if json_mode:
+            row = dict()
+            row["ok"] = False
+            row["file"] = path
+            row["line"] = phaseb_null()
+            row["text"] = phaseb_null()
+            row["message"] = as_text(get(read, "error", ""))
+            row["hint"] = phaseb_null()
+            row["cmd"] = "run"
+            row["code"] = as_int(get(read, "code", 5))
+            phaseb_json_out(row)
+        else:
+            warn("roy: error: " + as_text(get(read, "error", "")))
+        return as_int(get(read, "code", 5))
+    src = as_text(get(read, "value", ""))
+    script_args = phaseb_script_args(args, path)
+    work = royc_tmp_dir("roy_bin_")
+    make_dir(work)
+    bin_path = work + "/prog"
+    built = phaseb_build_flags(src, bin_path, path_dir(phaseb_abs(path)), path, opt, lto, pgo, script_args)
+    if not as_bool(get(built, "ok", False)):
+        if json_mode:
+            phaseb_json_out(phaseb_build_error_json("run", path, built, lines(src)))
+        else:
+            warn("roy: error: " + as_text(get(built, "error", "")))
+        return as_int(get(built, "code", 1))
+    ran = royc_run_binary(bin_path, script_args)
+    if not json_mode:
+        phaseb_print_exact(as_text(get(ran, "out", "")))
+        phaseb_warn_exact(as_text(get(ran, "err", "")))
+        return as_int(get(ran, "code", 0))
+    out_clip = phaseb_clip(as_text(get(ran, "out", "")), 20000)
+    err_clip = phaseb_clip(as_text(get(ran, "err", "")), 20000)
+    panic_found = list()
+    for ln in lines(as_text(get(ran, "err", ""))):
+        s = as_text(ln)
+        if starts_with(s, "roy: runtime error: "):
+            push(panic_found, substr(s, len("roy: runtime error: "), len(s) - len("roy: runtime error: ")))
+    data = dict()
+    data["ok"] = as_int(get(ran, "code", 0)) == 0
+    data["file"] = path
+    data["stage"] = "run"
+    data["exit"] = as_int(get(ran, "code", 0))
+    data["stdout"] = as_text(get(out_clip, "text", ""))
+    data["stderr"] = as_text(get(err_clip, "text", ""))
+    if len(panic_found) > 0:
+        data["error"] = as_text(panic_found[0])
+    else:
+        data["error"] = phaseb_null()
+    data["truncated"] = as_bool(get(out_clip, "truncated", False)) or as_bool(get(err_clip, "truncated", False))
+    phaseb_json_out(phaseb_envelope("run", data))
+    return as_int(get(ran, "code", 0))
+
+def phaseb_js_compile(src: str, path: str, base: str) -> val:
+    lexed = lex_roy(src)
+    parsed = parse_tokens(get(lexed, "toks", list()))
+    probs = list()
+    for lp in get(lexed, "problems", list()):
+        push(probs, lp)
+    for pe in get(parsed, "errors", list()):
+        push(probs, pe)
+    if len(probs) > 0:
+        st0 = new_js_state(list())
+        diags = j_combine_list(st0, probs)
+        return {"ok": False, "value": "", "error": royc_error_text(diags, "one error per line, in file order"), "code": 1}
+    st = new_js_state(get(parsed, "stmts", list()))
+    store("roy_js_state", st)
+    store("roy_js_splice_stmts", get(parsed, "stmts", list()))
+    store("roy_js_splice_path", path)
+    store("roy_js_splice_basedir", base)
+    r = attempt(js_splice_run)
+    if not as_bool(get(r, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            return {"ok": False, "value": "", "error": royc_error_text(diags, ""), "code": 1}
+        prob = {"line": as_int(get(st, "last_line", 0)), "file": as_text(get(st, "file", "")), "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"ok": False, "value": "", "error": royc_error_text([prob], ""), "code": 1}
+    result = gen_roy_js(get(r, "value", list()))
+    probs2 = get(result, "problems", list())
+    if len(probs2) > 0:
+        return {"ok": False, "value": "", "error": royc_error_text(probs2, ""), "code": 1}
+    return {"ok": True, "value": as_text(get(result, "js", "")), "error": "", "code": 0}
+
+def phaseb_js_default_out(path: str, ext: str) -> str:
+    old = path_ext(path)
+    if old == "":
+        return path + ext
+    return substr(path, 0, len(path) - len(old)) + ext
+
+def phaseb_js(args: val) -> int:
+    if len(args) < 1 or starts_with(as_text(args[0]), "--"):
+        warn("roy: error: roy js needs a file: roy js hello.roy\n  fix: give the Roy file, then --html for a web page")
+        return 1
+    path = as_text(args[0])
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        warn("roy: error: " + as_text(get(read, "error", "")))
+        return as_int(get(read, "code", 5))
+    oi = -1
+    i = 0
+    while i < len(args):
+        if as_text(args[i]) == "--out":
+            oi = i
+        i = i + 1
+    out_path = ""
+    if oi >= 0:
+        if oi + 1 >= len(args):
+            warn("roy: error: roy js --out needs a path after it\n  fix: roy js hello.roy --out hello.js")
+            return 1
+        out_path = as_text(args[oi + 1])
+    compiled = phaseb_js_compile(as_text(get(read, "value", "")), path, path_dir(phaseb_abs(path)))
+    if not as_bool(get(compiled, "ok", False)):
+        warn("roy: error: " + as_text(get(compiled, "error", "")))
+        return as_int(get(compiled, "code", 1))
+    make_html = False
+    for a in args:
+        if as_text(a) == "--html":
+            make_html = True
+    if make_html:
+        if out_path == "":
+            out_path = phaseb_js_default_out(path, ".html")
+        page = "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<title>" + phaseb_py_escape(path_base(path)) + "</title>\n</head>\n<body>\n<pre id=\"out\"></pre>\n<script>\n" + js_runtime() + "\n" + "const _out = document.getElementById('out');\n" + "const _log = console.log;\n" + "console.log = function (...a) " + '{' + " _out.textContent += a.join(' ') + '\\n'; _log(...a); " + '}' + ";\n" + as_text(get(compiled, "value", "")) + "\n</script>\n</body>\n</html>\n"
+        write_file(out_path, page)
+        print("wrote " + out_path + " (open it in a browser)")
+        return 0
+    if out_path == "":
+        out_path = phaseb_js_default_out(path, ".js")
+    write_file(out_path, js_runtime() + "\n" + as_text(get(compiled, "value", "")))
+    print("wrote " + out_path)
+    return 0
+
+def phaseb_html(args: val, json_mode: bool) -> int:
+    if len(args) < 1:
+        print(phaseb_help_text())
+        return 2
+    path = as_text(args[0])
+    out = "a.out"
+    oi = -1
+    i = 0
+    while i < len(args):
+        if as_text(args[i]) == "-o":
+            oi = i
+        i = i + 1
+    if oi >= 0 and oi + 1 < len(args):
+        out = as_text(args[oi + 1])
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        if json_mode:
+            row = dict()
+            row["ok"] = False
+            row["file"] = path
+            row["line"] = phaseb_null()
+            row["text"] = phaseb_null()
+            row["message"] = as_text(get(read, "error", ""))
+            row["hint"] = phaseb_null()
+            row["cmd"] = "html"
+            row["code"] = as_int(get(read, "code", 5))
+            phaseb_json_out(row)
+        else:
+            warn("roy: error: " + as_text(get(read, "error", "")))
+        return as_int(get(read, "code", 5))
+    src = as_text(get(read, "value", ""))
+    work = royc_tmp_dir("roy_bin_")
+    make_dir(work)
+    bin_path = work + "/prog"
+    built = phaseb_build_flags(src, bin_path, path_dir(phaseb_abs(path)), path, "-O2", False, False, list())
+    if not as_bool(get(built, "ok", False)):
+        if json_mode:
+            phaseb_json_out(phaseb_build_error_json("html", path, built, lines(src)))
+        else:
+            warn("roy: error: " + as_text(get(built, "error", "")))
+        return as_int(get(built, "code", 1))
+    ran = royc_run_binary(bin_path, list())
+    if as_int(get(ran, "code", 0)) != 0:
+        if not json_mode:
+            phaseb_warn_exact(as_text(get(ran, "err", "")))
+        msg = "the program stopped with an error"
+        hint = "run `roy run` to see what it said"
+        if json_mode:
+            row = dict()
+            row["ok"] = False
+            row["file"] = path
+            row["line"] = phaseb_null()
+            row["text"] = phaseb_null()
+            row["message"] = msg
+            row["hint"] = hint
+            row["cmd"] = "html"
+            row["stage"] = "run"
+            row["code"] = 3
+            phaseb_json_out(row)
+        else:
+            warn("roy: error: " + msg + "\n  fix: " + hint)
+        return 3
+    page = phaseb_make_page(path_base(path), g_html_escape(as_text(get(ran, "out", ""))))
+    write_file(out, page)
+    if json_mode:
+        data = dict()
+        data["file"] = path
+        data["page"] = out
+        data["bytes"] = len(page)
+        data["lines"] = count_sub(as_text(get(ran, "out", "")), "\n")
+        phaseb_json_out(phaseb_envelope("html", data))
+    else:
+        print("wrote " + out)
+    return 0
+
+def phaseb_test_one_file(path: str, opt: str, lto: bool, pgo: bool) -> val:
+    read = royc_read_source(path)
+    if not as_bool(get(read, "ok", False)):
+        return {"ok": False, "lines": ["FAIL " + path, "  " + as_text(get(read, "error", ""))]}
+    work = royc_tmp_dir("roy_test_")
+    make_dir(work)
+    bin_path = work + "/t"
+    built = phaseb_build_flags(as_text(get(read, "value", "")), bin_path, path_dir(phaseb_abs(path)), path, opt, lto, pgo, list())
+    if not as_bool(get(built, "ok", False)):
+        return {"ok": False, "lines": ["FAIL " + path, "  " + as_text(get(built, "error", ""))]}
+    ran = royc_run_binary(bin_path, list())
+    if as_int(get(ran, "code", 1)) == 0:
+        return {"ok": True, "lines": ["ok   " + path]}
+    out_lines = ["FAIL " + path]
+    tail = phaseb_last_lines(as_text(get(ran, "out", "")), 8)
+    for ln in tail:
+        push(out_lines, "  " + as_text(ln))
+    return {"ok": False, "lines": out_lines}
+
+def phaseb_child(self_path: str, cmd_args: val) -> val:
+    cmd = royc_quote(self_path)
+    i = 0
+    while i < len(cmd_args):
+        cmd = cmd + " " + royc_quote(as_text(cmd_args[i]))
+        i = i + 1
+    cmd = cmd + " < /dev/null"
+    return run_command(cmd)
+
+def phaseb_test_run(target: str, opt: str, lto: bool, pgo: bool) -> val:
+    files = list()
+    if is_dir(target):
+        entries = list_dir(target)
+        names = list()
+        for e in entries:
+            if ends_with(as_text(e), ".roy"):
+                push(names, as_text(e))
+        sort(names)
+        for n in names:
+            push(files, phaseb_join(target, as_text(n)))
+    else:
+        push(files, target)
+    if len(files) == 0:
+        return {"code": 5, "text": "no .roy tests found in " + target + "\n"}
+    self_path = phaseb_self_path()
+    passed = 0
+    failed = 0
+    out = list()
+    for path in files:
+        p = as_text(path)
+        if self_path != "":
+            lto_s = "0"
+            if lto:
+                lto_s = "1"
+            pgo_s = "0"
+            if pgo:
+                pgo_s = "1"
+            r = phaseb_child(self_path, ["__phaseb_test_one", p, opt, lto_s, pgo_s])
+            code = as_int(get(r, "code", 1))
+            child_out = as_text(get(r, "out", ""))
+            if child_out != "":
+                for ln in lines(child_out):
+                    push(out, as_text(ln))
+            if code == 0:
+                passed = passed + 1
+            else:
+                failed = failed + 1
+        else:
+            row = phaseb_test_one_file(p, opt, lto, pgo)
+            for ln in get(row, "lines", list()):
+                push(out, as_text(ln))
+            if as_bool(get(row, "ok", False)):
+                passed = passed + 1
+            else:
+                failed = failed + 1
+    push(out, "")
+    push(out, to_text(passed) + " passed, " + to_text(failed) + " failed")
+    code = 0
+    if failed != 0:
+        code = 4
+    return {"code": code, "text": join(out, "\n") + "\n"}
+
+def phaseb_format_check(path: str) -> val:
+    src = read_file(path)
+    out = list()
+    in_block = False
+    q = "'"
+    triple = q + q + q
+    raw_lines = lines(src)
+    idx = 0
+    while idx < len(raw_lines):
+        raw = as_text(raw_lines[idx])
+        i = idx + 1
+        if in_block:
+            push(out, raw)
+            if contains(raw, triple):
+                in_block = False
+        else:
+            line = replace(raw, "\t", "    ")
+            line = trim_end(line)
+            indent = len(line) - len(trim_start(line))
+            if indent % 4 != 0:
+                print(path + ": needs a fix - line " + to_text(i) + ": indentation is not a multiple of 4")
+                return {"code": 0, "clean": False}
+            push(out, line)
+            if count_sub(raw, triple) % 2 == 1:
+                in_block = True
+        idx = idx + 1
+    while len(out) > 0 and as_text(out[len(out) - 1]) == "":
+        pop(out)
+    formatted = join(out, "\n") + "\n"
+    clean = formatted == src
+    if clean:
+        print(path + ": clean")
+    else:
+        print(path + ": would change")
+    return {"code": 0, "clean": clean}
+
+def phaseb_fmt_collect(dir: str, files: val) -> val:
+    entries = list_dir(dir)
+    subdirs = list()
+    names = list()
+    for e in entries:
+        name = as_text(e)
+        full = phaseb_join(dir, name)
+        if is_dir(full):
+            if name != "roy_packages" and name != ".git":
+                push(subdirs, full)
+        elif ends_with(name, ".roy"):
+            push(names, name)
+    sort(names)
+    for n in names:
+        push(files, phaseb_join(dir, as_text(n)))
+    for d in subdirs:
+        phaseb_fmt_collect(as_text(d), files)
+    return ""
+
+def phaseb_ci(args: val) -> int:
+    if len(args) > 0 and as_text(args[0]) == "--github":
+        workdir = ""
+        if file_exists("roy.py"):
+            workdir = "."
+        elif file_exists("roy/roy.py"):
+            workdir = "roy"
+        else:
+            warn("roy: error: no roy.py here or in a roy/ folder\n  fix: run this inside a project that vendors the toolchain, or install Roy and point the workflow at it by hand")
+            return 1
+        make_dir(".github")
+        make_dir(".github/workflows")
+        dest = ".github/workflows/roy-ci.yml"
+        write_file(dest, replace(phaseb_github_workflow_tpl(), "__WORKDIR__", workdir))
+        print("wrote " + dest + " (Linux, macOS and Windows, at every build level)")
+        return 0
+    matrix = False
+    for a in args:
+        if as_text(a) == "--matrix":
+            matrix = True
+    ok = True
+    print("== tests ==")
+    if is_dir("tests"):
+        plain = phaseb_test_run("tests", "-O2", False, False)
+        phaseb_print_exact(as_text(get(plain, "text", "")))
+        if as_int(get(plain, "code", 0)) != 0:
+            ok = False
+        if matrix:
+            labels = ["fast", "lto", "pgo"]
+            opts = ["-O3 -march=native", "-O2", "-O2"]
+            k = 0
+            while k < 3:
+                print("-- tests at " + as_text(labels[k]) + " --")
+                is_lto = as_text(labels[k]) == "lto"
+                is_pgo = as_text(labels[k]) == "pgo"
+                row = phaseb_test_run("tests", as_text(opts[k]), is_lto, is_pgo)
+                phaseb_print_exact(as_text(get(row, "text", "")))
+                if as_int(get(row, "code", 0)) != 0:
+                    ok = False
+                k = k + 1
+    else:
+        print("no tests folder here")
+    print("== doctor ==")
+    self_path = phaseb_self_path()
+    if self_path != "":
+        r = phaseb_child(self_path, ["doctor"])
+        phaseb_print_exact(as_text(get(r, "out", "")))
+        phaseb_warn_exact(as_text(get(r, "err", "")))
+        if as_int(get(r, "code", 0)) != 0:
+            ok = False
+    else:
+        print("doctor needs the self-hosted binary")
+        ok = False
+    print("== format ==")
+    files = list()
+    phaseb_fmt_collect(".", files)
+    if len(files) > 0:
+        dirty = 0
+        for f in files:
+            row = phaseb_format_check(as_text(f))
+            if not as_bool(get(row, "clean", True)):
+                dirty = dirty + 1
+        if dirty > 0:
+            print(to_text(dirty) + " of " + to_text(len(files)) + " file(s) would change")
+            ok = False
+    else:
+        print("no .roy files to check")
+    print("== result ==")
+    if ok:
+        print("all green")
+        return 0
+    print("something failed")
+    return 1
+
+def phaseb_pad_right(s: str, w: int) -> str:
+    out = s
+    while len(out) < w:
+        out = out + " "
+    return out
+
+def phaseb_pad_left(s: str, w: int) -> str:
+    out = s
+    while len(out) < w:
+        out = " " + out
+    return out
+
+def phaseb_bench_timed(bin_path: str) -> val:
+    best = -1.0
+    out = ""
+    k = 0
+    while k < 3:
+        t0 = monotonic()
+        r = royc_run_binary(bin_path, list())
+        dt = monotonic() - t0
+        if as_int(get(r, "code", 1)) != 0:
+            return {"ok": False, "error": "benchmark " + bin_path + " failed", "time": 0.0, "out": ""}
+        if best < 0.0 or dt < best:
+            best = dt
+        out = strip(as_text(get(r, "out", "")))
+        k = k + 1
+    return {"ok": True, "error": "", "time": best, "out": out}
+
+def phaseb_bench() -> int:
+    root = ""
+    if is_dir("roy/bench"):
+        root = "roy"
+    elif is_dir("bench"):
+        root = "."
+    else:
+        sp = phaseb_self_path()
+        if sp != "":
+            cand = path_dir(sp) + "/roy/bench"
+            if is_dir(cand):
+                root = path_dir(sp) + "/roy"
+    if root == "":
+        warn("roy: error: no bench folder here\n  fix: run it where the Roy bench programs live")
+        return 1
+    bench_dir = phaseb_join(root, "bench")
+    out_dir = phaseb_join(root, "out")
+    make_dir(out_dir)
+    names = ["fib", "loop", "sieve", "mapbench"]
+    modes = ["o2", "fast", "lto", "pgo"]
+    rows = list()
+    for name in names:
+        src_path = bench_dir + "/" + as_text(name) + ".roy"
+        src = read_file(src_path)
+        outputs = dict()
+        for mode in modes:
+            binary = out_dir + "/" + as_text(name) + "_" + as_text(mode)
+            opt = "-O2"
+            if as_text(mode) == "fast" or as_text(mode) == "lto" or as_text(mode) == "pgo":
+                opt = "-O3 -march=native"
+            built = phaseb_build_flags(src, binary, bench_dir, src_path, opt, as_text(mode) == "lto", as_text(mode) == "pgo", list())
+            if not as_bool(get(built, "ok", False)):
+                print(as_text(name) + " " + as_text(mode) + ": build failed: " + as_text(get(built, "error", "")))
+                outputs[as_text(mode)] = phaseb_null()
+            else:
+                timed = phaseb_bench_timed(binary)
+                if not as_bool(get(timed, "ok", False)):
+                    print(as_text(name) + " " + as_text(mode) + ": build failed: " + as_text(get(timed, "error", "")))
+                    outputs[as_text(mode)] = phaseb_null()
+                else:
+                    rec = dict()
+                    rec["time"] = as_float(get(timed, "time", 0.0))
+                    rec["out"] = as_text(get(timed, "out", ""))
+                    outputs[as_text(mode)] = rec
+        first = ""
+        for mode in modes:
+            v = get(outputs, as_text(mode), 0)
+            if kind_of(v) == "dict":
+                first = as_text(get(v, "out", ""))
+        bad = False
+        for mode in modes:
+            v = get(outputs, as_text(mode), 0)
+            if kind_of(v) == "dict" and as_text(get(v, "out", "")) != first:
+                warn("roy: error: " + as_text(name) + ": " + as_text(mode) + " printed '" + as_text(get(v, "out", "")) + "', expected '" + first + "'\n  fix: every mode must print the same result")
+                bad = True
+        if bad:
+            return 1
+        row = dict()
+        row["name"] = as_text(name)
+        row["outputs"] = outputs
+        push(rows, row)
+    par_rows = list()
+    for name in ["parsum_serial", "parsum"]:
+        src_path = bench_dir + "/" + as_text(name) + ".roy"
+        src = read_file(src_path)
+        binary = out_dir + "/" + as_text(name)
+        built = phaseb_build_flags(src, binary, bench_dir, src_path, "-O2", False, False, list())
+        if not as_bool(get(built, "ok", False)):
+            warn("roy: error: " + as_text(get(built, "error", "")))
+            return 1
+        timed = phaseb_bench_timed(binary)
+        if not as_bool(get(timed, "ok", False)):
+            warn("roy: error: " + as_text(get(timed, "error", "")))
+            return 1
+        rec = dict()
+        rec["name"] = as_text(name)
+        rec["time"] = as_float(get(timed, "time", 0.0))
+        rec["out"] = as_text(get(timed, "out", ""))
+        push(par_rows, rec)
+    if as_text(get(par_rows[0], "out", "")) != as_text(get(par_rows[1], "out", "")):
+        warn("roy: error: parsum and parsum_serial disagree\n  fix: they must print the same result")
+        return 1
+    print(phaseb_pad_right("bench", 14) + " " + phaseb_pad_left("o2", 9) + " " + phaseb_pad_left("fast", 9) + " " + phaseb_pad_left("lto", 9) + " " + phaseb_pad_left("pgo", 9) + "   best")
+    print("--------------------------------------------------------------")
+    md = list()
+    push(md, "# Benchmark results")
+    push(md, "")
+    push(md, "Best of 3 runs, on this machine. Every mode prints the same result for a benchmark, or the run stops.")
+    push(md, "")
+    push(md, "| bench | o2 | fast | lto | pgo | best |")
+    push(md, "|---|---|---|---|---|---")
+    for brow in rows:
+        boutputs = get(brow, "outputs", dict())
+        cells = list()
+        for mode in modes:
+            v = get(boutputs, as_text(mode), 0)
+            if kind_of(v) == "dict":
+                push(cells, format(as_float(get(v, "time", 0.0)) * 1000.0, "%.1f") + "ms")
+            else:
+                push(cells, "n/a")
+        best_mode = ""
+        best_time = -1.0
+        for mode in modes:
+            v = get(boutputs, as_text(mode), 0)
+            if kind_of(v) == "dict":
+                t = as_float(get(v, "time", 0.0))
+                if best_time < 0.0 or t < best_time:
+                    best_time = t
+                    best_mode = as_text(mode)
+        best = "n/a"
+        if best_mode != "":
+            best = best_mode + " (" + format(best_time * 1000.0, "%.1f") + "ms)"
+        bname = as_text(get(brow, "name", ""))
+        print(phaseb_pad_right(bname, 14) + " " + phaseb_pad_left(as_text(cells[0]), 9) + " " + phaseb_pad_left(as_text(cells[1]), 9) + " " + phaseb_pad_left(as_text(cells[2]), 9) + " " + phaseb_pad_left(as_text(cells[3]), 9) + "   " + best)
+        push(md, "| " + bname + " | " + as_text(cells[0]) + " | " + as_text(cells[1]) + " | " + as_text(cells[2]) + " | " + as_text(cells[3]) + " | " + best + " |")
+    serial_t = as_float(get(par_rows[0], "time", 0.0))
+    par_t = as_float(get(par_rows[1], "time", 0.0))
+    win = 0.0
+    if par_t != 0.0:
+        win = serial_t / par_t
+    print(phaseb_pad_right("parsum serial", 14) + " " + phaseb_pad_left(format(serial_t * 1000.0, "%.1f") + "ms", 9))
+    print(phaseb_pad_right("parsum parallel", 14) + " " + phaseb_pad_left(format(par_t * 1000.0, "%.1f") + "ms", 9) + "   " + format(win, "%.2f") + "x faster")
+    push(md, "")
+    push(md, "| parsum serial | " + format(serial_t * 1000.0, "%.1f") + "ms | | | | |")
+    push(md, "| parsum parallel | " + format(par_t * 1000.0, "%.1f") + "ms | | | | " + format(win, "%.2f") + "x faster |")
+    push(md, "")
+    push(md, "Notes: `-O3 -march=native` (--fast) is not always faster than -O2 on these benchmarks. LTO and PGO win on some and not on others. The parallel win is limited by how many cores this machine has; on a machine with more cores it is larger.")
+    write_file(bench_dir + "/RESULTS.md", join(md, "\n") + "\n")
+    print("")
+    print("wrote bench/RESULTS.md")
+    return 0
+
+def phaseb_debug(args: val) -> int:
+    trace = False
+    src_path = ""
+    if len(args) > 0:
+        src_path = as_text(args[0])
+    for a in args:
+        if as_text(a) == "--trace":
+            trace = True
+    if src_path == "" or not file_exists(src_path):
+        warn("roy: error: cannot find " + src_path + "\n  fix: give a program to debug, like `roy debug main.roy`")
+        return 1
+    src = read_file(src_path)
+    work = royc_tmp_dir("roy_dbg_")
+    make_dir(work)
+    bin_path = work + "/prog"
+    built = phaseb_build_flags(src, bin_path, path_dir(phaseb_abs(src_path)), src_path, "-O0 -g", False, False, list())
+    if not as_bool(get(built, "ok", False)):
+        warn("roy: error: " + as_text(get(built, "error", "")))
+        return as_int(get(built, "code", 1))
+    cmd = ""
+    if trace:
+        cmd = "ROY_TRACE=1 "
+    cmd = cmd + royc_quote(bin_path) + " < /dev/null"
+    r = run_command(cmd)
+    phaseb_print_exact(as_text(get(r, "out", "")))
+    phaseb_warn_exact(as_text(get(r, "err", "")))
+    return as_int(get(r, "code", 0))
+
+def phaseb_is_int_text(s: str) -> bool:
+    body = s
+    if starts_with(body, "-"):
+        body = substr(body, 1, len(body) - 1)
+    if len(body) == 0:
+        return False
+    for c in chars(body):
+        if not is_digit(as_text(c)):
+            return False
+    return True
+
+def phaseb_debugger(args: val, tool: str) -> int:
+    src_path = ""
+    rest = list()
+    for a in args:
+        if as_text(a) == "--batch":
+            push(rest, "__batch__")
+        elif src_path == "":
+            src_path = as_text(a)
+        else:
+            push(rest, as_text(a))
+    if src_path == "" or not file_exists(src_path):
+        warn("roy: error: cannot find " + src_path + "\n  fix: give a program to debug, like `roy " + tool + " main.roy`")
+        return 1
+    names = list()
+    if tool == "gdb":
+        push(names, "gdb")
+    else:
+        push(names, "lldb-18")
+        push(names, "lldb")
+    binary = ""
+    for n in names:
+        found = run_command("command -v " + as_text(n))
+        if as_int(get(found, "code", 1)) == 0 and len(strip(as_text(get(found, "out", "")))) > 0:
+            binary = strip(as_text(get(found, "out", "")))
+    if binary == "":
+        warn("roy: error: " + tool + " is not installed on this machine\n  fix: install " + tool + " first, then run `roy " + tool + " main.roy` again")
+        return 1
+    src = read_file(src_path)
+    work = royc_tmp_dir("roy_dbg_")
+    make_dir(work)
+    bin_path = work + "/prog"
+    built = phaseb_build_flags(src, bin_path, path_dir(phaseb_abs(src_path)), src_path, "-O0 -g", False, False, list())
+    if not as_bool(get(built, "ok", False)):
+        warn("roy: error: " + as_text(get(built, "error", "")))
+        return as_int(get(built, "code", 1))
+    batch = False
+    breaks = list()
+    batch_cmds = list()
+    for a in rest:
+        s = as_text(a)
+        if s == "__batch__":
+            batch = True
+        elif phaseb_is_int_text(s):
+            push(breaks, to_int(s))
+        else:
+            push(batch_cmds, s)
+    base = path_base(src_path)
+    script_lines = list()
+    if tool == "gdb":
+        for ln in breaks:
+            push(script_lines, "break " + base + ":" + to_text(as_int(ln)))
+        push(script_lines, "run")
+        for c in batch_cmds:
+            push(script_lines, as_text(c))
+        if batch:
+            push(script_lines, "quit")
+    else:
+        for ln in breaks:
+            push(script_lines, "breakpoint set --file " + base + " --line " + to_text(as_int(ln)))
+        push(script_lines, "run")
+        for c in batch_cmds:
+            push(script_lines, as_text(c))
+        if batch:
+            push(script_lines, "quit")
+    script_dir = royc_tmp_dir("roy_dbg_")
+    make_dir(script_dir)
+    script_path = script_dir + "/cmds.txt"
+    write_file(script_path, join(script_lines, "\n") + "\n")
+    cmd = ""
+    if tool == "gdb":
+        if batch:
+            cmd = royc_quote(binary) + " -batch -x " + royc_quote(script_path) + " " + royc_quote(bin_path)
+        else:
+            cmd = royc_quote(binary) + " -x " + royc_quote(script_path) + " --args " + royc_quote(bin_path)
+    else:
+        if batch:
+            cmd = royc_quote(binary) + " -b -s " + royc_quote(script_path) + " " + royc_quote(bin_path)
+        else:
+            cmd = royc_quote(binary) + " -s " + royc_quote(script_path) + " -- " + royc_quote(bin_path)
+    cmd = cmd + " < /dev/null"
+    r = run_command(cmd)
+    phaseb_print_exact(as_text(get(r, "out", "")))
+    phaseb_warn_exact(as_text(get(r, "err", "")))
+    return as_int(get(r, "code", 0))
+
+def phaseb_android(args: val) -> int:
+    name = ""
+    url = ""
+    ui = ""
+    assets = ""
+    package = ""
+    out = ""
+    i = 0
+    while i < len(args):
+        a = as_text(args[i])
+        if a == "--url" and i + 1 < len(args):
+            url = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--ui" and i + 1 < len(args):
+            ui = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--assets" and i + 1 < len(args):
+            assets = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--package" and i + 1 < len(args):
+            package = as_text(args[i + 1])
+            i = i + 2
+        elif a == "--out" and i + 1 < len(args):
+            out = as_text(args[i + 1])
+            i = i + 2
+        elif starts_with(a, "--"):
+            warn("roy: error: unknown option '" + a + "' for roy android\n  fix: use --url, --ui, --assets, --package or --out")
+            return 1
+        elif name == "":
+            name = a
+            i = i + 1
+        else:
+            warn("roy: error: roy android takes one name, got '" + a + "' too\n  fix: run: roy android <name> --url <url>")
+            return 1
+    if name == "":
+        warn("roy: error: roy android needs a name\n  fix: run: roy android <name> --url <url>")
+        return 1
+    first = substr(name, 0, 1)
+    name_ok = is_alpha(first)
+    for c in chars(name):
+        if not (is_alpha(as_text(c)) or is_digit(as_text(c)) or as_text(c) == "_"):
+            name_ok = False
+    if not name_ok:
+        warn("roy: error: '" + name + "' is not a good app name\n  fix: start with a letter, then letters, digits or _")
+        return 1
+    if ui != "" and url != "":
+        warn("roy: error: roy android takes --url or --ui, not both\n  fix: a WebView app loads a web address, a native app is built from a .roy file")
+        return 1
+    if ui == "" and url == "":
+        warn("roy: error: roy android needs a web address or a UI file\n  fix: run: roy android <name> --url http://127.0.0.1:18080/ or: roy android <name> --ui app.roy")
+        return 1
+    if ui != "":
+        warn("roy: error: '--ui' is not in the self-hosted CLI yet\n  fix: use the Python toolchain for android --ui")
+        return 2
+    if not starts_with(url, "http://") and not starts_with(url, "https://"):
+        warn("roy: error: '" + url + "' is not a web address\n  fix: start it with http:// or https://")
+        return 1
+    if package == "":
+        package = "com.example." + lower(name)
+    parts = split(package, ".")
+    pkg_ok = len(parts) >= 2
+    for part in parts:
+        p = as_text(part)
+        if len(p) == 0 or not is_alpha(substr(p, 0, 1)):
+            pkg_ok = False
+        for c in chars(p):
+            if not (is_alpha(as_text(c)) or is_digit(as_text(c)) or as_text(c) == "_"):
+                pkg_ok = False
+    if not pkg_ok:
+        warn("roy: error: '" + package + "' is not a good package name\n  fix: use a dotted name like com.example.notes")
+        return 1
+    if out == "":
+        out = name
+    if file_exists(out) and is_dir(out) and len(list_dir(out)) > 0:
+        warn("roy: error: the folder " + out + " already has files in it\n  fix: pick an empty folder with --out, or move it first")
+        return 1
+    theme = "Theme." + upper(substr(name, 0, 1)) + substr(name, 1, len(name) - 1)
+    pkg_path = replace(package, ".", "/")
+    files = dict()
+    files["settings.gradle"] = phaseb_android_settings()
+    files["build.gradle"] = phaseb_android_build()
+    files["gradle.properties"] = phaseb_android_gradle_props()
+    files["README.md"] = phaseb_android_readme_tpl()
+    files["app/build.gradle"] = phaseb_android_app_build()
+    files["app/proguard-rules.pro"] = phaseb_android_proguard()
+    files["app/src/main/AndroidManifest.xml"] = phaseb_android_manifest()
+    files["app/src/main/java/" + pkg_path + "/MainActivity.kt"] = phaseb_android_main_activity()
+    files["app/src/main/res/layout/activity_main.xml"] = phaseb_android_layout()
+    files["app/src/main/res/values/strings.xml"] = phaseb_android_strings()
+    files["app/src/main/res/values/themes.xml"] = phaseb_android_theme()
+    count = 0
+    for rel in keys(files):
+        content = as_text(get(files, as_text(rel), ""))
+        content = replace(content, "__NAME__", name)
+        content = replace(content, "__PACKAGE__", package)
+        content = replace(content, "__PKG_PATH__", pkg_path)
+        content = replace(content, "__THEME__", theme)
+        content = replace(content, "__URL__", url)
+        dest = out + "/" + as_text(rel)
+        run_command("mkdir -p " + royc_quote(path_dir(dest)))
+        write_file(dest, content)
+        count = count + 1
+    print("wrote " + to_text(count) + " files into " + out + "/")
+    print("the app loads " + url)
+    print("open it in Android Studio to build the APK; run the Roy web app first, and use a LAN address for a phone")
+    return 0

@@ -1,0 +1,3 @@
+import "lib/greet.roy"
+check(message("Roy") is "hi, Roy", "imported function")
+say message("Roy")

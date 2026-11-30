@@ -1,0 +1,15 @@
+# Split a loop across threads. Each iteration writes its own slot, so no
+# two threads share a value. A parallel for cannot break or return, and it
+# only walks a range, never a collection.
+#
+#   roy run examples/parallel.roy
+#   OMP_NUM_THREADS=2 roy run examples/parallel.roy
+
+n = 1000000
+a = floats(n)
+out = floats(n)
+for i in range(n):
+    a[i] = i * 0.5
+parallel for i in range(n):
+    out[i] = a[i] * 2.0 + 1.0
+print(out[n - 1])

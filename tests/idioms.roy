@@ -1,0 +1,28 @@
+# idioms.roy - syntax a model may carry over from other languages, accepted as-is.
+# && || !  true false  else if  and a trailing semicolon all still compile.
+
+set n to 0
+n = n + 1;
+check(n is 1, "trailing semicolon")
+
+check(1 < 2 && 2 < 3, "&& means and")
+check(False || True, "|| means or")
+check(!False, "! means not")
+check(!(1 is 2), "! with brackets")
+
+if n is 1:
+    say "one"
+else if n is 2:
+    say "two"
+otherwise:
+    say "other"
+
+set flag to true
+if flag: check(true, "lowercase true")
+set off to false
+if not off: check(true, "lowercase false")
+
+# mixing and/or needs brackets, so this line is explicit
+check((1 is 1 and 2 is 2) or False, "bracketed and/or")
+
+say "idioms ok"

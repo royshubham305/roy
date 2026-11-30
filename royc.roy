@@ -1,0 +1,185 @@
+# The self hosting compiler driver, stage 4 phase A.
+# Recipes only, no top level code runs on import, so another program
+# can import this file without the driver doing anything by itself.
+# It lexes, parses, splices and generates C through the stage 3 port,
+# picks a C compiler the way Python build does, builds a binary with
+# it, and runs the binary. Every recipe that can fail gives back a
+# result record {"ok", "value", "error", "code"} instead of stopping,
+# so the caller can print the error and exit with the right code.
+# Exit codes match Python exactly: 0 worked, 1 the program needs a
+# fix, 2 the command was wrong, 3 the program itself failed, 4 a
+# check failed, 5 a file was missing.
+import "bootstrap/checkgen.roy"
+
+def royc_quote(s: str) -> str:
+    q = "'"
+    inner = replace(s, q, q + "\\" + q + q)
+    return q + inner + q
+
+def royc_error_text(problems: val, note: str) -> str:
+    parts = list()
+    for p in problems:
+        line = as_int(get(p, "line", 0))
+        msg = as_text(get(p, "message", ""))
+        if line != 0 and not starts_with(msg, "line "):
+            msg = "line " + to_text(line) + ": " + msg
+        f = as_text(get(p, "file", ""))
+        if f != "":
+            msg = msg + "  (in " + f + ")"
+        push(parts, msg)
+        hint = as_text(get(p, "hint", ""))
+        if hint != "":
+            push(parts, "  fix: " + hint)
+    if len(problems) > 1:
+        tail = to_text(len(problems)) + " problems to fix"
+        if note != "":
+            tail = tail + " - " + note
+        push(parts, tail)
+    return join(parts, "\n")
+
+def royc_splice_wrap() -> val:
+    st = g_state()
+    main_stmts = recall("roy_cd_stmts")
+    main_lines = recall("roy_cd_lines")
+    main_path = as_text(recall("roy_cd_path"))
+    base_dir = as_text(recall("roy_cd_basedir"))
+    return g_splice(st, main_stmts, main_lines, main_path, base_dir)
+
+def royc_compile_source(src: str, base_dir: str, src_name: str) -> val:
+    lexed = lex_roy(src)
+    parsed = parse_tokens(get(lexed, "toks", list()))
+    probs = list()
+    for lp in get(lexed, "problems", list()):
+        push(probs, lp)
+    for pe in get(parsed, "errors", list()):
+        push(probs, pe)
+    if len(probs) > 0:
+        st = new_gen_state(list(), dict(), src_name)
+        diags = g_combine_list(st, probs)
+        return {"ok": False, "value": "", "error": royc_error_text(diags, "one error per line, in file order"), "code": 1}
+    st = new_gen_state(list(), dict(), src_name)
+    store("roy_gen_state", st)
+    store("roy_cd_stmts", get(parsed, "stmts", list()))
+    store("roy_cd_lines", get(parsed, "lines", dict()))
+    store("roy_cd_path", src_name)
+    store("roy_cd_basedir", base_dir)
+    r = attempt(royc_splice_wrap)
+    if not as_bool(get(r, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            return {"ok": False, "value": "", "error": royc_error_text(diags, "one error per line, in file order"), "code": 1}
+        prob = {"line": as_int(get(st, "last_line", 0)), "file": as_text(get(st, "file", "")), "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+        return {"ok": False, "value": "", "error": royc_error_text([prob], ""), "code": 1}
+    spliced = get(r, "value", dict())
+    result = gen_roy_c(get(spliced, "stmts", list()), get(spliced, "lines", dict()), src_name)
+    probs2 = get(result, "problems", list())
+    if len(probs2) > 0:
+        return {"ok": False, "value": "", "error": royc_error_text(probs2, "fix them in file order; a later one can be caused by an earlier line"), "code": 1}
+    return {"ok": True, "value": as_text(get(result, "c", "")), "error": "", "code": 0}
+
+def royc_read_source(path: str) -> val:
+    if not file_exists(path):
+        err = "cannot find '" + path + "'" + "\n  fix: check the name, or start a new script with `roy new`"
+        return {"ok": False, "value": "", "error": err, "code": 5}
+    if is_dir(path):
+        return {"ok": False, "value": "", "error": "cannot read '" + path + "'", "code": 5}
+    check = run_command("test -r " + royc_quote(path))
+    if as_int(get(check, "code", 1)) != 0:
+        return {"ok": False, "value": "", "error": "cannot read '" + path + "'", "code": 5}
+    return {"ok": True, "value": read_file(path), "error": "", "code": 0}
+
+def royc_pick_compiler() -> val:
+    forced = env_var("ROY_CC")
+    if len(forced) > 0:
+        return {"cc": forced, "is_tcc": path_base(forced) == "tcc", "rule": "ROY_CC"}
+    names = ["cc", "gcc", "clang", "tcc"]
+    i = 0
+    while i < len(names):
+        name = as_text(names[i])
+        found = run_command("command -v " + name)
+        if as_int(get(found, "code", 1)) == 0:
+            path = strip(as_text(get(found, "out", "")))
+            if len(path) > 0:
+                return {"cc": path, "is_tcc": name == "tcc", "rule": name}
+        i = i + 1
+    cand = path_dir(arg(0)) + "/bin/tcc"
+    if file_exists(cand):
+        return {"cc": cand, "is_tcc": True, "rule": "bin-next-to-arg0"}
+    if file_exists("roy/bin/tcc"):
+        return {"cc": "roy/bin/tcc", "is_tcc": True, "rule": "roy-bin"}
+    return {"cc": "cc", "is_tcc": False, "rule": "fallback"}
+
+def royc_tmp_dir(prefix: str) -> str:
+    seed(to_int(now() * 1000))
+    return tmp_dir() + "/" + prefix + uuid()
+
+def royc_build(src: str, out_path: str, base_dir: str, src_name: str, opt: str) -> val:
+    compiled = royc_compile_source(src, base_dir, src_name)
+    if not as_bool(get(compiled, "ok", False)):
+        return {"ok": False, "error": as_text(get(compiled, "error", "")), "code": 1, "c_path": ""}
+    c = as_text(get(compiled, "value", ""))
+    work = royc_tmp_dir("roy_")
+    make_dir(work)
+    c_path = work + "/out.c"
+    write_file(c_path, c)
+    pick = royc_pick_compiler()
+    cc = as_text(get(pick, "cc", "cc"))
+    is_tcc = as_bool(get(pick, "is_tcc", False))
+    if is_tcc and contains(c, "#include <regex.h>"):
+        err = "this program uses regex, which TinyCC cannot build" + "\n  fix: install gcc or clang, or run it with ROY_CC=cc"
+        return {"ok": False, "error": err, "code": 1, "c_path": ""}
+    extra = ""
+    if is_tcc:
+        extra = extra + " -DROY_THREAD="
+        tcc_lib = path_dir(cc) + "/lib/tcc"
+        if file_exists(tcc_lib + "/include/stddef.h"):
+            extra = extra + " -B" + tcc_lib
+    else:
+        if contains(c, "#pragma omp"):
+            extra = extra + " -fopenmp"
+    if contains(c, "roy_tls_wrap"):
+        extra = extra + " -lssl -lcrypto"
+    if contains(c, "sqlite3_open"):
+        if file_exists("/usr/lib/x86_64-linux-gnu/libsqlite3.so.0"):
+            extra = extra + " /usr/lib/x86_64-linux-gnu/libsqlite3.so.0"
+        elif file_exists("/usr/lib/aarch64-linux-gnu/libsqlite3.so.0"):
+            extra = extra + " /usr/lib/aarch64-linux-gnu/libsqlite3.so.0"
+        elif file_exists("/usr/lib/libsqlite3.so.0"):
+            extra = extra + " /usr/lib/libsqlite3.so.0"
+        elif file_exists("/usr/local/lib/libsqlite3.so.0"):
+            extra = extra + " /usr/local/lib/libsqlite3.so.0"
+        else:
+            extra = extra + " -lsqlite3"
+    if is_tcc:
+        cmd = royc_quote(cc) + " -std=c99 -o " + royc_quote(out_path) + " " + royc_quote(c_path) + " -lm -lpthread" + extra
+    else:
+        cmd = royc_quote(cc) + " " + opt + " -std=c99 -fwrapv -o " + royc_quote(out_path) + " " + royc_quote(c_path) + " -lm -lpthread" + extra
+    r = run_command(cmd)
+    if as_int(get(r, "code", 1)) != 0 and not is_tcc:
+        cmd2 = replace(cmd, " -fwrapv", "")
+        r = run_command(cmd2)
+    if as_int(get(r, "code", 1)) != 0:
+        return {"ok": False, "error": "C compilation failed:" + "\n" + as_text(get(r, "err", "")), "code": 1, "c_path": ""}
+    return {"ok": True, "error": "", "code": 0, "c_path": c_path}
+
+def royc_run_binary(bin_path: str, script_args: val) -> val:
+    cmd = royc_quote(bin_path)
+    i = 0
+    while i < len(script_args):
+        cmd = cmd + " " + royc_quote(as_text(script_args[i]))
+        i = i + 1
+    cmd = cmd + " < /dev/null"
+    r = run_command(cmd)
+    return {"code": as_int(get(r, "code", -1)), "out": as_text(get(r, "out", "")), "err": as_text(get(r, "err", ""))}
+
+def royc_run_source(src: str, base_dir: str, src_name: str, script_args: val) -> val:
+    work = royc_tmp_dir("roy_bin_")
+    make_dir(work)
+    out = work + "/prog"
+    built = royc_build(src, out, base_dir, src_name, "-O2")
+    if not as_bool(get(built, "ok", False)):
+        return built
+    return royc_run_binary(out, script_args)
+
+def royc_emit_source(src: str, base_dir: str, src_name: str) -> val:
+    return royc_compile_source(src, base_dir, src_name)

@@ -1,0 +1,3 @@
+r = run_command("echo hello")
+say get(r, "code", 9)
+say get(r, "out", "?")

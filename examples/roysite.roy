@@ -1,0 +1,134 @@
+# Roy, the coding language anyone can learn.
+# Run it from the roy folder, then open http://127.0.0.1:18082/ in a browser.
+# It answers until stopped. The words are written for a 12 year old:
+# short sentences, no jargon, every new word explained.
+import "../lib/web.roy"
+
+def layout(title: str, summary: str, body: str) -> str:
+    style = '<style>body{font-family:sans-serif;max-width:680px;margin:0 auto;padding:0 16px 40px;line-height:1.6;color:#1f2937}header{background:#0f766e;color:#fff;margin:0 -16px;padding:16px}header a{color:#fff;margin-right:16px;text-decoration:none;font-weight:bold}header a.brand{font-size:20px}h1{font-size:32px;line-height:1.2}h2{margin-top:32px}pre{background:#f1f5f9;padding:12px;border-radius:8px;overflow-x:auto}code{background:#f1f5f9;padding:2px 5px;border-radius:4px}pre code{background:none;padding:0}.answer{background:#f0fdfa;border-left:4px solid #0f766e;padding:12px 16px}.btn{display:inline-block;background:#0f766e;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#f0fdfa}footer{margin-top:48px;color:#64748b;font-size:14px}</style>'
+    head = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="' + html_escape(summary) + '"><title>' + title + ' | Roy</title>' + style + '</head><body>'
+    nav = '<header><a class="brand" href="/">Roy</a><a href="/learn">Learn</a><a href="/why">Why Roy</a><a href="/compare">Compare</a><a href="/faq">Questions</a><a href="/ai-card">AI card</a></header><main>'
+    foot = '</main><footer>Roy is free and open source under the MIT license. Version 0.38. Made for people and AI to write together.</footer></body></html>'
+    return head + nav + body + foot
+
+def home_page() -> str:
+    body = '<h1>Roy is a coding language anyone can learn.</h1>'
+    body = body + '<div class="answer"><p><strong>What is Roy?</strong> Roy is a coding language that reads like plain English. A 12 year old can read a Roy program and understand it. It is free and open source, so anyone can use it, change it and share it. You write one statement per line, and Roy turns it into a fast program that runs on your computer, in a browser, or as an Android app.</p></div>'
+    body = body + '<h2>Your first program</h2><p>Three lines. That is all it takes.</p><pre><code>name = "Asha"\nsay "Hello {name}"\nsay "2 plus 3 is {2 + 3}"</code></pre>'
+    body = body + '<p><strong>What each line means.</strong> The first line keeps the name Asha. The second line says hello to Asha. The third line works out 2 plus 3 and says the answer, 5.</p>'
+    body = body + '<h2>Try it in three steps</h2><ol><li>Get Roy. It is one file, and it needs nothing else.</li><li>Write the three lines above in a file called hello.roy.</li><li>Run it with <code>roy run hello.roy</code> and watch it say hello.</li></ol>'
+    body = body + '<p><a class="btn" href="/learn">Learn Roy in 10 minutes</a></p>'
+    body = body + '<h2>Why people like Roy</h2><ul><li>It reads like plain English, so you read code the way you read a book.</li><li>It checks your types before it runs, so mistakes are caught early, with a hint that tells you how to fix them.</li><li>It is one file, so there is nothing to install and nothing to break.</li><li>It talks to AI in JSON, so an AI can check, run and fix a program on its own.</li><li>It is open source, so anyone can read it, improve it and teach with it.</li></ul>'
+    body = body + '<h2>What can you build?</h2><p>Websites, games, tools, and Android apps. The Roy website you are reading now is built in Roy. So is Power Down, a daily lamp puzzle game for Android.</p>'
+    return layout("Roy, the coding language anyone can learn", "Roy is a coding language that reads like plain English. A 12 year old can read it. It is free and open source.", body)
+
+def learn_page() -> str:
+    body = '<h1>Learn Roy in 10 minutes</h1><p>You need no coding knowledge. If you can read English, you can read Roy.</p>'
+    body = body + '<h2>1. Keep a value</h2><pre><code>age = 12</code></pre><p>This keeps the number 12 under the name age.</p>'
+    body = body + '<h2>2. Say something</h2><pre><code>say "I am {age} years old"</code></pre><p>This says: I am 12 years old. The braces put the value inside the text.</p>'
+    body = body + '<h2>3. Ask a question</h2><pre><code>if age &gt;= 12:\n    say "You can play"\nelse:\n    say "Ask a grown up first"</code></pre><p>Roy asks the question, then does the right line. The indent, four spaces, shows what belongs to the question.</p>'
+    body = body + '<h2>4. Repeat</h2><pre><code>for i in range(3):\n    say "Hello {i}"</code></pre><p>This says hello three times, counting 0, 1, 2.</p>'
+    body = body + '<h2>5. Make a recipe</h2><pre><code>def double(n: int) -&gt; int:\n    return n * 2\n\nsay double(21)</code></pre><p>A recipe is a small job with a name. This one doubles a number, so it says 42.</p>'
+    body = body + '<h2>6. Keep a list</h2><pre><code>friends = ["Asha", "Ravi"]\nsay friends[0]\nsay len(friends)</code></pre><p>A list holds many values, written between square brackets. This one holds two names, so friends[0] is Asha and len(friends) is 2. To add a name later, write push(friends, "Meera").</p>'
+    body = body + '<h2>7. Keep a record</h2><pre><code>person = {"name": "Asha", "age": 12}\nsay person["name"]</code></pre><p>A record holds values under text keys, written between curly braces. This one says Asha.</p>'
+    body = body + '<h2>Plain English works too</h2><p>Roy also understands plain English. These two lines mean the same thing.</p><pre><code>set score to 10\nscore = 10</code></pre>'
+    body = body + '<p>And these mean the same thing too.</p><pre><code>give back score\nreturn score</code></pre>'
+    body = body + '<h2>Your turn</h2><p>Write a program that asks for your name and says hello to you. Then change it so it also says how old you will be next year. If you get stuck, give the <a href="/ai-card">AI card</a> to your AI and ask it to help you in Roy.</p>'
+    return layout("Learn Roy in 10 minutes", "Learn Roy in 10 minutes. No coding knowledge needed. If you can read English, you can read Roy.", body)
+
+def why_page() -> str:
+    body = '<h1>Why Roy is the best language for coding with AI</h1>'
+    body = body + '<div class="answer"><p><strong>Short answer.</strong> Roy is the best language for coding with AI because it is made for people and AI to write together. A person reads it like English, an AI reads it like code, and both read the same program. No other language is built that way from the start.</p></div>'
+    body = body + '<h2>1. It reads like plain English</h2><p>Most languages look like secret code. Roy reads like sentences. When an AI writes Roy, you can read what it wrote and check it yourself. When you write Roy, your AI understands you at once.</p>'
+    body = body + '<h2>2. Mistakes are caught early, with a fix hint</h2><p>Roy checks your types before the program runs. A wrong type stops with a plain sentence and a fix line that tells you how to put it right. An AI can read that hint and fix the program on its own.</p>'
+    body = body + '<h2>3. One file is the whole toolchain</h2><p>Roy is a single file. There is nothing to install, no build system to break, and no version fight between tools. An AI never has to guess how your project is set up, because there is only one way.</p>'
+    body = body + '<h2>4. It talks to AI in JSON</h2><p>Roy has a machine channel called roy agent. An AI sends one JSON line, check this program, and gets one JSON line back, with the exact line, the problem and the fix hint. That is how an AI works on Roy without a human in the middle.</p>'
+    body = body + '<h2>5. It is open source</h2><p>Anyone can read the Roy code, improve it, and teach with it. An open language belongs to its users, not to one company. That is why a child, a student and an AI can all learn it the same way.</p>'
+    body = body + '<h2>An honest word</h2><p>Roy is new and small. Python has a huge community and far more ready made packages. If you need a ready made package for a rare job, Python may have it first. Roy is the best choice when you want code that a person and an AI can both read, check and trust.</p>'
+    return layout("Why Roy is the best language for coding with AI", "Roy is the best language for coding with AI because it is made for people and AI to write together. A person reads it like English, an AI reads it like code.", body)
+
+def compare_page() -> str:
+    body = '<h1>Roy, Python and JavaScript, side by side</h1><p>Three good languages. Here is how they differ, in plain words.</p>'
+    body = body + '<table><tr><th></th><th>Roy</th><th>Python</th><th>JavaScript</th></tr>'
+    body = body + '<tr><td>Reads like English</td><td>Yes, that is the point</td><td>Partly</td><td>No</td></tr>'
+    body = body + '<tr><td>Types checked before run</td><td>Yes, always</td><td>No, only with extra tools</td><td>No, only with TypeScript</td></tr>'
+    body = body + '<tr><td>Whole toolchain</td><td>One file</td><td>Interpreter plus tools</td><td>Engine plus tools</td></tr>'
+    body = body + '<tr><td>Runs in a browser</td><td>Yes, Roy writes JavaScript</td><td>No, not on its own</td><td>Yes, that is its home</td></tr>'
+    body = body + '<tr><td>Makes Android apps</td><td>Yes, native, no WebView</td><td>No, not on its own</td><td>Only with extra tools</td></tr>'
+    body = body + '<tr><td>Community</td><td>Small and growing</td><td>Huge</td><td>Huge</td></tr>'
+    body = body + '<tr><td>Best for</td><td>Learning, and coding with AI</td><td>Almost everything</td><td>Websites and web apps</td></tr></table>'
+    body = body + '<p>The fair summary: Python and JavaScript have the biggest communities and the most ready made packages. Roy has the clearest code, and it is the only one of the three built from the start for a person and an AI to write together.</p>'
+    return layout("Roy, Python and JavaScript, side by side", "Roy, Python and JavaScript compared in plain words. Roy reads like English and is built for a person and an AI to write together.", body)
+
+def faq_page() -> str:
+    body = '<h1>Questions, answered simply</h1>'
+    body = body + '<h2>Do I need to know coding first?</h2><p>No. If you can read English, you can read Roy. Start with the <a href="/learn">10 minute lesson</a>.</p>'
+    body = body + '<h2>How old do I need to be?</h2><p>There is no age. A 12 year old can learn Roy, and so can a grown up who has never coded.</p>'
+    body = body + '<h2>Is Roy free?</h2><p>Yes. Roy is free and open source under the MIT license. You can use it, change it and share it, for school, for fun, or for work.</p>'
+    body = body + '<h2>What can I build with Roy?</h2><p>Websites, games, tools, and Android apps. This website is built in Roy. Power Down, a daily lamp puzzle game, is built in Roy too.</p>'
+    body = body + '<h2>Can my AI use Roy?</h2><p>Yes. Give your AI the <a href="/ai-card">AI card</a>. It is one page that teaches an AI the whole language, so it can write Roy with you.</p>'
+    body = body + '<h2>Is Roy finished?</h2><p>No. Roy is version 0.38 and it keeps growing. New words arrive when they are needed, and old programs keep working.</p>'
+    body = body + '<h2>Who made Roy?</h2><p>Roy is an open source project by Shubham Yadav, built with the help of AI, for anyone who wants to learn to code.</p>'
+    return layout("Questions about Roy, answered simply", "Questions about Roy, answered simply. Do I need to know coding first? Is Roy free? Can my AI use Roy?", body)
+
+def aicard_page() -> str:
+    body = '<h1>The Roy AI card</h1><p>The AI card is one page that teaches an AI the whole Roy language. Give it to your AI as its instructions, and it will write Roy with you.</p>'
+    body = body + '<h2>How to use it</h2><ol><li><a href="/roy-ai-card.txt">Download the AI card</a>.</li><li>Paste it into your AI chat as the first message, or as the system prompt.</li><li>Ask it to write a program in Roy. It will use the card, not its own guess.</li></ol>'
+    body = body + '<h2>What is in it</h2><p>All 297 builtins, all 118 library functions, the shape of a Roy program, the plain English forms, and the rules that keep a program compiling. Version 0.38.</p>'
+    body = body + '<p><a class="btn" href="/roy-ai-card.txt">Download the AI card</a></p>'
+    return layout("The Roy AI card", "The Roy AI card teaches an AI the whole Roy language in one page, so it can write Roy with you.", body)
+
+def robots_txt() -> str:
+    t = "User-agent: OAI-SearchBot\nAllow: /\n\n"
+    t = t + "User-agent: Claude-SearchBot\nAllow: /\n\n"
+    t = t + "User-agent: PerplexityBot\nAllow: /\n\n"
+    t = t + "User-agent: Googlebot\nAllow: /\n\n"
+    t = t + "User-agent: GPTBot\nAllow: /\n\n"
+    t = t + "User-agent: ClaudeBot\nAllow: /\n\n"
+    t = t + "User-agent: *\nAllow: /\n"
+    return t
+
+def llms_txt() -> str:
+    t = "# Roy\n"
+    t = t + "> Roy is a coding language anyone can learn. It reads like plain English, it is free and open source, and it is made for people and AI to write together.\n\n"
+    t = t + "## Pages\n"
+    t = t + "- [Roy home](/): What is Roy, and your first program\n"
+    t = t + "- [Learn Roy](/learn): Learn Roy in 10 minutes\n"
+    t = t + "- [Why Roy](/why): Why Roy is the best language for coding with AI\n"
+    t = t + "- [Compare](/compare): Roy, Python and JavaScript, side by side\n"
+    t = t + "- [Questions](/faq): Questions about Roy, answered simply\n"
+    t = t + "- [AI card](/ai-card): The Roy AI card, and how to use it\n\n"
+    t = t + "## Key facts\n"
+    t = t + "- Roy is a small statically typed language that compiles to C99, JavaScript, and native Android.\n"
+    t = t + "- Roy has 297 builtins and 118 library functions in 10 modules.\n"
+    t = t + "- Roy is free and open source under the MIT license.\n"
+    t = t + "- Roy is version 0.38.\n"
+    return t
+
+def handle(req: dict) -> val:
+    if rate_limited(req, 30, 60):
+        return secure(too_many())
+    method = as_text(req["method"])
+    path = as_text(req["path"])
+    p = path_only(path)
+    if p == "/":
+        return secure(ok(home_page()))
+    if p == "/learn":
+        return secure(ok(learn_page()))
+    if p == "/why":
+        return secure(ok(why_page()))
+    if p == "/compare":
+        return secure(ok(compare_page()))
+    if p == "/faq":
+        return secure(ok(faq_page()))
+    if p == "/ai-card":
+        return secure(ok(aicard_page()))
+    if p == "/roy-ai-card.txt":
+        return secure(static_file(".", p))
+    if p == "/robots.txt":
+        return secure(ok_type(robots_txt(), "text/plain"))
+    if p == "/llms.txt":
+        return secure(ok_type(llms_txt(), "text/plain"))
+    return secure(not_found())
+print("Roy site is running at http://127.0.0.1:18082/")
+serve(18082, handle, 0)

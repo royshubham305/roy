@@ -1,0 +1,14 @@
+# hello.roy - the usual first program
+print("hello, world")
+
+name = "Roy"
+n = 3
+print(name, "speaks", n, "languages")
+
+pi = 3.14159
+print("pi is about", pi)
+print("pi rounded is", pi + 0.0)
+
+print("is pi > 3?", pi > 3)
+print("string joining:", "one " + 1 + " two " + 2)
+print("length of name:", len(name))

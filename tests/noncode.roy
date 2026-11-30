@@ -1,0 +1,23 @@
+# noncode.roy - the gentlest words, for people who have never programmed.
+# make ... be ...   put ... into ...   show me ...
+
+make score be 10
+put score + 5 into score
+check(score is 15, "make and put")
+
+make name = "ada"
+check(name is "ada", "make with an equals sign")
+
+set total to 0
+for i in 1..4:
+    put total + i into total
+check(total is 10, "put inside a loop")
+
+make greeting be "hello"
+show me greeting
+check(greeting starts with "he", "made text works with words")
+
+make pair be 3
+check(pair * 2 is 6, "made number does arithmetic")
+
+say "noncode ok"

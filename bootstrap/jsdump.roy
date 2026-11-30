@@ -1,0 +1,71 @@
+# The JavaScript codegen dump: lexes and parses a Roy file, splices
+# its imports, runs the Roy JavaScript codegen, and either writes
+# the JavaScript to the output file or prints the problems, one ERR
+# line each, in the shape the Python driver prints. Usage:
+#   roy run bootstrap/jsdump.roy <file.roy> <out.js>
+import "jsgen.roy"
+
+def esc_dump(s: str) -> str:
+    out = replace(s, "\\", "\\\\")
+    out = replace(out, "\n", "\\n")
+    out = replace(out, "\r", "\\r")
+    out = replace(out, "\t", "\\t")
+    out = replace(out, "|", "\\p")
+    return out
+
+def print_problem(p: val, main_path: str) -> val:
+    f = as_text(get(p, "file", ""))
+    if f == "":
+        f = main_path
+    line = as_int(get(p, "line", 0))
+    line_text = ""
+    if line != 0:
+        line_text = to_text(line)
+    msg = as_text(get(p, "message", ""))
+    if line != 0 and not starts_with(msg, "line "):
+        msg = "line " + to_text(line) + ": " + msg
+    say "ERR|" + esc_dump(f) + "|" + line_text + "|" + esc_dump(msg) + "|" + esc_dump(as_text(get(p, "hint", "")))
+    return ""
+
+def main() -> val:
+    path = arg(0)
+    out_path = arg(1)
+    src = read_file(path)
+    lexed = lex_roy(src)
+    parsed = parse_tokens(get(lexed, "toks", list()))
+    probs = list()
+    for lp in get(lexed, "problems", list()):
+        push(probs, lp)
+    for pe in get(parsed, "errors", list()):
+        push(probs, pe)
+    if len(probs) > 0:
+        st = new_js_state(list())
+        diags = j_combine_list(st, probs)
+        for d in diags:
+            print_problem(d, path)
+        return ""
+    st = new_js_state(get(parsed, "stmts", list()))
+    store("roy_js_state", st)
+    store("roy_js_splice_stmts", get(parsed, "stmts", list()))
+    store("roy_js_splice_path", path)
+    store("roy_js_splice_basedir", path_dir(path))
+    r = attempt(js_splice_run)
+    if not as_bool(get(r, "ok", False)):
+        diags = get(st, "last_diagnostics", list())
+        if len(diags) > 0:
+            for d in diags:
+                print_problem(d, path)
+        else:
+            prob = {"line": as_int(get(st, "last_line", 0)), "file": as_text(get(st, "file", "")), "message": as_text(get(r, "error", "")), "hint": as_text(get(st, "last_hint", ""))}
+            print_problem(prob, path)
+        return ""
+    result = gen_roy_js(get(r, "value", list()))
+    probs2 = get(result, "problems", list())
+    if len(probs2) > 0:
+        for d in probs2:
+            print_problem(d, path)
+        return ""
+    write_file(out_path, as_text(get(result, "js", "")))
+    return ""
+
+main()

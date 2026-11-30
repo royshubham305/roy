@@ -1,0 +1,1101 @@
+# The Roy parser, written in Roy. Stage 2 of the bootstrap.
+# It reads the token records from bootstrap/lexer.roy and builds the same
+# statement and expression nodes the Python Parser builds, so a dump of
+# its output can be diffed against the Python parser, node for node.
+#
+# A node is a list. The first item is the tag, the rest are the parts:
+# ["assign", name, value], ["bin", "+", left, right], ["def", name,
+# params, ret, body]. A missing value is ["__none__"]: a return with no
+# value, a recipe with no return type, an if with no else body.
+#
+# Errors work the way the Python parser works: a recipe that finds a
+# mistake calls p_fail, which stops the parse the way fail() stops a
+# program. stmt_checked catches the failure with attempt(), records the
+# problem, skips to the next statement and carries on, so one pass
+# reports every mistake. The parser state is one record, passed as a
+# value to every recipe, and it also lives in the store under
+# "roy_parse_state" so the zero argument recipe attempt() needs can
+# reach it.
+
+def p_tables() -> dict:
+    hints = dict()
+    hints["be"] = "assignment is `let x be 5`, `let x = 5`, or `x = 5`"
+    hints["to"] = "assignment is `set x to 5`; counted loops are `for i in 1..10:`"
+    hints["in"] = "a for loop is `for i in range(10):` or `for i in 1..10:`"
+    hints[":"] = "a block header ends with `:` and its body is indented 4 spaces"
+    hints["NEWLINE"] = "one statement per line; split this line"
+    hints["INDENT"] = "the line after a `:` header must be indented 4 spaces"
+    hints["("] = "calls and definitions take parentheses: `f(x)`"
+    hints[")"] = "unbalanced parentheses"
+    hints["]"] = "unbalanced brackets"
+    hints["with"] = "define a function as `define f with x:` or `f(x):`"
+    foreign = dict()
+    foreign["None"] = "Roy has no null: give the name a real value, or keep a bool such as `found`"
+    foreign["null"] = "Roy has no null: give the name a real value, or keep a bool such as `found`"
+    foreign["nil"] = "Roy has no null: give the name a real value"
+    foreign["undefined"] = "Roy has no undefined: every name is typed on first use"
+    foreign["NaN"] = "there is no NaN value; check before dividing"
+    foreign["class"] = "Roy has no classes: a recipe (`def`) plus plain values"
+    foreign["self"] = "Roy has no classes and no `self`; pass values as arguments"
+    foreign["this"] = "Roy has no classes and no `this`; pass values as arguments"
+    foreign["new"] = "no classes, so no `new`; build values directly"
+    foreign["try"] = "Roy has no exceptions: run it with attempt(f) and read the record it gives back (ok, value, error)"
+    foreign["except"] = "Roy has no exceptions: attempt(f) gives back a record, read its error field"
+    foreign["catch"] = "Roy has no exceptions: attempt(f) gives back a record, read its error field"
+    foreign["finally"] = "use defer(clean_up): it runs when the recipe returns, or when an error unwinds it"
+    foreign["raise"] = "stop with a sentence using fail('what went wrong'), and catch it with attempt(f)"
+    foreign["throw"] = "stop with a sentence using fail('what went wrong'), and catch it with attempt(f)"
+    foreign["lambda"] = "a lambda is written with =>, not the word lambda: map(xs, x => x * 2), where a function name goes, or write a small recipe: `double(x): return x * 2`"
+    foreign["yield"] = "Roy has no generators: fill an array with `ints(n)`"
+    foreign["async"] = "async(f) runs f on a thread and gives back a future number"
+    foreign["await"] = "await(f) waits for a future and gives back the value it made"
+    foreign["struct"] = "a struct is made with struct(\"Name\", pairs): see `roy prompt`"
+    foreign["defer"] = "defer(clean_up) runs clean_up when the recipe returns"
+    foreign["enum"] = "use number constants: `set RED to 0`"
+    foreign["interface"] = "Roy has no interfaces"
+    foreign["var"] = "declare with `x = 5`, `set x to 5`, `let x be 5` or `make x be 5`"
+    foreign["const"] = "Roy has no const: just never reassign the name"
+    foreign["function"] = "define a recipe with `def f(a):` or `f(a):`"
+    foreign["fn"] = "define a recipe with `def f(a):` or `f(a):`"
+    foreign["func"] = "define a recipe with `def f(a):` or `f(a):`"
+    foreign["printf"] = "print with `say a, b`, `show a, b` or `print(a, b)`"
+    foreign["console"] = "print with `say a, b`, `show a, b` or `print(a, b)`"
+    foreign["echo"] = "print with `say a, b`"
+    foreign["input"] = "read with `ask 'question? '` or `read_line()`"
+    foreign["toString"] = "convert with `to_text(x)`"
+    foreign["parseInt"] = "convert with `to_int(text)`"
+    foreign["parseFloat"] = "convert with `to_float(text)`"
+    foreign["length"] = "use `len(x)`; arrays have no `.length`"
+    foreign["push"] = "arrays are fixed size: `a = ints(n)` then fill it"
+    foreign["append"] = "arrays are fixed size: `a = ints(n)` then fill it"
+    foreign["String"] = "text helpers are builtins: `upper`, `lower`, `strip`, `contains`, `to_text`"
+    foreign["Math"] = "math helpers are builtins: `sqrt`, `pow`, `abs`, `floor`"
+    foreign["System"] = "system helpers are builtins: `env_var`, `sleep`, `exit`"
+    foreign_stmt = ["class", "try", "except", "finally", "raise", "throw", "lambda", "yield", "enum", "interface", "public", "private", "protected", "static", "function", "fn", "const", "switch", "echo", "printf", "console", "package", "namespace", "use", "template", "typedef", "union", "goto", "impl", "trait", "extends", "implements", "super", "self", "this"]
+    english_types = dict()
+    english_types["number"] = "int"
+    english_types["integer"] = "int"
+    english_types["decimal"] = "float"
+    english_types["float"] = "float"
+    english_types["text"] = "str"
+    english_types["string"] = "str"
+    english_types["truth"] = "bool"
+    english_types["boolean"] = "bool"
+    english_types["numbers"] = "[int]"
+    english_types["decimals"] = "[float]"
+    english_types["words"] = "[str]"
+    english_types["flags"] = "[bool]"
+    english_types["record"] = "dict"
+    english_types["map"] = "dict"
+    english_types["value"] = "val"
+    english_types["json"] = "val"
+    english_types["set"] = "set"
+    english_types["tuple"] = "tuple"
+    english_types["pair"] = "tuple"
+    english_types["struct"] = "struct"
+    noise_words = ["into", "as", "be", "to", "in", "from", "than", "then", "and", "or", "with", "by", "at", "of", "is", "contains", "starts", "ends"]
+    return {"hints": hints, "foreign": foreign, "foreign_stmt": foreign_stmt, "english_types": english_types, "noise_words": noise_words}
+
+def new_parser(toks: val) -> val:
+    return {"toks": toks, "i": 0, "errors": list(), "loop_id": 0, "suppress_times": 0, "last_line": 0, "last_hint": "", "tabs": p_tables(), "lines": dict()}
+
+def p_fail(st: val, line: int, msg: str, hint: str) -> val:
+    st["last_line"] = line
+    st["last_hint"] = hint
+    fail(msg)
+    return ""
+
+def p_peek(st: val, k: int) -> val:
+    toks = get(st, "toks", list())
+    idx = as_int(get(st, "i", 0)) + k
+    if idx >= len(toks):
+        return toks[len(toks) - 1]
+    return toks[idx]
+
+def p_at(st: val, kind: str, val: str) -> bool:
+    t = p_peek(st, 0)
+    if as_text(get(t, "kind", "")) != kind:
+        return False
+    if val == "":
+        return True
+    return as_text(get(t, "val", "")) == val
+
+def p_take(st: val) -> val:
+    t = p_peek(st, 0)
+    st["i"] = as_int(get(st, "i", 0)) + 1
+    return t
+
+def p_line(t: val) -> int:
+    return as_int(get(t, "line", 0))
+
+def p_kind(t: val) -> str:
+    return as_text(get(t, "kind", ""))
+
+def p_val(t: val) -> str:
+    return as_text(get(t, "val", ""))
+
+def p_repr(s: str) -> str:
+    return "'" + s + "'"
+
+def p_expect(st: val, kind: str, val: str) -> val:
+    t = p_peek(st, 0)
+    tk = p_kind(t)
+    tv = p_val(t)
+    line = p_line(t)
+    want = val
+    if want == "":
+        want = kind
+    if tk != kind or (val != "" and tv != val):
+        if tk == "OP" and tv == "=" and want == ":":
+            return p_fail(st, line, "line " + to_text(line) + ": `=` assigns, it does not compare", "compare with `is` or `==` (`if x is 5:`); do the assignment on its own line")
+        if kind == "NAME" and tk == "KW":
+            return p_fail(st, line, "line " + to_text(line) + ": `" + tv + "` is a word the language keeps for itself, so it cannot be a variable or function name", "rename it to something else (`" + tv + "_count`, `" + tv + "2` or a plain word); `roy api` lists every reserved word, and `roy check` says which word needs the name")
+        got = tv
+        if got == "":
+            got = tk
+        hints = get(get(st, "tabs", dict()), "hints", dict())
+        hint = as_text(get(hints, want, ""))
+        if hint == "" and kind == "OP" and has(hints, want):
+            hint = as_text(get(hints, want, ""))
+        return p_fail(st, line, "line " + to_text(line) + ": expected " + p_repr(want) + ", got " + p_repr(got), hint)
+    st["i"] = as_int(get(st, "i", 0)) + 1
+    return t
+
+def p_skip_newlines(st: val):
+    while p_at(st, "NEWLINE", ""):
+        st["i"] = as_int(get(st, "i", 0)) + 1
+
+# -- the top of the file ------------------------------------------------
+
+def parse_program(st: val) -> val:
+    stmts = list()
+    while not p_at(st, "EOF", ""):
+        p_skip_newlines(st)
+        if p_at(st, "EOF", ""):
+            break
+        push(stmts, parse_stmt_checked(st, to_text(len(stmts))))
+    return stmts
+
+def parse_block(st: val, base: str) -> val:
+    if not p_at(st, "NEWLINE", ""):
+        body = list()
+        push(body, parse_stmt_checked(st, base + ".0"))
+        return body
+    p_expect(st, "NEWLINE", "")
+    p_expect(st, "INDENT", "")
+    stmts = list()
+    while not p_at(st, "DEDENT", "") and not p_at(st, "EOF", ""):
+        p_skip_newlines(st)
+        if p_at(st, "DEDENT", "") or p_at(st, "EOF", ""):
+            break
+        push(stmts, parse_stmt_checked(st, base + "." + to_text(len(stmts))))
+    if p_at(st, "DEDENT", ""):
+        p_take(st)
+    return stmts
+
+def parse_one_stmt() -> val:
+    st = recall("roy_parse_state")
+    return parse_stmt(st, as_text(get(st, "cur_path", "")))
+
+def parse_stmt(st: val, path: str) -> val:
+    return parse_statement(st, path)
+
+def parse_stmt_checked(st: val, path: str) -> val:
+    if len(get(st, "errors", list())) >= 12:
+        return parse_stmt(st, path)
+    start = as_int(get(st, "i", 0))
+    line = p_line(p_peek(st, 0))
+    lines = get(st, "lines", dict())
+    lines[path] = line
+    st["cur_path"] = path
+    store("roy_parse_state", st)
+    res = attempt(parse_one_stmt)
+    if as_bool(get(res, "ok", False)):
+        return get(res, "value", list())
+    errs = get(st, "errors", list())
+    err_line = as_int(get(st, "last_line", 0))
+    if err_line == 0:
+        err_line = line
+    push(errs, {"line": err_line, "message": as_text(get(res, "error", "")), "hint": as_text(get(st, "last_hint", ""))})
+    parse_sync(st)
+    if as_int(get(st, "i", 0)) <= start:
+        st["i"] = start + 1
+    return ["pass"]
+
+def parse_sync(st: val):
+    while not p_at(st, "EOF", ""):
+        if p_at(st, "DEDENT", ""):
+            return
+        if p_at(st, "NEWLINE", ""):
+            st["i"] = as_int(get(st, "i", 0)) + 1
+            p_skip_newlines(st)
+            if p_at(st, "INDENT", ""):
+                parse_skip_block(st)
+            return
+        st["i"] = as_int(get(st, "i", 0)) + 1
+
+def parse_skip_block(st: val):
+    depth = 0
+    while not p_at(st, "EOF", ""):
+        if p_at(st, "INDENT", ""):
+            depth = depth + 1
+        elif p_at(st, "DEDENT", ""):
+            depth = depth - 1
+            if depth == 0:
+                st["i"] = as_int(get(st, "i", 0)) + 1
+                return
+        st["i"] = as_int(get(st, "i", 0)) + 1
+
+# -- names, types and lookahead -----------------------------------------
+
+def parse_type_name(st: val) -> str:
+    if p_at(st, "OP", "["):
+        p_take(st)
+        t = p_val(p_expect(st, "NAME", ""))
+        p_expect(st, "OP", "]")
+        if t != "int" and t != "float" and t != "str" and t != "bool":
+            line = p_line(p_peek(st, 0))
+            p_fail(st, line, "line " + to_text(line) + ": [" + t + "] is not an array type", "an array holds whole numbers, decimals, text or true/false: [int], [float], [str] or [bool]")
+            return ""
+        return "[" + t + "]"
+    t = p_val(p_take(st))
+    english = get(get(st, "tabs", dict()), "english_types", dict())
+    if has(english, t):
+        return as_text(get(english, t, ""))
+    if t != "int" and t != "float" and t != "str" and t != "bool" and t != "dict" and t != "val" and t != "set" and t != "tuple" and t != "struct":
+        line = p_line(p_peek(st, 0))
+        p_fail(st, line, "line " + to_text(line) + ": unknown type " + p_repr(t), "types are int, float, str, bool, dict, val, set, tuple, struct (or number, decimal, text, record, value)")
+        return ""
+    return t
+
+def parse_params(st: val) -> val:
+    ps = list()
+    if p_at(st, "OP", ")"):
+        return ps
+    while True:
+        name = p_val(p_expect(st, "NAME", ""))
+        t = "int"
+        if p_at(st, "OP", ":"):
+            p_take(st)
+            t = parse_type_name(st)
+        push(ps, [name, t])
+        if p_at(st, "OP", ","):
+            p_take(st)
+            continue
+        break
+    return ps
+
+def looks_like_def(st: val) -> bool:
+    if p_kind(p_peek(st, 0)) != "NAME":
+        return False
+    if p_kind(p_peek(st, 1)) != "OP" or p_val(p_peek(st, 1)) != "(":
+        return False
+    toks = get(st, "toks", list())
+    depth = 0
+    j = as_int(get(st, "i", 0)) + 1
+    while j < len(toks):
+        tk = toks[j]
+        if p_kind(tk) == "OP" and p_val(tk) == "(":
+            depth = depth + 1
+        elif p_kind(tk) == "OP" and p_val(tk) == ")":
+            depth = depth - 1
+            if depth == 0:
+                break
+        elif p_kind(tk) == "EOF" or p_kind(tk) == "NEWLINE" or p_kind(tk) == "INDENT" or p_kind(tk) == "DEDENT":
+            return False
+        j = j + 1
+    if j + 1 >= len(toks):
+        return False
+    nxt = toks[j + 1]
+    return p_kind(nxt) == "OP" and (p_val(nxt) == ":" or p_val(nxt) == "->")
+
+def has_word_before_newline(st: val, word: str) -> bool:
+    toks = get(st, "toks", list())
+    depth = 0
+    j = as_int(get(st, "i", 0)) + 1
+    while j < len(toks):
+        tk = toks[j]
+        if p_kind(tk) == "EOF" or p_kind(tk) == "NEWLINE" or p_kind(tk) == "INDENT" or p_kind(tk) == "DEDENT":
+            return False
+        if p_kind(tk) == "OP" and (p_val(tk) == "(" or p_val(tk) == "["):
+            depth = depth + 1
+        elif p_kind(tk) == "OP" and (p_val(tk) == ")" or p_val(tk) == "]"):
+            depth = depth - 1
+        elif depth == 0 and p_val(tk) == word and (p_kind(tk) == "NAME" or p_kind(tk) == "KW"):
+            return True
+        j = j + 1
+    return False
+
+# -- statements ---------------------------------------------------------
+
+def parse_statement(st: val, path: str) -> val:
+    t = p_peek(st, 0)
+    tabs = get(st, "tabs", dict())
+    if p_kind(t) == "NAME" and contains_item(get(tabs, "foreign_stmt", list()), p_val(t)):
+        nxt = p_peek(st, 1)
+        if not (p_kind(nxt) == "OP" and p_val(nxt) == "="):
+            foreign = get(tabs, "foreign", dict())
+            line = p_line(t)
+            p_fail(st, line, "line " + to_text(line) + ": " + p_repr(p_val(t)) + " is not Roy", as_text(get(foreign, p_val(t), "")))
+            return list()
+    if p_kind(t) == "NAME" and p_val(t) == "make" and p_kind(p_peek(st, 1)) == "NAME":
+        nxt = p_peek(st, 2)
+        if p_val(nxt) == "be" or p_val(nxt) == "=" or (p_kind(nxt) == "OP" and p_val(nxt) == "="):
+            p_take(st)
+            return parse_let_stmt(st)
+    if p_kind(t) == "NAME" and p_val(t) == "put" and has_word_before_newline(st, "into"):
+        p_take(st)
+        value = parse_expr(st)
+        prep = p_take(st)
+        if p_val(prep) != "into":
+            line = p_line(prep)
+            p_fail(st, line, "line " + to_text(line) + ": expected 'into'", 'put a value into a name: `put 5 into score`')
+            return list()
+        name = p_val(p_expect(st, "NAME", ""))
+        if p_at(st, "OP", "["):
+            p_take(st)
+            idx = parse_expr(st)
+            p_expect(st, "OP", "]")
+            p_expect(st, "NEWLINE", "")
+            return ["setindex", ["name", name], idx, value]
+        p_expect(st, "NEWLINE", "")
+        return ["assign", name, value]
+    if p_kind(t) == "NAME" and p_val(t) == "parallel" and p_kind(p_peek(st, 1)) == "KW" and p_val(p_peek(st, 1)) == "for":
+        p_take(st)
+        return parse_for_stmt(st, True, path)
+    if p_kind(t) == "KW":
+        if p_val(t) == "def":
+            return parse_def_stmt(st, path)
+        if p_val(t) == "if":
+            return parse_if_stmt(st, path)
+        if p_val(t) == "while":
+            return parse_while_stmt(st, path)
+        if p_val(t) == "for":
+            return parse_for_stmt(st, False, path)
+        if p_val(t) == "match" or p_val(t) == "choose":
+            return parse_match_stmt(st, path)
+        if p_val(t) == "return":
+            p_take(st)
+            if p_at(st, "NEWLINE", ""):
+                p_take(st)
+                return ["return", ["__none__"]]
+            e = parse_expr(st)
+            p_expect(st, "NEWLINE", "")
+            return ["return", e]
+        if p_val(t) == "pass":
+            p_take(st)
+            p_expect(st, "NEWLINE", "")
+            return ["pass"]
+        if p_val(t) == "break" or p_val(t) == "continue" or p_val(t) == "stop" or p_val(t) == "skip":
+            p_take(st)
+            p_expect(st, "NEWLINE", "")
+            if p_val(t) == "break" or p_val(t) == "stop":
+                return ["break"]
+            return ["continue"]
+        if p_val(t) == "set":
+            return parse_set_stmt(st)
+        if p_val(t) == "let":
+            return parse_let_stmt(st)
+        if p_val(t) == "show" or p_val(t) == "say":
+            return parse_show_stmt(st)
+        if p_val(t) == "define":
+            return parse_define_stmt(st, path)
+        if p_val(t) == "give":
+            return parse_give_stmt(st)
+        if p_val(t) == "repeat":
+            return parse_repeat_stmt(st, path)
+        if p_val(t) == "import":
+            p_take(st)
+            if not p_at(st, "STR", ""):
+                bad = p_peek(st, 0)
+                line = p_line(bad)
+                p_fail(st, line, "line " + to_text(line) + ": import needs a quoted file name", 'builtin functions need no import; to share code write `import "lib/text.roy"` (a path in quotes)')
+                return list()
+            path = p_val(p_expect(st, "STR", ""))
+            p_expect(st, "NEWLINE", "")
+            return ["import", path]
+    if p_kind(t) == "NAME" and looks_like_math(st):
+        return parse_math_stmt(st)
+    if p_kind(t) == "NAME" and looks_like_def(st):
+        return parse_short_def(st, path)
+    return parse_simple_stmt(st)
+
+def looks_like_math(st: val) -> bool:
+    t = p_peek(st, 0)
+    if p_val(t) == "add" or p_val(t) == "subtract":
+        k1 = p_kind(p_peek(st, 1))
+        if k1 != "INT" and k1 != "FLOAT" and k1 != "STR" and k1 != "NAME":
+            return False
+        if p_val(p_peek(st, 2)) == "to" or p_val(p_peek(st, 2)) == "from":
+            return True
+        return has_word_before_newline(st, "to") or has_word_before_newline(st, "from")
+    if p_val(t) == "multiply" or p_val(t) == "divide" or p_val(t) == "increase" or p_val(t) == "decrease":
+        if p_kind(p_peek(st, 1)) != "NAME":
+            return False
+        return p_val(p_peek(st, 2)) == "by"
+    return False
+
+def parse_math_stmt(st: val) -> val:
+    verb = p_val(p_take(st))
+    if verb == "add" or verb == "subtract":
+        value = parse_expr(st)
+        prep = p_take(st)
+        if p_val(prep) != "to" and p_val(prep) != "from":
+            line = p_line(prep)
+            p_fail(st, line, "line " + to_text(line) + ": say `add 5 to x` or `subtract 5 from x`", "")
+            return list()
+        name = p_val(p_expect(st, "NAME", ""))
+        p_expect(st, "NEWLINE", "")
+        op = "+"
+        if verb == "subtract":
+            op = "-"
+        return ["assign", name, ["bin", op, ["name", name], value]]
+    name = p_val(p_expect(st, "NAME", ""))
+    p_expect(st, "KW", "by")
+    value = parse_expr(st)
+    p_expect(st, "NEWLINE", "")
+    op = "*"
+    if verb == "divide":
+        op = "//"
+    elif verb == "increase":
+        op = "+"
+    elif verb == "decrease":
+        op = "-"
+    return ["assign", name, ["bin", op, ["name", name], value]]
+
+def parse_def_stmt(st: val, path: str) -> val:
+    p_expect(st, "KW", "def")
+    name = p_val(p_expect(st, "NAME", ""))
+    p_expect(st, "OP", "(")
+    ps = parse_params(st)
+    p_expect(st, "OP", ")")
+    ret = ""
+    if p_at(st, "OP", "->"):
+        p_take(st)
+        ret = parse_type_name(st)
+    p_expect(st, "OP", ":")
+    body = parse_block(st, path)
+    if ret == "":
+        return ["def", name, ps, ["__none__"], body]
+    return ["def", name, ps, ret, body]
+
+def parse_short_def(st: val, path: str) -> val:
+    name = p_val(p_expect(st, "NAME", ""))
+    p_expect(st, "OP", "(")
+    ps = parse_params(st)
+    p_expect(st, "OP", ")")
+    ret = ""
+    if p_at(st, "OP", "->"):
+        p_take(st)
+        ret = parse_type_name(st)
+    p_expect(st, "OP", ":")
+    body = parse_block(st, path)
+    if ret == "":
+        return ["def", name, ps, ["__none__"], body]
+    return ["def", name, ps, ret, body]
+
+def parse_set_stmt(st: val) -> val:
+    p_expect(st, "KW", "set")
+    name = p_val(p_expect(st, "NAME", ""))
+    idx = list()
+    has_idx = False
+    if p_at(st, "OP", "["):
+        p_take(st)
+        idx = parse_expr(st)
+        p_expect(st, "OP", "]")
+        has_idx = True
+    p_expect(st, "KW", "to")
+    val = parse_expr(st)
+    p_expect(st, "NEWLINE", "")
+    if not has_idx:
+        return ["assign", name, val]
+    return ["setindex", ["name", name], idx, val]
+
+def parse_let_stmt(st: val) -> val:
+    if p_at(st, "KW", "let"):
+        p_take(st)
+    name = p_val(p_expect(st, "NAME", ""))
+    if p_at(st, "OP", "="):
+        p_take(st)
+    else:
+        p_expect(st, "KW", "be")
+    val = parse_expr(st)
+    p_expect(st, "NEWLINE", "")
+    return ["assign", name, val]
+
+def parse_show_stmt(st: val) -> val:
+    p_take(st)
+    if p_val(p_peek(st, 0)) == "me" or p_val(p_peek(st, 0)) == "this":
+        p_take(st)
+    args = list()
+    if not p_at(st, "NEWLINE", ""):
+        push(args, parse_expr(st))
+        while p_at(st, "OP", ","):
+            p_take(st)
+            push(args, parse_expr(st))
+    p_expect(st, "NEWLINE", "")
+    return ["expr", ["call", "print", args]]
+
+def parse_give_stmt(st: val) -> val:
+    p_expect(st, "KW", "give")
+    p_expect(st, "KW", "back")
+    if p_at(st, "NEWLINE", ""):
+        p_take(st)
+        return ["return", ["__none__"]]
+    e = parse_expr(st)
+    p_expect(st, "NEWLINE", "")
+    return ["return", e]
+
+def parse_repeat_stmt(st: val, path: str) -> val:
+    p_expect(st, "KW", "repeat")
+    st["suppress_times"] = as_int(get(st, "suppress_times", 0)) + 1
+    count = parse_expr(st)
+    st["suppress_times"] = as_int(get(st, "suppress_times", 0)) - 1
+    p_expect(st, "KW", "times")
+    p_expect(st, "OP", ":")
+    body = parse_block(st, path)
+    var = "_r" + to_text(as_int(get(st, "loop_id", 0)))
+    st["loop_id"] = as_int(get(st, "loop_id", 0)) + 1
+    return ["for", var, [count], body]
+
+def parse_define_stmt(st: val, path: str) -> val:
+    p_expect(st, "KW", "define")
+    name = p_val(p_expect(st, "NAME", ""))
+    ps = list()
+    if p_at(st, "KW", "with") or p_at(st, "KW", "taking"):
+        p_take(st)
+        while True:
+            pn = p_val(p_expect(st, "NAME", ""))
+            pt = "int"
+            if p_at(st, "KW", "as"):
+                p_take(st)
+                pt = parse_type_name(st)
+            push(ps, [pn, pt])
+            if p_at(st, "KW", "and") or p_at(st, "OP", ","):
+                p_take(st)
+                continue
+            break
+    elif p_at(st, "OP", "("):
+        p_take(st)
+        if not p_at(st, "OP", ")"):
+            ps = parse_params(st)
+        p_expect(st, "OP", ")")
+    ret = ""
+    if p_at(st, "OP", "->"):
+        p_take(st)
+        ret = parse_type_name(st)
+    p_expect(st, "OP", ":")
+    body = parse_block(st, path)
+    if ret == "":
+        return ["def", name, ps, ["__none__"], body]
+    return ["def", name, ps, ret, body]
+
+def parse_if_stmt(st: val, path: str) -> val:
+    p_expect(st, "KW", "if")
+    cond = parse_expr(st)
+    p_expect(st, "OP", ":")
+    branches = list()
+    branch_n = 0
+    push(branches, [cond, parse_block(st, path + "." + to_text(branch_n))])
+    branch_n = branch_n + 1
+    else_body = ["__none__"]
+    while True:
+        if p_at(st, "KW", "or") and p_kind(p_peek(st, 1)) == "KW" and p_val(p_peek(st, 1)) == "if":
+            p_take(st)
+            p_take(st)
+            c = parse_expr(st)
+            p_expect(st, "OP", ":")
+            push(branches, [c, parse_block(st, path + "." + to_text(branch_n))])
+            branch_n = branch_n + 1
+        elif p_at(st, "KW", "elif"):
+            p_take(st)
+            c = parse_expr(st)
+            p_expect(st, "OP", ":")
+            push(branches, [c, parse_block(st, path + "." + to_text(branch_n))])
+            branch_n = branch_n + 1
+        elif p_at(st, "KW", "else") and p_kind(p_peek(st, 1)) == "KW" and p_val(p_peek(st, 1)) == "if":
+            p_take(st)
+            p_take(st)
+            c = parse_expr(st)
+            p_expect(st, "OP", ":")
+            push(branches, [c, parse_block(st, path + "." + to_text(branch_n))])
+            branch_n = branch_n + 1
+        elif p_at(st, "KW", "else") or p_at(st, "KW", "otherwise"):
+            p_take(st)
+            p_expect(st, "OP", ":")
+            else_body = parse_block(st, path + ".else")
+            break
+        else:
+            break
+    return ["if", branches, else_body]
+
+def parse_while_stmt(st: val, path: str) -> val:
+    p_expect(st, "KW", "while")
+    cond = parse_expr(st)
+    p_expect(st, "OP", ":")
+    body = parse_block(st, path)
+    return ["while", cond, body]
+
+def parse_for_stmt(st: val, parallel: bool, path: str) -> val:
+    p_expect(st, "KW", "for")
+    if p_at(st, "KW", "each"):
+        p_take(st)
+        var = p_val(p_expect(st, "NAME", ""))
+        p_expect(st, "KW", "from")
+        start = parse_expr(st)
+        p_expect(st, "KW", "to")
+        end = parse_expr(st)
+        step = ["__none__"]
+        has_step = False
+        if p_at(st, "KW", "by"):
+            p_take(st)
+            step = parse_expr(st)
+            has_step = True
+        p_expect(st, "OP", ":")
+        body = parse_block(st, path)
+        end = ["bin", "+", end, ["int", 1]]
+        args = [start, end]
+        if has_step:
+            args = [start, end, step]
+        if parallel:
+            return ["pfor", var, args, body]
+        return ["for", var, args, body]
+    var = p_val(p_expect(st, "NAME", ""))
+    p_expect(st, "KW", "in")
+    if not p_at(st, "KW", "range"):
+        start = parse_expr(st)
+        if p_at(st, "OP", ":"):
+            if parallel:
+                p_fail(st, 0, "parallel for only walks a range", "write `parallel for i in range(n):` or walk the collection with a plain `for`")
+                return list()
+            p_expect(st, "OP", ":")
+            body = parse_block(st, path)
+            return ["foreach", var, start, body]
+        p_expect(st, "OP", "..")
+        end = parse_expr(st)
+        step = ["__none__"]
+        has_step = False
+        if p_at(st, "KW", "by"):
+            p_take(st)
+            step = parse_expr(st)
+            has_step = True
+        p_expect(st, "OP", ":")
+        body = parse_block(st, path)
+        end = ["bin", "+", end, ["int", 1]]
+        args = [start, end]
+        if has_step:
+            args = [start, end, step]
+        if parallel:
+            return ["pfor", var, args, body]
+        return ["for", var, args, body]
+    p_expect(st, "KW", "range")
+    p_expect(st, "OP", "(")
+    args = list()
+    push(args, parse_expr(st))
+    while p_at(st, "OP", ","):
+        p_take(st)
+        push(args, parse_expr(st))
+    p_expect(st, "OP", ")")
+    p_expect(st, "OP", ":")
+    body = parse_block(st, path)
+    if parallel:
+        return ["pfor", var, args, body]
+    return ["for", var, args, body]
+
+def parse_match_stmt(st: val, path: str) -> val:
+    p_take(st)
+    subject = parse_expr(st)
+    p_expect(st, "OP", ":")
+    p_expect(st, "NEWLINE", "")
+    p_expect(st, "INDENT", "")
+    cases = list()
+    case_n = 0
+    else_body = ["__none__"]
+    has_else = False
+    while not p_at(st, "DEDENT", "") and not p_at(st, "EOF", ""):
+        p_skip_newlines(st)
+        if p_at(st, "DEDENT", "") or p_at(st, "EOF", ""):
+            break
+        if p_at(st, "KW", "otherwise"):
+            p_take(st)
+            p_expect(st, "OP", ":")
+            else_body = parse_block(st, path + ".else")
+            has_else = True
+            continue
+        if p_at(st, "NAME", "case") or p_at(st, "NAME", "when"):
+            p_take(st)
+            values = list()
+            push(values, parse_expr(st))
+            while p_at(st, "OP", ","):
+                p_take(st)
+                push(values, parse_expr(st))
+            p_expect(st, "OP", ":")
+            body = parse_block(st, path + "." + to_text(case_n))
+            case_n = case_n + 1
+            push(cases, [values, body])
+            continue
+        bad = p_peek(st, 0)
+        line = p_line(bad)
+        p_fail(st, line, "line " + to_text(line) + ": inside match, write `case value:` or `otherwise:`", 'a case names the value to match, like `case "Monday":`')
+        return list()
+    if p_at(st, "DEDENT", ""):
+        p_take(st)
+    if len(cases) == 0 and not has_else:
+        p_fail(st, 0, "match needs at least one case", "write `case value:` and a body, or `otherwise:`")
+        return list()
+    return ["match", subject, cases, else_body]
+
+def parse_simple_stmt(st: val) -> val:
+    e = parse_expr(st)
+    if as_text(e[0]) == "call" and p_at(st, "OP", ","):
+        while p_at(st, "OP", ","):
+            p_take(st)
+            push(e[2], parse_expr(st))
+    if p_at(st, "OP", "="):
+        p_take(st)
+        val = parse_expr(st)
+        p_expect(st, "NEWLINE", "")
+        if as_text(e[0]) == "name":
+            return ["assign", e[1], val]
+        if as_text(e[0]) == "index":
+            return ["setindex", e[1], e[2], val]
+        line = p_line(p_peek(st, 0))
+        p_fail(st, line, "line " + to_text(line) + ": invalid assignment target", "")
+        return list()
+    p_expect(st, "NEWLINE", "")
+    return ["expr", e]
+
+# -- expressions ------------------------------------------------------
+
+def parse_expr(st: val) -> val:
+    return parse_or_expr(st)
+
+def parse_or_expr(st: val) -> val:
+    e = parse_and_expr(st)
+    while p_at(st, "KW", "or") or p_at(st, "OP", "||"):
+        p_take(st)
+        e = ["bin", "or", e, parse_and_expr(st)]
+    return e
+
+def parse_and_expr(st: val) -> val:
+    e = parse_not_expr(st)
+    while p_at(st, "KW", "and") or p_at(st, "OP", "&&"):
+        p_take(st)
+        e = ["bin", "and", e, parse_not_expr(st)]
+    return e
+
+def parse_not_expr(st: val) -> val:
+    if p_at(st, "KW", "not") or p_at(st, "OP", "!"):
+        p_take(st)
+        return ["un", "not", parse_not_expr(st)]
+    return parse_cmp_expr(st)
+
+def parse_cmp_expr(st: val) -> val:
+    e = parse_add_expr(st)
+    while True:
+        t = p_peek(st, 0)
+        if p_kind(t) == "OP" and (p_val(t) == "==" or p_val(t) == "!=" or p_val(t) == "<" or p_val(t) == ">" or p_val(t) == "<=" or p_val(t) == ">="):
+            op = p_val(p_take(st))
+            e = ["bin", op, e, parse_add_expr(st)]
+            continue
+        if p_val(t) == "contains":
+            p_take(st)
+            e = ["call", "contains", [e, parse_add_expr(st)]]
+            continue
+        if (p_val(t) == "starts" or p_val(t) == "ends") and p_val(p_peek(st, 1)) == "with":
+            p_take(st)
+            p_take(st)
+            fn = "starts_with"
+            if p_val(t) == "ends":
+                fn = "ends_with"
+            e = ["call", fn, [e, parse_add_expr(st)]]
+            continue
+        if p_kind(t) == "KW" and p_val(t) == "is":
+            p_take(st)
+            if p_at(st, "KW", "not"):
+                p_take(st)
+                e = ["bin", "!=", e, parse_add_expr(st)]
+            elif p_val(p_peek(st, 0)) == "greater" or p_val(p_peek(st, 0)) == "bigger" or p_val(p_peek(st, 0)) == "more":
+                p_take(st)
+                p_expect(st, "KW", "than")
+                e = ["bin", ">", e, parse_add_expr(st)]
+            elif p_val(p_peek(st, 0)) == "less" or p_val(p_peek(st, 0)) == "smaller" or p_val(p_peek(st, 0)) == "fewer":
+                p_take(st)
+                p_expect(st, "KW", "than")
+                e = ["bin", "<", e, parse_add_expr(st)]
+            elif p_at(st, "KW", "at"):
+                p_take(st)
+                if p_at(st, "KW", "least"):
+                    p_take(st)
+                    e = ["bin", ">=", e, parse_add_expr(st)]
+                elif p_at(st, "KW", "most"):
+                    p_take(st)
+                    e = ["bin", "<=", e, parse_add_expr(st)]
+                else:
+                    line = p_line(p_peek(st, 0))
+                    p_fail(st, line, "line " + to_text(line) + ": expected 'least' or 'most'", "")
+                    return list()
+            elif p_at(st, "KW", "equal"):
+                p_take(st)
+                p_expect(st, "KW", "to")
+                e = ["bin", "==", e, parse_add_expr(st)]
+            else:
+                e = ["bin", "==", e, parse_add_expr(st)]
+            continue
+        break
+    return e
+
+def parse_add_expr(st: val) -> val:
+    e = parse_mul_expr(st)
+    while True:
+        t = p_peek(st, 0)
+        if p_kind(t) == "OP" and (p_val(t) == "+" or p_val(t) == "-"):
+            op = p_val(p_take(st))
+            e = ["bin", op, e, parse_mul_expr(st)]
+            continue
+        if p_kind(t) == "KW" and (p_val(t) == "plus" or p_val(t) == "minus"):
+            p_take(st)
+            op = "+"
+            if p_val(t) == "minus":
+                op = "-"
+            e = ["bin", op, e, parse_mul_expr(st)]
+            continue
+        break
+    return e
+
+def parse_mul_expr(st: val) -> val:
+    e = parse_unary(st)
+    while True:
+        t = p_peek(st, 0)
+        if p_kind(t) == "OP" and (p_val(t) == "*" or p_val(t) == "/" or p_val(t) == "//" or p_val(t) == "%"):
+            op = p_val(p_take(st))
+            e = ["bin", op, e, parse_unary(st)]
+            continue
+        if p_kind(t) == "KW" and p_val(t) == "times" and as_int(get(st, "suppress_times", 0)) == 0:
+            p_take(st)
+            e = ["bin", "*", e, parse_unary(st)]
+            continue
+        if p_kind(t) == "KW" and (p_val(t) == "divided" or p_val(t) == "over"):
+            p_take(st)
+            if p_val(t) == "divided":
+                p_expect(st, "KW", "by")
+            e = ["bin", "/", e, parse_unary(st)]
+            continue
+        if p_kind(t) == "KW" and p_val(t) == "modulo":
+            p_take(st)
+            e = ["bin", "%", e, parse_unary(st)]
+            continue
+        break
+    return e
+
+def parse_unary(st: val) -> val:
+    if p_at(st, "OP", "-"):
+        p_take(st)
+        return ["un", "-", parse_unary(st)]
+    return parse_postfix(st)
+
+def parse_postfix(st: val) -> val:
+    e = parse_primary(st)
+    while True:
+        if p_at(st, "OP", "("):
+            if as_text(e[0]) != "name":
+                line = p_line(p_peek(st, 0))
+                p_fail(st, line, "line " + to_text(line) + ": can only call names", "")
+                return list()
+            p_take(st)
+            args = list()
+            if not p_at(st, "OP", ")"):
+                push(args, parse_expr(st))
+                while p_at(st, "OP", ","):
+                    p_take(st)
+                    push(args, parse_expr(st))
+            p_expect(st, "OP", ")")
+            e = ["call", e[1], args]
+        elif p_at(st, "OP", "["):
+            p_take(st)
+            idx = parse_expr(st)
+            p_expect(st, "OP", "]")
+            e = ["index", e, idx]
+        elif as_text(e[0]) == "name" and as_text(e[1]) == "ask" and p_val(p_peek(st, 0)) == "yes":
+            p_take(st)
+            p_expect(st, "KW", "or")
+            if p_val(p_peek(st, 0)) != "no":
+                line = p_line(p_peek(st, 0))
+                p_fail(st, line, "line " + to_text(line) + ": expected 'no'", 'ask a yes/no question with `ask yes or no "play again? `')
+                return list()
+            p_take(st)
+            e = ["call", "ask_bool", [parse_add_expr(st)]]
+        elif as_text(e[0]) == "name" and as_text(e[1]) == "random" and p_val(p_peek(st, 0)) == "from":
+            p_take(st)
+            lo = parse_add_expr(st)
+            p_expect(st, "KW", "to")
+            hi = parse_add_expr(st)
+            e = ["call", "rand_int", [lo, hi]]
+        elif as_text(e[0]) == "name" and as_text(e[1]) == "ask" and p_kind(p_peek(st, 0)) == "KW" and has(get(get(st, "tabs", dict()), "english_types", dict()), p_val(p_peek(st, 0))):
+            kind = p_val(p_take(st))
+            prompt = parse_add_expr(st)
+            fn = "ask"
+            if kind == "number" or kind == "integer":
+                fn = "ask_int"
+            elif kind == "decimal" or kind == "float":
+                fn = "ask_float"
+            e = ["call", fn, [prompt]]
+        elif as_text(e[0]) == "name" and starts_value(st):
+            e = ["call", e[1], [parse_primary(st)]]
+        else:
+            break
+    return e
+
+def starts_value(st: val) -> bool:
+    t = p_peek(st, 0)
+    if p_kind(t) == "NAME":
+        return not contains_item(get(get(st, "tabs", dict()), "noise_words", list()), p_val(t))
+    if p_kind(t) == "STR" or p_kind(t) == "INT" or p_kind(t) == "FLOAT" or p_kind(t) == "LINK":
+        return True
+    if p_kind(t) == "KW" and (p_val(t) == "True" or p_val(t) == "False" or p_val(t) == "not"):
+        return True
+    return False
+
+def lambda_params(st: val) -> val:
+    toks = get(st, "toks", list())
+    i = as_int(get(st, "i", 0))
+    if p_val(toks[i]) != "(":
+        return {"ok": False, "params": list()}
+    j = i + 1
+    params = list()
+    if p_kind(toks[j]) == "OP" and p_val(toks[j]) == ")":
+        after = False
+        if j + 1 < len(toks):
+            after = p_kind(toks[j + 1]) == "OP" and p_val(toks[j + 1]) == "=>"
+        return {"ok": after, "params": params}
+    while True:
+        if p_kind(toks[j]) != "NAME":
+            return {"ok": False, "params": list()}
+        push(params, p_val(toks[j]))
+        j = j + 1
+        if p_kind(toks[j]) == "OP" and p_val(toks[j]) == ",":
+            j = j + 1
+            continue
+        if p_kind(toks[j]) == "OP" and p_val(toks[j]) == ")":
+            after = False
+            if j + 1 < len(toks):
+                after = p_kind(toks[j + 1]) == "OP" and p_val(toks[j + 1]) == "=>"
+            return {"ok": after, "params": params}
+        return {"ok": False, "params": list()}
+
+def parse_primary(st: val) -> val:
+    t = p_peek(st, 0)
+    if p_kind(t) == "LINK":
+        p_take(st)
+        label = ""
+        has_label = False
+        if p_at(st, "OP", "("):
+            p_take(st)
+            key = p_take(st)
+            if p_val(key) != "button" and p_val(key) != "label" and p_val(key) != "text":
+                line = p_line(key)
+                p_fail(st, line, "line " + to_text(line) + ": expected button= or label=, got " + p_repr(p_val(key)), "")
+                return list()
+            p_expect(st, "OP", "=")
+            if p_kind(p_peek(st, 0)) == "STR" or p_kind(p_peek(st, 0)) == "NAME":
+                label = p_val(p_take(st))
+                has_label = True
+            else:
+                line = p_line(p_peek(st, 0))
+                p_fail(st, line, "line " + to_text(line) + ": link label must be a word or string", "")
+                return list()
+            p_expect(st, "OP", ")")
+        if has_label:
+            return ["link", p_val(t), label]
+        return ["link", p_val(t), ["__none__"]]
+    if p_kind(t) == "INT":
+        p_take(st)
+        return ["int", to_int(p_val(t))]
+    if p_kind(t) == "FLOAT":
+        p_take(st)
+        return ["float", to_float(p_val(t))]
+    if p_kind(t) == "STR":
+        p_take(st)
+        return ["str", p_val(t)]
+    if p_kind(t) == "KW" and (p_val(t) == "True" or p_val(t) == "False"):
+        p_take(st)
+        return ["bool", p_val(t) == "True"]
+    if p_kind(t) == "KW" and p_val(t) == "set" and p_kind(p_peek(st, 1)) == "OP" and p_val(p_peek(st, 1)) == "(":
+        p_take(st)
+        return ["name", "set"]
+    if p_kind(t) == "NAME" and p_kind(p_peek(st, 1)) == "OP" and p_val(p_peek(st, 1)) == "=>":
+        p_take(st)
+        p_take(st)
+        return ["lambda", [p_val(t)], parse_expr(st)]
+    if p_kind(t) == "NAME":
+        p_take(st)
+        return ["name", p_val(t)]
+    if p_kind(t) == "OP" and p_val(t) == "(":
+        lp = lambda_params(st)
+        if as_bool(get(lp, "ok", False)):
+            p_take(st)
+            for p in get(lp, "params", list()):
+                p_take(st)
+                if p_at(st, "OP", ","):
+                    p_take(st)
+            p_take(st)
+            p_take(st)
+            return ["lambda", get(lp, "params", list()), parse_expr(st)]
+        p_take(st)
+        e = parse_expr(st)
+        p_expect(st, "OP", ")")
+        return e
+    if p_kind(t) == "OP" and p_val(t) == "[":
+        p_take(st)
+        elems = list()
+        if not p_at(st, "OP", "]"):
+            push(elems, parse_expr(st))
+            while p_at(st, "OP", ","):
+                p_take(st)
+                if p_at(st, "OP", "]"):
+                    break
+                push(elems, parse_expr(st))
+        p_expect(st, "OP", "]")
+        return ["list", elems]
+    if p_kind(t) == "OP" and p_val(t) == "{":
+        p_take(st)
+        pairs = list()
+        if not p_at(st, "OP", "}"):
+            k = parse_expr(st)
+            p_expect(st, "OP", ":")
+            v = parse_expr(st)
+            push(pairs, [k, v])
+            while p_at(st, "OP", ","):
+                p_take(st)
+                if p_at(st, "OP", "}"):
+                    break
+                k = parse_expr(st)
+                p_expect(st, "OP", ":")
+                v = parse_expr(st)
+                push(pairs, [k, v])
+        p_expect(st, "OP", "}")
+        return ["dictlit", pairs]
+    hint = ""
+    if p_kind(t) == "KW":
+        english = get(get(st, "tabs", dict()), "english_types", dict())
+        if has(english, p_val(t)):
+            hint = "'" + p_val(t) + "' is a reserved type word - choose a different name, like body or data"
+        else:
+            hint = "this word is reserved by the language; see `roy prompt` for the keyword list"
+    elif p_kind(t) == "NEWLINE":
+        hint = "the line ends too early - something is missing at the end (a value, a bracket, or a word like `to`)"
+    elif p_kind(t) == "EOF" or p_kind(t) == "DEDENT":
+        hint = "the file ends in the middle of a line"
+    shown = p_val(t)
+    if shown == "":
+        shown = p_kind(t)
+    line = p_line(t)
+    p_fail(st, line, "line " + to_text(line) + ": unexpected " + shown, hint)
+    return list()
+
+# -- entry point ----------------------------------------------------------
+
+def parse_tokens(toks: val) -> val:
+    st = new_parser(toks)
+    stmts = parse_program(st)
+    return {"stmts": stmts, "errors": get(st, "errors", list()), "lines": get(st, "lines", dict())}

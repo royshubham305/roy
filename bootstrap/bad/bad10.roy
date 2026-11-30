@@ -1,0 +1,6 @@
+x = 1
+y = 
+z = 3
+def g(a: weird):
+    say a
+say z

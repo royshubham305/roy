@@ -1,0 +1,322 @@
+# `roy prompt`, `roy learn`, `roy practice`, `roy try` and
+# `roy new`. Recipes only, no top level code. Each command has a
+# text core that returns exactly what Python prints, so --json can
+# wrap the same text with phaseb_print_only instead of printing it.
+import "cmd_json.roy"
+import "cmd_misc.roy"
+import "phaseb_data.roy"
+
+def phaseb_print_only(name: str, code: int, body: str, json_mode: bool) -> int:
+    if json_mode:
+        clipped = phaseb_clip(body, 20000)
+        data = dict()
+        data["code"] = code
+        data["text"] = as_text(get(clipped, "text", ""))
+        data["truncated"] = as_bool(get(clipped, "truncated", False))
+        if code == 0:
+            data["ok"] = True
+        else:
+            data["ok"] = False
+        phaseb_json_out(phaseb_envelope(name, data))
+    else:
+        phaseb_print_exact(body)
+    return code
+
+def phaseb_parse_int(s: str) -> val:
+    body = strip(s)
+    if body == "":
+        return {"ok": False, "n": 0}
+    neg = False
+    if starts_with(body, "-"):
+        neg = True
+        body = substr(body, 1, len(body) - 1)
+    if body == "":
+        return {"ok": False, "n": 0}
+    for c in chars(body):
+        if not is_digit(as_text(c)):
+            return {"ok": False, "n": 0}
+    n = to_int(body)
+    if neg:
+        n = 0 - n
+    return {"ok": True, "n": n}
+
+def phaseb_cmd_prompt(args: val, json_mode: bool) -> int:
+    return phaseb_print_only("prompt", 0, phaseb_ai_card() + "\n", json_mode)
+
+def phaseb_cmd_learn(args: val, json_mode: bool) -> int:
+    which = ""
+    if len(args) > 0 and not starts_with(as_text(args[0]), "-"):
+        which = as_text(args[0])
+    lessons = phaseb_learn()
+    total = len(lessons)
+    if which == "":
+        out = list()
+        push(out, "ROY IN " + to_text(total) + " SHORT LESSONS")
+        push(out, "run:  roy learn 1   ...   roy learn " + to_text(total))
+        push(out, "")
+        idx = 0
+        while idx < total:
+            num = to_text(idx + 1)
+            if idx + 1 < 10:
+                num = " " + num
+            push(out, "  " + num + ". " + as_text(get(lessons[idx], "title", "")))
+            idx = idx + 1
+        push(out, "")
+        push(out, "NEW TO PROGRAMMING? START HERE.")
+        push(out, "  A program is a text file holding instructions, one per line.")
+        push(out, "  You need nothing else: no course, no website, no plugin, no")
+        push(out, "  editor setup. Write the file, then run it:")
+        push(out, "      roy myfirst.roy          (or: roy run myfirst.roy)")
+        push(out, "  Or run a single line with no file at all:")
+        push(out, "      roy try 'say \"hi\"'")
+        push(out, "  Then work through 10 exercises that check themselves:")
+        push(out, "      roy practice")
+        push(out, "")
+        push(out, "Then read SPEC.md, or look in examples/.")
+        return phaseb_print_only("learn", 0, join(out, "\n") + "\n", json_mode)
+    parsed = phaseb_parse_int(which)
+    n = as_int(get(parsed, "n", 0))
+    if not as_bool(get(parsed, "ok", False)) or n < 1 or n > total:
+        return phaseb_print_only("learn", 1, "pick a lesson from 1 to " + to_text(total) + "\n", json_mode)
+    title = as_text(get(lessons[n - 1], "title", ""))
+    body = as_text(get(lessons[n - 1], "body", ""))
+    dashes = ""
+    k = 0
+    while k < 9 + len(title):
+        dashes = dashes + "-"
+        k = k + 1
+    lesson_text = "LESSON " + to_text(n) + ": " + title + "\n" + dashes + "\n" + body + "\n\n"
+    if n < total:
+        lesson_text = lesson_text + "next:  roy learn " + to_text(n + 1) + "\n"
+    else:
+        lesson_text = lesson_text + "that is the whole language. go build something.\n"
+    return phaseb_print_only("learn", 0, lesson_text, json_mode)
+
+def phaseb_clean_output(s: str) -> str:
+    body = s
+    while ends_with(body, "\n"):
+        body = substr(body, 0, len(body) - 1)
+    if body == "":
+        return ""
+    parts = list()
+    for ln in lines(body):
+        push(parts, trim_end(as_text(ln)))
+    return join(parts, "\n")
+
+def phaseb_grade(path: str, cases: val) -> val:
+    if not file_exists(path):
+        return {"ok": False, "kind": "compile", "detail": "cannot read '" + path + "': No such file or directory\n  fix: check the file name"}
+    src = read_file(path)
+    work = royc_tmp_dir("roy_practice_")
+    make_dir(work)
+    bin_path = work + "/prog"
+    built = phaseb_build_flags(src, bin_path, path_dir(phaseb_abs(path)), path, "-O2", False, False, list())
+    if not as_bool(get(built, "ok", False)):
+        return {"ok": False, "kind": "compile", "detail": as_text(get(built, "error", ""))}
+    dir = path_dir(phaseb_abs(path))
+    for cs in cases:
+        pair = cs
+        stdin_text = as_text(pair[0])
+        want = phaseb_clean_output(as_text(pair[1]))
+        stdin_path = work + "/stdin.txt"
+        write_file(stdin_path, stdin_text)
+        cmd = "cd " + royc_quote(dir) + " && " + royc_quote(bin_path) + " < " + royc_quote(stdin_path)
+        r = run_command(cmd)
+        got = phaseb_clean_output(as_text(get(r, "out", "")))
+        if got != want:
+            detail = dict()
+            detail["want"] = want
+            detail["got"] = got
+            return {"ok": False, "kind": "output", "detail": detail}
+    return {"ok": True, "kind": "", "detail": ""}
+
+def phaseb_show_task(ex: val, path: str, done: val) -> str:
+    out = "\nEXERCISE " + to_text(as_int(get(ex, "id", 0))) + " of 10 - " + as_text(get(ex, "title", "")) + "\nfile: " + path + "\n"
+    for ln in lines(as_text(get(ex, "task", ""))):
+        out = out + "  " + as_text(ln) + "\n"
+    out = out + "\n  edit the file, then run:  roy practice\n  run it yourself any time with:  roy run " + path + "\n  read about it with:  roy learn " + to_text(as_int(get(ex, "lesson", 0))) + "\n"
+    if len(done) > 0:
+        out = out + "  (you have solved " + to_text(len(done)) + " of 10 so far)\n"
+    return out
+
+def phaseb_cmd_practice(args: val, json_mode: bool) -> int:
+    which = ""
+    if len(args) > 0 and not starts_with(as_text(args[0]), "-"):
+        which = as_text(args[0])
+    root = "roy-practice"
+    make_dir(root)
+    pfile = root + "/.progress"
+    if lower(which) == "reset" or lower(which) == "restart":
+        if file_exists(pfile):
+            run_command("rm " + royc_quote(pfile))
+        return phaseb_print_only("practice", 0, "progress cleared. run `roy practice` to start from exercise 1.\n", json_mode)
+    done = list()
+    if file_exists(pfile):
+        for ln in lines(read_file(pfile)):
+            s = strip(as_text(ln))
+            if len(s) > 0:
+                parsed = phaseb_parse_int(s)
+                if as_bool(get(parsed, "ok", False)):
+                    push(done, as_int(get(parsed, "n", 0)))
+    exercises = phaseb_practice()
+    wanted = -1
+    if which != "":
+        parsed = phaseb_parse_int(which)
+        if as_bool(get(parsed, "ok", False)):
+            wanted = as_int(get(parsed, "n", 0))
+        else:
+            wanted = 0
+    ex = phaseb_null()
+    found = False
+    if wanted >= 0:
+        for e in exercises:
+            if as_int(get(e, "id", 0)) == wanted:
+                ex = e
+                found = True
+        if not found:
+            return phaseb_print_only("practice", 1, "pick an exercise from 1 to 10\n", json_mode)
+    else:
+        for e in exercises:
+            if not found:
+                id = as_int(get(e, "id", 0))
+                is_done = False
+                for d in done:
+                    if as_int(d) == id:
+                        is_done = True
+                if not is_done:
+                    ex = e
+                    found = True
+        if not found:
+            return phaseb_print_only("practice", 0, "you finished every exercise - all 10 solved.\nnext: write your own program in any text editor and run\n      roy myprogram.roy        (or  roy try 'say \"hi\"')\n", json_mode)
+    path = root + "/" + as_text(get(ex, "file", ""))
+    if not file_exists(path):
+        write_file(path, as_text(get(ex, "starter", "")))
+        return phaseb_print_only("practice", 1, phaseb_show_task(ex, path, done), json_mode)
+    graded = phaseb_grade(path, get(ex, "cases", list()))
+    if as_bool(get(graded, "ok", False)):
+        push(done, as_int(get(ex, "id", 0)))
+        sort(done)
+        parts = list()
+        for d in done:
+            push(parts, to_text(as_int(d)))
+        write_file(pfile, join(parts, "\n") + "\n")
+        out = "solved!  that is " + to_text(len(done)) + " of 10.\n"
+        nxt = phaseb_null()
+        nxt_found = False
+        for e in exercises:
+            if not nxt_found:
+                id = as_int(get(e, "id", 0))
+                is_done = False
+                for d in done:
+                    if as_int(d) == id:
+                        is_done = True
+                if not is_done:
+                    nxt = e
+                    nxt_found = True
+        if not nxt_found:
+            out = out + "\nthat is all ten. you can write programs now.\ntry:  roy try 'say \"hi\"'   or read SPEC.md\n"
+            return phaseb_print_only("practice", 0, out, json_mode)
+        nxt_path = root + "/" + as_text(get(nxt, "file", ""))
+        if not file_exists(nxt_path):
+            write_file(nxt_path, as_text(get(nxt, "starter", "")))
+        out = out + phaseb_show_task(nxt, nxt_path, done)
+        return phaseb_print_only("practice", 0, out, json_mode)
+    if as_text(get(graded, "kind", "")) == "compile":
+        out = "the file does not run yet - that is normal while learning.\n  " + as_text(get(graded, "detail", "")) + "\n\nedit " + path + " and run `roy practice` again.\n"
+        return phaseb_print_only("practice", 1, out, json_mode)
+    detail = get(graded, "detail", 0)
+    want = as_text(get(detail, "want", ""))
+    got = as_text(get(detail, "got", ""))
+    out = "not yet.\n  expected:\n"
+    for ln in lines(want):
+        out = out + "    " + as_text(ln) + "\n"
+    out = out + "  your program printed:\n"
+    if got == "":
+        out = out + "    (nothing)\n"
+    else:
+        for ln in lines(got):
+            out = out + "    " + as_text(ln) + "\n"
+    out = out + "\n  hint: " + as_text(get(ex, "hint", "")) + "\n  file: " + path + "\n"
+    return phaseb_print_only("practice", 1, out, json_mode)
+
+def phaseb_cmd_try(args: val, json_mode: bool) -> int:
+    parts = list()
+    for a in args:
+        if as_text(a) != "--json":
+            push(parts, as_text(a))
+    line = join(parts, " ")
+    if strip(line) == "":
+        if json_mode:
+            row = dict()
+            row["ok"] = False
+            row["file"] = phaseb_null()
+            row["line"] = phaseb_null()
+            row["text"] = phaseb_null()
+            row["message"] = "roy try needs a line of Roy"
+            row["hint"] = "try: roy try 'say \"hi\"'"
+            row["cmd"] = "try"
+            row["code"] = 2
+            phaseb_json_out(row)
+        else:
+            warn("roy: error: roy try needs a line of Roy\n  fix: try: roy try 'say \"hi\"'")
+        return 2
+    if json_mode:
+        work = royc_tmp_dir("roy_try_")
+        make_dir(work)
+        where = work + "/try.roy"
+        write_file(where, line + "\n")
+        return phaseb_run([where], True)
+    work = royc_tmp_dir("roy_try_")
+    make_dir(work)
+    bin_path = work + "/prog"
+    built = phaseb_build_flags(line, bin_path, cwd(), "main.roy", "-O2", False, False, list())
+    if not as_bool(get(built, "ok", False)):
+        warn("roy: error: " + as_text(get(built, "error", "")))
+        return as_int(get(built, "code", 1))
+    ran = royc_run_binary(bin_path, list())
+    phaseb_print_exact(as_text(get(ran, "out", "")))
+    phaseb_warn_exact(as_text(get(ran, "err", "")))
+    return as_int(get(ran, "code", 0))
+
+def phaseb_cmd_new(args: val, json_mode: bool) -> int:
+    name = ""
+    if len(args) > 0:
+        name = as_text(args[0])
+    if name == "":
+        return phaseb_print_only("new", 1, "usage: roy new hello.roy\n", json_mode)
+    if not ends_with(name, ".roy"):
+        name = name + ".roy"
+    if file_exists(name):
+        return phaseb_print_only("new", 1, name + " already exists\n", json_mode)
+    found = run_command("command -v roy")
+    shebang = ""
+    if as_int(get(found, "code", 1)) == 0 and len(strip(as_text(get(found, "out", "")))) > 0:
+        shebang = "#!/usr/bin/env roy\n"
+    else:
+        here = ""
+        if file_exists("roy/roy.py"):
+            here = phaseb_abs("roy/roy.py")
+        elif file_exists("roy.py"):
+            here = phaseb_abs("roy.py")
+        else:
+            sp = phaseb_self_path()
+            here = ""
+            if sp != "":
+                d = path_dir(sp)
+                for i in range(4):
+                    if file_exists(d + "/roy/roy.py"):
+                        here = d + "/roy/roy.py"
+                        break
+                    if file_exists(d + "/roy.py"):
+                        here = d + "/roy.py"
+                        break
+                    if d == "/":
+                        break
+                    d = path_dir(d)
+            if here == "":
+                here = phaseb_abs("roy/roy.py")
+        shebang = "#!/usr/bin/env -S python3 " + here + "\n"
+    script_text = shebang + "# " + path_base(name) + " - a Roy script.\n#   ./" + name + "         or:  roy run " + name + "\n\nsay \"hello from a Roy script\"\nsay \"you passed\", arg_count(), \"arguments\"\n"
+    write_file(name, script_text)
+    run_command("chmod 755 " + royc_quote(name))
+    return phaseb_print_only("new", 0, "created " + name + "\nrun it:  ./" + name + "   (or: roy run " + name + ")\n", json_mode)
