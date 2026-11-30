@@ -4,12 +4,12 @@ Best of 3 runs, on this machine. Every mode prints the same result for a benchma
 
 | bench | o2 | fast | lto | pgo | best |
 |---|---|---|---|---|---|
-| fib | 10.7ms | 10.7ms | 11.1ms | 11.5ms | o2 (10.7ms) |
-| loop | 225.0ms | 226.0ms | 225.3ms | 226.6ms | o2 (225.0ms) |
-| sieve | 26.7ms | 27.9ms | 33.2ms | 28.6ms | o2 (26.7ms) |
-| mapbench | 219.0ms | 230.1ms | 222.1ms | 236.3ms | o2 (219.0ms) |
+| fib | 13.7ms | 14.1ms | 13.5ms | 13.3ms | pgo (13.3ms) |
+| loop | 246.9ms | 245.9ms | 245.1ms | 231.1ms | pgo (231.1ms) |
+| sieve | 54.2ms | 50.7ms | 47.9ms | 51.0ms | lto (47.9ms) |
+| mapbench | 446.0ms | 451.9ms | 447.9ms | 457.9ms | o2 (446.0ms) |
 
-| parsum serial | 236.2ms | | | | |
-| parsum parallel | 233.8ms | | | | 1.01x faster |
+| parsum serial | 574.8ms | | | | |
+| parsum parallel | 540.3ms | | | | 1.06x faster |
 
 Notes: `-O3 -march=native` (--fast) is not always faster than -O2 on these benchmarks. LTO and PGO win on some and not on others. The parallel win is limited by how many cores this machine has; on a machine with more cores it is larger.

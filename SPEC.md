@@ -1409,9 +1409,11 @@ What it is not, in v1 (0.38):
   `--llvm` stop at Roy lines and show variables. Limits, all honest:
   statement-level granularity only (expressions carry no line numbers);
   a Roy line that generates no instruction is not a valid breakpoint
-  line, same as the C path; `str`, arrays, records and `val` are opaque
-  pointers in IR, so the debugger shows the pointer, not the value
-  (pretty-printers are separate work); a debug build is `-O0`, and the
+  line, same as the C path; `str`, arrays, records and `val` show as
+  real values under lldb with `--llvm` (LLDB pretty-printers in
+  `roy/lldb_roy.py`, loaded automatically by `roy lldb ... --llvm`);
+  under gdb they still show as pointers (a gdb printer is separate
+  work); a debug build is `-O0`, and the
   binary is a little bigger (measured: 133,328 bytes vs 128,024 for
   `llvm_fib.roy`, the runtime dominates). Debugger-visible names are
   the plain Roy names (`print total`, `print n`), not the C backend's
@@ -1431,9 +1433,15 @@ What it is not, in v1 (0.38):
   outliers occur and do not repeat on the same benchmark (mapbench
   +20% in one Phase C run, sieve +24% in another), which is measurement
   noise on a shared machine, not a repeatable regression. PGO wins
-  nowhere on these benchmarks: it is slower than `-O2` on fib and
-  mapbench in every run so far (up to +12%), slower on sieve in two of
-  three Phase C runs, and within noise on loop. PGO mirrors the C backend's
+  on fib and loop (stage 9): after the `--as-needed` link fix
+  removed the libssl/libcrypto startup tax, interleaved 15-run
+  timing (Phase C, 30 Nov 2026) has PGO ahead of `-O2` on fib32
+  (best 12.91 vs 13.23 ms, median 13.10 vs 13.38) and on fib38
+  (best 205.25 vs 209.17 ms, median 208.27 vs 213.07), and on loop
+  by about 6% (best 229.70 vs 245.29 ms, median 231.82 vs 247.48);
+  sieve is a small noisy win and mapbench is flat. Before stage 9
+  PGO lost on fib by up to +12% because every `--llvm --pgo`
+  binary carried libssl/libcrypto as DT_NEEDED. PGO mirrors the C backend's
   two-stage shape, but through the clang driver, which owns the pass
   wiring: the driver instruments the linked module
   (`-fprofile-generate`), the training run writes
