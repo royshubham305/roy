@@ -1,8 +1,10 @@
 # Roy 0.38 Windows release. Manual run only, from the Actions tab.
 # It runs on a real Windows machine, windows-latest, because this
-# project cannot build a Windows exe on Linux. Nothing here pushes
-# a tag or makes a GitHub release. The installer is uploaded as a
-# workflow artifact only. A person downloads it from the run page.
+# project cannot build a Windows exe on Linux. The installer is uploaded
+# as a workflow artifact, and a third job puts the exe itself on the
+# v0.38 release once the install test passes, so people download the
+# exe directly from the release page. No tag is created here; the
+# release v0.38 already exists.
 # A second job then downloads that same artifact on a fresh Windows
 # machine, installs it silently, runs roy from it, checks the .roy
 # file association, and uninstalls it, so the installer is proven
@@ -207,10 +209,10 @@ jobs:
           & $iscc "roy.iss"
           Get-ChildItem -Path "Output" -Filter "*.exe"
 
-      # The installer is an artifact, not a release asset. There is no
-      # tag and no GitHub release in this run. A person downloads it
-      # from the run page. The test job below downloads this same
-      # artifact and tests it on a fresh machine. The Output folder is
+      # The installer is uploaded as an artifact. The test job below
+      # downloads this same artifact and tests it on a fresh machine,
+      # and the publish job after it puts the exe itself on the v0.38
+      # release. The Output folder is
       # the default Inno Setup output folder. If roy.iss sets another
       # OutputDir, change the path below to match.
       # The installer is unsigned in v1, so Windows SmartScreen will
@@ -310,3 +312,36 @@ jobs:
           $entries = $machinePath -split ';'
           if ($entries -contains "C:\Program Files\Roy") { throw "The Roy folder is still on the machine PATH after uninstall." }
           if (Test-Path "Registry::HKEY_CLASSES_ROOT\.roy") { throw "The .roy key is still there after uninstall." }
+
+  # After the install test passes on a fresh machine, put the
+  # installer exe itself on the v0.38 release, so people download
+  # the exe directly instead of a zip. The old zip asset is removed
+  # so the release carries one installer only. This job needs
+  # contents write, because it uploads to the release; the other
+  # jobs stay read only.
+  publish-release-exe:
+    name: Put the installer exe on the v0.38 release
+    needs: test-installed-roy
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Download the installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: roy-windows-installer-0.38
+          path: installer
+
+      - name: Upload the exe to the v0.38 release and remove the old zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Get-ChildItem -Path "installer" -Filter "*.exe" | Select-Object -First 1
+          if ($null -eq $setup) { throw "No installer exe was downloaded." }
+          gh release upload v0.38 $setup.FullName --clobber
+          $zip = gh release view v0.38 --json assets --jq '.assets[] | select(.name == "roy-windows-installer-0.38.zip") | .name'
+          if ($zip) { gh release delete-asset v0.38 roy-windows-installer-0.38.zip --yes }
