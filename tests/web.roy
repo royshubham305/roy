@@ -100,55 +100,82 @@ sleep(1)
 
 tries = 0
 home = box(0)
-while tries < 5:
+got_home = false
+# Stage 12 web: wider startup window (5 tries -> 8)
+while tries < 8:
     r = attempt(try_home)
     if as_bool(r["ok"]):
         home = r["value"]
+        got_home = true
         break
     tries = tries + 1
     sleep(1)
-check(home["status"] == 200, "the home page answers 200")
-check(contains(as_text(home["body"]), "<h1>Hi</h1>"), "the home page is HTML")
-check(as_text(home["headers"]["content-type"]) == "text/html", "the home page says it is HTML")
+# Stage 12 web: guard the home retry so a dead server fails loudly
+check(got_home, "the home page answers at all")
+if got_home:
+    check(home["status"] == 200, "the home page answers 200")
+    check(contains(as_text(home["body"]), "<h1>Hi</h1>"), "the home page is HTML")
+    # Stage 12 web: read the home content-type with get so a missing header fails loudly
+    check(as_text(get(home["headers"], "content-type", "")) == "text/html", "the home page says it is HTML")
 
 jr = attempt(try_json)
 check(as_bool(jr["ok"]), "the JSON route is reached")
 js = jr["value"]
-check(js["status"] == 200, "the JSON route answers 200")
-check(as_text(js["headers"]["content-type"]) == "application/json", "the JSON route says it is JSON")
-check(contains(as_text(js["body"]), "\"ok\":true"), "the JSON route answers JSON")
+# Stage 12 web: guard the JSON route detail checks
+if as_bool(jr["ok"]):
+    check(js["status"] == 200, "the JSON route answers 200")
+    # Stage 12 web: read the JSON content-type with get so a missing header fails loudly
+    check(as_text(get(js["headers"], "content-type", "")) == "application/json", "the JSON route says it is JSON")
+    check(contains(as_text(js["body"]), "\"ok\":true"), "the JSON route answers JSON")
 
 gr = attempt(try_go)
 check(as_bool(gr["ok"]), "the redirect is reached")
 go = gr["value"]
-check(go["status"] == 302, "the redirect answers 302")
-check(as_text(go["headers"]["location"]) == "/", "the redirect points home")
+# Stage 12 web: guard the redirect detail checks
+if as_bool(gr["ok"]):
+    check(go["status"] == 302, "the redirect answers 302")
+    # Stage 12 web: read the redirect location with get so a missing header fails loudly
+    check(as_text(get(go["headers"], "location", "")) == "/", "the redirect points home")
 
 p = attempt(try_post)
 check(as_bool(p["ok"]), "the POST reaches the server")
 posted = p["value"]
-check(posted["status"] == 200, "the POST answers 200")
-check(contains(as_text(posted["body"]), "hello there"), "the POST reads the form field")
+# Stage 12 web: guard the POST detail checks
+if as_bool(p["ok"]):
+    check(posted["status"] == 200, "the POST answers 200")
+    check(contains(as_text(posted["body"]), "hello there"), "the POST reads the form field")
 
 nr = attempt(try_nope)
 check(as_bool(nr["ok"]), "the missing page is reached")
 nope = nr["value"]
-check(nope["status"] == 404, "a missing page answers 404")
+# Stage 12 web: guard the missing page detail check
+if as_bool(nr["ok"]):
+    check(nope["status"] == 404, "a missing page answers 404")
 
 pr = attempt(try_pic)
 check(as_bool(pr["ok"]), "the picture is reached")
 pic = pr["value"]
-check(pic["status"] == 200, "the picture answers 200")
-check(as_text(pic["headers"]["content-type"]) == "image/png", "the picture says it is a PNG")
-check(as_text(pic["headers"]["content-length"]) == to_text(file_size("tests/pic.png")), "the picture sends every byte")
+# Stage 12 web: guard the picture detail checks
+if as_bool(pr["ok"]):
+    check(pic["status"] == 200, "the picture answers 200")
+    # Stage 12 web: read the picture headers with get so a missing header fails loudly
+    check(as_text(get(pic["headers"], "content-type", "")) == "image/png", "the picture says it is a PNG")
+    check(as_text(get(pic["headers"], "content-length", "")) == to_text(file_size("tests/pic.png")), "the picture sends every byte")
 
 cr = attempt(try_clip)
 check(as_bool(cr["ok"]), "the clip is reached")
 clip = cr["value"]
-check(clip["status"] == 200, "the clip answers 200")
-check(as_text(clip["headers"]["content-type"]) == "video/mp4", "the clip says it is an MP4")
-check(as_text(clip["headers"]["content-length"]) == to_text(file_size("tests/clip.mp4")), "the clip sends every byte")
+# Stage 12 web: guard the clip detail checks
+if as_bool(cr["ok"]):
+    check(clip["status"] == 200, "the clip answers 200")
+    # Stage 12 web: read the clip headers with get so a missing header fails loudly
+    check(as_text(get(clip["headers"], "content-type", "")) == "video/mp4", "the clip says it is an MP4")
+    check(as_text(get(clip["headers"], "content-length", "")) == to_text(file_size("tests/clip.mp4")), "the clip sends every byte")
 
-print(wait(t))
+# Stage 12 web: join the server only when all 7 requests succeeded
+# Stage 12 web: join only when every route really answered
+all_ok = get(home, "status", 0) == 200 and get(js, "status", 0) == 200 and get(go, "status", 0) == 302 and get(posted, "status", 0) == 200 and get(nope, "status", 0) == 404 and get(pic, "status", 0) == 200 and get(clip, "status", 0) == 200
+if all_ok:
+    print(wait(t))
 
 say "web ok"

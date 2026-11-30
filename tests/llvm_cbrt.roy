@@ -29,12 +29,16 @@ check(cbrt(r) == 2, "reassignment updates the constant")
 check(cbrt(late) == 0, "use before assignment reads the zero slot")
 late = 27
 
-# A recipe parameter keeps the runtime call: f(27) == 3 is false,
-# because libm gives 3.0000000000000004. The argument is built at
-# run time so gcc cannot fold it either.
+# A recipe parameter keeps the runtime call: f(15) ==
+# 2.4662120743304703 is false, because libm gives 2.4662120743304699,
+# one ulp below the correctly-rounded fold. The argument is built at
+# run time so gcc cannot fold it either. 27 used to be the probe, but
+# the Windows C library correctly rounds cbrt(27) to exactly 3, so 27
+# cannot tell a fold from a runtime call there; 15 is inexact by one
+# ulp on both glibc and the Windows C library (checked 30 Nov 2026).
 def cube_param(n: int) -> float:
     return cbrt(n)
-check(not (cube_param(len(args()) + 27) == 3), "a recipe parameter keeps the runtime call")
+check(not (cube_param(len(args()) + 15) == 2.4662120743304703), "a recipe parameter keeps the runtime call")
 
 # A loop variable is not the old constant.
 i = 27
