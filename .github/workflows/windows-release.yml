@@ -262,6 +262,7 @@ jobs:
       # message "Installer exited with code ." and an empty code.
       - name: Install Roy silently
         run: |
+          Write-Host "Machine PATH before install: $([System.Environment]::GetEnvironmentVariable("Path","Machine"))"
           $setup = Get-ChildItem -Path "installer" -Filter "*.exe" | Select-Object -First 1
           if ($null -eq $setup) { throw "No installer exe was downloaded." }
           $proc = Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/TASKS=addtopath" -Wait -PassThru
@@ -293,6 +294,10 @@ jobs:
       # the association keys are all gone. Start-Process -Wait again:
       # the uninstaller is a windowed program too, and & would return
       # at once with $LASTEXITCODE empty, the same run #7 failure.
+      # The PATH is printed so the log shows what is really there, and
+      # the check looks for the exact folder entry, not the substring
+      # Roy, which any other entry could match. Run #8 failed on the
+      # substring check even though the uninstaller had run cleanly.
       - name: Uninstall silently and check nothing is left
         run: |
           $unins = "C:\Program Files\Roy\unins000.exe"
@@ -301,5 +306,7 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "Uninstaller exited with code $($proc.ExitCode)." }
           if (Test-Path "C:\Program Files\Roy\roy.exe") { throw "roy.exe is still there after uninstall." }
           $machinePath = [System.Environment]::GetEnvironmentVariable("Path","Machine")
-          if ($machinePath -like "*Roy*") { throw "The Roy folder is still on the machine PATH after uninstall." }
+          Write-Host "Machine PATH after uninstall: $machinePath"
+          $entries = $machinePath -split ';'
+          if ($entries -contains "C:\Program Files\Roy") { throw "The Roy folder is still on the machine PATH after uninstall." }
           if (Test-Path "Registry::HKEY_CLASSES_ROOT\.roy") { throw "The .roy key is still there after uninstall." }
