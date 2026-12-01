@@ -103,3 +103,11 @@ check(file_exists("tests/_p3_dir/copy.csv") == false, "the old name is gone afte
 check(copy_file("tests/no_such_file.csv", "tests/_p3_dir/x.csv") == 0, "copy_file of a missing file says no")
 check(delete_file("tests/_p3_sheet.csv") == 1, "clean up the sheet")
 check(delete_file("tests/_p3_dir/moved.csv") == 1, "clean up the moved file")
+
+cmp_n = 3
+check(to_text(cmp_n) == "3", "to_text turns 3 into 3 as text")
+check(cmp_n == to_int("3"), "to_int turns 3 as text into 3")
+cmp_d = dict()
+cmp_d["n"] = 3
+check(cmp_d["n"] == 3, "a number read out of a record still equals 3")
+check((cmp_d["n"] == "3") == false, "a number read out of a record does not equal 3 as text")
