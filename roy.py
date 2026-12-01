@@ -8712,6 +8712,15 @@ class Gen:
                             'len(name) > 2:` instead of `if name and ...`')
                 return "bool"
             if op in ("==", "!=", "<", ">", "<=", ">="):
+                tl = self.infer(e[2], env)
+                tr = self.infer(e[3], env)
+                if tl in VALISH or tr in VALISH:
+                    return "bool"
+                if (tl in TEXTISH) != (tr in TEXTISH):
+                    raise RoyError(
+                        f"cannot compare {tl} with {tr} using {op}",
+                        "compare values of the same kind: "
+                        "`to_text(n) == \"3\"` or `n == to_int(\"3\")`")
                 return "bool"
             tl = self.infer(e[2], env)
             tr = self.infer(e[3], env)
@@ -11290,6 +11299,11 @@ class Gen:
             return self.val_bin(op, l, lt, r, rt)
 
         if op in ("==", "!=", "<", ">", "<=", ">="):
+            if (lt in TEXTISH) != (rt in TEXTISH):
+                raise RoyError(
+                    f"cannot compare {lt} with {rt} using {op}",
+                    "compare values of the same kind: "
+                    "`to_text(n) == \"3\"` or `n == to_int(\"3\")`")
             if lt in TEXTISH or rt in TEXTISH:
                 if op not in ("==", "!="):
                     raise RoyError(f"cannot order text with {op}")
@@ -13986,6 +14000,11 @@ class GenLLVM(Gen):
         if lt in VALISH or rt in VALISH:
             return self.val_bin(op, l, lt, r, rt)
         if op in ("==", "!=", "<", ">", "<=", ">="):
+            if (lt in TEXTISH) != (rt in TEXTISH):
+                raise RoyError(
+                    f"cannot compare {lt} with {rt} using {op}",
+                    "compare values of the same kind: "
+                    "`to_text(n) == \"3\"` or `n == to_int(\"3\")`")
             if lt in TEXTISH or rt in TEXTISH:
                 if op not in ("==", "!="):
                     raise RoyError(f"cannot order text with {op}")

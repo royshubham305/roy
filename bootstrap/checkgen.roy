@@ -596,6 +596,12 @@ def g_infer(st: val, e: val, env: val) -> str:
                     return g_fail(st, "`" + op + "` joins true/false values, not " + stype, 'write the test you mean: `if name is not "" and len(name) > 2:` instead of `if name and ...`')
             return "bool"
         if op == "==" or op == "!=" or op == "<" or op == ">" or op == "<=" or op == ">=":
+            tl = g_infer(st, e[2], env)
+            tr = g_infer(st, e[3], env)
+            if g_is_valish(tl) or g_is_valish(tr):
+                return "bool"
+            if g_is_textish(tl) != g_is_textish(tr):
+                return g_fail(st, "cannot compare " + tl + " with " + tr + " using " + op, 'compare values of the same kind: `to_text(n) == "3"` or `n == to_int("3")`')
             return "bool"
         tl = g_infer(st, e[2], env)
         tr = g_infer(st, e[3], env)
@@ -1993,6 +1999,8 @@ def g_binary(st: val, e: val, env: val) -> val:
     if g_is_valish(lt) or g_is_valish(rt):
         return g_val_bin(st, op, l, lt, r, rt)
     if op == "==" or op == "!=" or op == "<" or op == ">" or op == "<=" or op == ">=":
+        if g_is_textish(lt) != g_is_textish(rt):
+            return g_fail(st, "cannot compare " + lt + " with " + rt + " using " + op, 'compare values of the same kind: `to_text(n) == "3"` or `n == to_int("3")`')
         if g_is_textish(lt) or g_is_textish(rt):
             if op != "==" and op != "!=":
                 return g_fail(st, "cannot order text with " + op, "")
