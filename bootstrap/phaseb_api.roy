@@ -2488,6 +2488,7 @@ def phaseb_commands() -> val:
     push(out, 'registry')
     push(out, 'repl')
     push(out, 'run')
+    push(out, 'search')
     push(out, 'test')
     push(out, 'try')
     push(out, 'untrust')

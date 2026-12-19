@@ -98,6 +98,19 @@ You can also try one line with no file:
 roy try 'say "hi"'
 ```
 
+### One tool for everything
+
+The roy command does every job, so there is nothing else to set up.
+
+```bash
+roy fmt app.roy      # make the formatting clean and even
+roy search           # find packages other people shared
+roy install hello    # install one into your project
+roy test tests       # run the tests
+```
+
+`roy fmt` gives every Roy program the same clean shape, whoever wrote it. Packages come from the public registry at [github.com/roylanguage/registry](https://github.com/roylanguage/registry), and installing one needs no account and no setup.
+
 ## What you can build
 
 ### A website, in plain words

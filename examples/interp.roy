@@ -9,10 +9,10 @@ n = 3
 price = 4.5
 ready = n > 1
 
-say "hello {name}"                      # a name
-say "three {n * 2}"                     # a sum
+say "hello {name}"  # a name
+say "three {n * 2}"  # a sum
 say "list {len(jobs)} things, first {jobs[0]}"
-say "price {price}, ready {ready}"      # a yes/no answer reads as a word
+say "price {price}, ready {ready}"  # a yes/no answer reads as a word
 
 # The shapes Python and JavaScript writers already know mean the same thing.
 say f"python says {n}"

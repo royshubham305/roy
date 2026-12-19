@@ -20,6 +20,7 @@ Roy - a small, Python-flavoured language that compiles to C99.
     roy project myapp             # main, lib, tests, README, AGENTS.md, roy.toml
     roy publish <folder>        # put a package in the local registry
     roy install <name|folder>   # install a package into roy_packages/
+    roy search [word]           # find packages in the public registry
     roy keys                    # make or show the author signing key
     roy verify <name|folder>    # check a package signature, no install
     roy untrust <name>          # forget the trusted key for a package
@@ -15999,7 +16000,7 @@ COMMANDS = {"run", "build", "emit", "llvm", "js", "html", "web", "check", "promp
             "doctor", "repl", "test", "fmt", "fix", "version", "help",
             "new", "explain", "practice", "try", "lib", "project", "agent",
             "agents", "api", "install", "update", "debug", "publish",
-            "list", "doc", "ci", "bench", "gdb", "lldb", "registry",
+            "list", "doc", "ci", "bench", "gdb", "lldb", "registry", "search",
             "android", "keys", "verify", "untrust",
             "--version", "-v",
             "--help", "-h"}
@@ -16009,7 +16010,7 @@ def usage(code=0):
     print(__doc__)
     print("commands: run build emit html web check api prompt learn explain practice "
           "try lib project agent agents doctor repl test fmt fix new version help "
-          "publish install update list doc debug ci bench gdb lldb registry android "
+          "publish install update list doc debug ci bench gdb lldb registry search android "
           "keys verify untrust llvm")
     print("add --json to: run build emit check test api lib doctor fmt fix "
           "explain learn prompt agents version")
@@ -19096,12 +19097,22 @@ def registries_file():
     return os.path.join(os.path.expanduser("~"), ".roy", "registries.txt")
 
 
+DEFAULT_REGISTRY = ("https://raw.githubusercontent.com/roylanguage/"
+                    "registry/main/index.json")
+
+
 def read_registries():
+    """Registries roy install reads, in order: the ones the user added,
+    then the public Roy registry, so `roy install <name>` works with no
+    setup at all."""
     path = registries_file()
-    if not os.path.exists(path):
-        return []
-    with open(path) as fh:
-        return [line.strip() for line in fh if line.strip()]
+    urls = []
+    if os.path.exists(path):
+        with open(path) as fh:
+            urls = [line.strip() for line in fh if line.strip()]
+    if DEFAULT_REGISTRY not in urls:
+        urls.append(DEFAULT_REGISTRY)
+    return urls
 
 
 def write_registries(urls):
@@ -19145,12 +19156,10 @@ def registry_cmd(args):
     address each one lives at. `roy install <name>` reads the local
     registry first, then each remote registry in turn."""
     if not args or args[0] == "list":
-        urls = read_registries()
-        if not urls:
-            print("no remote registries; add one with `roy registry add <url>`")
-            return 0
-        for url in urls:
-            print(f"  {url}")
+        for url in read_registries():
+            mark = "  (the public Roy registry)" \
+                if url == DEFAULT_REGISTRY else ""
+            print(f"  {url}{mark}")
         return 0
     if args[0] == "add":
         if len(args) < 2:
@@ -19160,7 +19169,10 @@ def registry_cmd(args):
         if not url.startswith(("http://", "https://")):
             raise RoyError(f"{url!r} is not a web address",
                             "a registry URL starts with http:// or https://")
-        urls = read_registries()
+        if url == DEFAULT_REGISTRY:
+            print("the public Roy registry is already built in")
+            return 0
+        urls = [u for u in read_registries() if u != DEFAULT_REGISTRY]
         if url in urls:
             print(f"{url} is already registered")
             return 0
@@ -19172,7 +19184,12 @@ def registry_cmd(args):
         if len(args) < 2:
             raise RoyError("roy registry remove needs a URL",
                             "try `roy registry remove <url>`")
-        urls = read_registries()
+        if args[1] == DEFAULT_REGISTRY:
+            print("the public Roy registry is built in; your own "
+                  "registries are read before it, and the local "
+                  "registry before them all")
+            return 0
+        urls = [u for u in read_registries() if u != DEFAULT_REGISTRY]
         if args[1] not in urls:
             raise RoyError(f"{args[1]} is not a registered registry",
                             "list them with `roy registry list`")
@@ -19183,6 +19200,44 @@ def registry_cmd(args):
     raise RoyError(f"unknown registry command: {args[0]!r}",
                     "try `roy registry add <url>`, `roy registry list` or "
                     "`roy registry remove <url>`")
+
+
+def search_cmd(word):
+    """Find packages by name: `roy search` lists everything in the
+    registries, `roy search <word>` lists names and descriptions that
+    contain the word. Install one with `roy install <name>`."""
+    found = {}
+    for reg in read_registries():
+        try:
+            index = fetch_registry_index(reg)
+        except RoyError:
+            continue
+        for name, entry in index["packages"].items():
+            if name not in found and isinstance(entry, dict):
+                found[name] = entry
+    rows = []
+    for name in sorted(found):
+        entry = found[name]
+        desc = entry.get("description", "")
+        if word and word.lower() not in name.lower() \
+                and word.lower() not in desc.lower():
+            continue
+        rows.append((name, entry.get("version", "?"), desc))
+    if not rows:
+        if word:
+            print(f"no package matches {word!r} yet")
+        else:
+            print("the registry is empty so far")
+        print("publish yours: put it on GitHub, then open a pull "
+              "request adding it to github.com/roylanguage/registry")
+        return 0
+    for name, version, desc in rows:
+        line = f"  {name} {version}"
+        if desc:
+            line += f"  {desc}"
+        print(line)
+    print("install one with `roy install <name>`")
+    return 0
 
 
 def read_manifest(path):
@@ -19333,9 +19388,9 @@ def install_cmd(target):
                     break
             if git_url is None:
                 raise RoyError(f"no package named {target!r} in the registry",
-                                "publish it first with `roy publish <folder>`, "
+                                "see what exists with `roy search`, "
                                 "give a folder path or a git address, "
-                                "or add a remote registry that has it")
+                                "or publish it first with `roy publish <folder>`")
             tmp = tempfile.mkdtemp(prefix="roy_pkg_")
             # Stage 10 B2: same git check as the direct-address clone
             # above; a registry entry that carries a git URL needs Git
@@ -20663,44 +20718,295 @@ def run_tests(target, as_json=False, opt="-O2", lto=False, pgo=False, llvm=False
 
 
 # --------------------------------------------------------------------------
-# basic formatter: whitespace only, never touches comments or code
+# formatter: one house style, so every Roy program looks the same whoever
+# wrote it. Indentation becomes 4 spaces a level, spacing around operators
+# and commas is made even, blank lines collapse to one. Strings, comments
+# and text blocks are copied exactly. It never changes what a program does,
+# and running it twice changes nothing the second time.
 # --------------------------------------------------------------------------
+
+_FMT_OPERATORS = ("//", "==", "!=", "<=", ">=", "=>", "&&", "||",
+                  "=", "<", ">", "+", "*", "/", "%")
+
+
+def _fmt_scan_string(line, i):
+    """End index just past the string starting at i."""
+    quote = line[i]
+    if line.startswith("'''", i) or line.startswith('"""', i):
+        end = line.find(line[i:i + 3], i + 3)
+        return len(line) if end < 0 else end + 3
+    j = i + 1
+    depth = 0
+    while j < len(line):
+        ch = line[j]
+        if ch == "\\" and depth == 0:
+            j += 2
+            continue
+        if depth > 0 and ch in "\"'`":
+            j = _fmt_scan_string(line, j)
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth = max(0, depth - 1)
+        elif ch == quote and depth == 0:
+            return j + 1
+        j += 1
+    return len(line)
+
+
+def _fmt_space_line(line):
+    """Even spacing on one line of code, indent already removed."""
+    out = []
+    i, n = 0, len(line)
+    prev = ""          # last significant character written
+    prev_word = ""     # last word written, for link: and call spacing
+    unary_minus = False
+    bracket_depth = 0
+    while i < n:
+        ch = line[i]
+        if ch in " \t":
+            i += 1
+            continue
+        if ch == "#":
+            comment = line[i:].rstrip()
+            if out:
+                out.append("  ")
+            out.append(comment)
+            break
+        if ch in "\"'`":
+            end = _fmt_scan_string(line, i)
+            if prev and prev not in "([{" and not unary_minus \
+                    and not out[-1].endswith(" "):
+                out.append(" ")
+            unary_minus = False
+            out.append(line[i:end])
+            prev, prev_word = line[end - 1], ""
+            i = end
+            continue
+        if ch.isalnum() or ch == "_":
+            j = i
+            while j < n and (line[j].isalnum() or line[j] == "_"):
+                j += 1
+            word = line[i:j]
+            # a decimal point inside a number stays part of the number
+            if word.isdigit() and j + 1 < n and line[j] == "." \
+                    and line[j + 1].isdigit():
+                j += 1
+                while j < n and line[j].isdigit():
+                    j += 1
+                word = line[i:j]
+            if prev and prev not in "([{." and not unary_minus \
+                    and not out[-1].endswith(" "):
+                out.append(" ")
+            unary_minus = False
+            out.append(word)
+            prev, prev_word = word[-1], word
+            i = j
+            if word == "f" and i < n and line[i] in "\"'":
+                end = _fmt_scan_string(line, i)
+                out.append(line[i:end])
+                prev, prev_word = line[end - 1], ""
+                i = end
+                continue
+            # link:example.com is one value, colon and all
+            if word == "link" and i < n and line[i] == ":":
+                j = i + 1
+                depth = 0
+                while j < n and (depth > 0 or line[j] not in " \t#"):
+                    if line[j] in "\"'":
+                        j = _fmt_scan_string(line, j)
+                        continue
+                    if line[j] == "(":
+                        depth += 1
+                    elif line[j] == ")":
+                        depth -= 1
+                    j += 1
+                out.append(line[i:j])
+                prev, prev_word = line[j - 1], ""
+                i = j
+            continue
+        two = line[i:i + 2]
+        if ch == "!" and two != "!=":
+            if prev and prev not in "([{,:;" and not out[-1].endswith(" "):
+                out.append(" ")
+            out.append("!")
+            prev, prev_word = "!", ""
+            unary_minus = True
+            i += 1
+            continue
+        if two in _FMT_OPERATORS or ch in "=<>+*/%":
+            op = two if two in _FMT_OPERATORS else ch
+            if out and prev not in "([{":
+                out.append(" ")
+            out.append(op)
+            out.append(" ")
+            prev, prev_word = op[-1], ""
+            i += len(op)
+            continue
+        if two == "->":
+            out.append(" -> ")
+            prev, prev_word = ">", ""
+            unary_minus = False
+            i += 2
+            continue
+        if ch == "-":
+            # binary minus gets spaces, a negative number does not
+            binary = bool(prev) and (prev.isalnum() or prev in "_)]}>\"'") \
+                and prev_word not in ("return", "say", "print", "is", "to",
+                                      "back", "and", "or", "not", "if",
+                                      "while", "until", "give")
+            unary_minus = not binary
+            if binary:
+                out.append(" - ")
+            elif prev in "=<>+*/%!-([{":
+                out.append("-")
+            elif out:
+                out.append(" -")
+            else:
+                out.append("-")
+            prev, prev_word = "-", ""
+            i += 1
+            continue
+        if ch in "([{":
+            if ch == "[":
+                bracket_depth += 1
+            if prev in ",;:" and not out[-1].endswith(" "):
+                out.append(" ")
+            elif prev and prev not in "([{=<>+-*/%!,:;":
+                # a call hugs its name, a group after a keyword breathes
+                if ch == "(" and prev_word in (
+                        "if", "while", "until", "and", "or", "not",
+                        "return", "back"):
+                    out.append(" ")
+                elif ch == "[" and prev_word in (
+                        "return", "say", "print", "back", "is", "to"):
+                    out.append(" ")
+                elif ch == "{" and prev not in "=<>+-*/%!,:;(":
+                    out.append(" ")
+            out.append(ch)
+            prev, prev_word = ch, ""
+            i += 1
+            continue
+        if ch in ")]}":
+            if ch == "]":
+                bracket_depth -= 1
+            out.append(ch)
+            prev, prev_word = ch, ""
+            i += 1
+            continue
+        if ch == ",":
+            out.append(",")
+            prev, prev_word = ",", ""
+            i += 1
+            continue
+        if ch == ":":
+            # colons hug the left; a space follows unless it is a slice
+            # colon inside brackets or the line ends here
+            out.append(":")
+            if bracket_depth == 0 and i + 1 < n:
+                out.append(" ")
+            prev, prev_word = ":", ""
+            i += 1
+            continue
+        if ch == ".":
+            out.append(".")
+            prev, prev_word = ".", ""
+            i += 1
+            continue
+        if ch == ";":
+            out.append(";")
+            prev, prev_word = ";", ""
+            i += 1
+            continue
+        if prev and prev not in "([{=<>+-*/%!,:;.":
+            out.append(" ")
+        out.append(ch)
+        prev, prev_word = ch, ""
+        i += 1
+    text = "".join(out).rstrip()
+    # a record colon reads name: value, a slice stays a[1:2]
+    text = _fmt_record_colons(text)
+    return text
+
+
+def _fmt_record_colons(text):
+    """Space after a colon inside braces, never inside strings."""
+    out = []
+    i, n = 0, len(text)
+    depth = 0
+    while i < n:
+        ch = text[i]
+        if ch in "\"'":
+            end = _fmt_scan_string(text, i)
+            out.append(text[i:end])
+            i = end
+            continue
+        if ch == "#":
+            out.append(text[i:])
+            break
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        out.append(ch)
+        if ch == ":" and depth > 0 and i + 1 < n and text[i + 1] != " ":
+            out.append(" ")
+        i += 1
+    return "".join(out)
+
+
+def format_source(src):
+    """The house style applied to a whole program text."""
+    out = []
+    stack = [(0, 0)]   # (raw indent seen, level it maps to)
+    in_block = False
+    blank_run = 0
+    for raw in src.splitlines():
+        if in_block:
+            out.append(raw)
+            if "'''" in raw:
+                in_block = False
+            blank_run = 0
+            continue
+        line = raw.replace("\t", "    ").rstrip()
+        if not line.strip():
+            blank_run += 1
+            if out and blank_run == 1:
+                out.append("")
+            continue
+        blank_run = 0
+        indent = len(line) - len(line.lstrip(" "))
+        body = line.strip()
+        if body.startswith("#"):
+            level = stack[-1][1]
+            for raw_indent, lvl in stack:
+                if raw_indent <= indent:
+                    level = lvl
+            if indent > stack[-1][0]:
+                level = stack[-1][1] + 1
+            out.append("    " * level + body)
+            continue
+        if indent > stack[-1][0]:
+            stack.append((indent, stack[-1][1] + 1))
+        elif indent < stack[-1][0]:
+            while len(stack) > 1 and stack[-1][0] > indent:
+                stack.pop()
+            if stack[-1][0] != indent:
+                stack.append((indent, stack[-1][1] + 1))
+        level = stack[-1][1]
+        out.append("    " * level + _fmt_space_line(body))
+        if body.count("'''") % 2:
+            in_block = True
+    while out and not out[-1]:
+        out.pop()
+    return "\n".join(out) + "\n"
+
 
 def format_file(path, as_json=False, check_only=False):
     with open(path) as fh:
         src = fh.read()
-    out = []
-    reason = None
-    in_block = False
-    for i, raw in enumerate(src.splitlines(), 1):
-        if in_block:
-            # Inside a '''text block''' the lines are data - JSON, a table,
-            # HTML - so their indentation belongs to the content, not the code.
-            out.append(raw)
-            if "'''" in raw:
-                in_block = False
-            continue
-        line = raw.replace("\t", "    ").rstrip()
-        indent = len(line) - len(line.lstrip(" "))
-        if indent % 4:
-            if not check_only:
-                raise RoyError(f"{path}:{i}: indentation is not a multiple of 4")
-            reason = f"line {i}: indentation is not a multiple of 4"
-            break
-        out.append(line)
-        if raw.count("'''") % 2:
-            in_block = True
-    if reason:
-        # `--check` reports what is wrong instead of stopping on it
-        if as_json:
-            return {"file": path, "clean": False, "written": False,
-                    "reason": reason}
-        print(f"{path}: needs a fix - {reason}")
-        return {"file": path, "clean": False, "written": False,
-                "reason": reason}
-    while out and not out[-1]:
-        out.pop()
-    formatted = "\n".join(out) + "\n"
+    formatted = format_source(src)
     clean = formatted == src
     if check_only:
         if as_json:
@@ -21318,6 +21624,9 @@ def main(argv):
         sys.exit(install_cmd(argv[2] if len(argv) > 2 else None))
     if cmd == "registry":
         sys.exit(registry_cmd(argv[2:]))
+    if cmd == "search":
+        named = [a for a in argv[2:] if not a.startswith("-")]
+        sys.exit(search_cmd(named[0] if named else None))
     if cmd == "update":
         sys.exit(update_cmd())
     if cmd == "list":
