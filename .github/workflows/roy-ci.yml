@@ -1,0 +1,31 @@
+name: Roy CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install a C compiler (Windows)
+        if: runner.os == 'Windows'
+        run: choco install mingw -y
+      - name: Make cc available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = "C:\ProgramData\chocolatey\lib\mingw\tools\install\mingw64\bin"
+          if (-not (Test-Path "$bin\cc.exe")) { Copy-Item "$bin\gcc.exe" "$bin\cc.exe" }
+          Add-Content $env:GITHUB_PATH $bin
+      - name: Run the compiler test suite
+        run: python roy.py test tests
