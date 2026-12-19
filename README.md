@@ -111,6 +111,10 @@ roy test tests       # run the tests
 
 `roy fmt` gives every Roy program the same clean shape, whoever wrote it. Packages come from the public registry at [github.com/roylanguage/registry](https://github.com/roylanguage/registry), and installing one needs no account and no setup.
 
+### For AI tools
+
+Roy ships an agent skill at [skills/roy/SKILL.md](skills/roy/SKILL.md). Point your AI coding tool at it and it learns the whole language, the commands and the house style in one step. The same card prints any time with `roy prompt`.
+
 ## What you can build
 
 ### A website, in plain words
