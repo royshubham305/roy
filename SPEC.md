@@ -1,6 +1,6 @@
 # The Roy Language Specification
 
-**Version 0.39** — reference for the `roy` toolchain.
+**Version 0.40** — reference for the `roy` toolchain.
 
 > **Status, stated plainly.** Roy today implements the complete core of the
 > language described below: the lexer, parser, static type checker, C99 code

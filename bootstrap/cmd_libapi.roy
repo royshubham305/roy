@@ -243,7 +243,7 @@ def phaseb_api_data() -> val:
     exit_codes["4"] = "a check inside a test failed"
     exit_codes["5"] = "a file or folder was missing"
     data = dict()
-    data["version"] = "Roy 0.39 (roy toolchain)"
+    data["version"] = "Roy 0.40 (roy toolchain)"
     data["builtins"] = builtins
     data["groups"] = phaseb_groups()
     data["types"] = phaseb_type_doc()

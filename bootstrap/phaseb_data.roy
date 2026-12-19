@@ -4,7 +4,7 @@
 
 def phaseb_ai_card() -> str:
     out = ''
-    out = out + 'ROY LANGUAGE CARD (v0.39) - give this to an AI model as its system prompt.\n'
+    out = out + 'ROY LANGUAGE CARD (v0.40) - give this to an AI model as its system prompt.\n'
     out = out + '\n'
     out = out + 'Roy is Python-shaped, statically typed, and compiles to C99.\n'
     out = out + 'Write programs in .roy files. One statement per line. Blocks are indented\n'

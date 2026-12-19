@@ -12529,7 +12529,7 @@ class GenLLVM(Gen):
             self._ll_dbg_alloc('!{i32 2, !"Debug Info Version", i32 3}')
             self._ll_dbg_alloc(
                 'distinct !DICompileUnit(language: DW_LANG_C99, file: !3, '
-                'producer: "Roy 0.39 (roy toolchain)", isOptimized: false, '
+                'producer: "Roy 0.40 (roy toolchain)", isOptimized: false, '
                 'runtimeVersion: 0, emissionKind: FullDebug)')
             self._ll_dbg_file(self.src_name)
 
@@ -15992,7 +15992,7 @@ def make_page(title, body):
     return PAGE.format(title=html_escape(title), body=body)
 
 
-VERSION = "Roy 0.39 (roy toolchain)"
+VERSION = "Roy 0.40 (roy toolchain)"
 
 # Every command the toolchain answers to. Kept here so `roy api`, `usage()`
 # and the argument parser all read one list.
@@ -16022,7 +16022,7 @@ def usage(code=0):
 # --------------------------------------------------------------------------
 
 AI_CARD = """\
-ROY LANGUAGE CARD (v0.39) - give this to an AI model as its system prompt.
+ROY LANGUAGE CARD (v0.40) - give this to an AI model as its system prompt.
 
 Roy is Python-shaped, statically typed, and compiles to C99.
 Write programs in .roy files. One statement per line. Blocks are indented

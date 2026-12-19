@@ -42,7 +42,7 @@ def phaseb_agent_help() -> val:
     row = dict()
     row["ok"] = True
     row["protocol"] = 1
-    row["version"] = "Roy 0.39 (roy toolchain)"
+    row["version"] = "Roy 0.40 (roy toolchain)"
     row["transport"] = "one JSON object per line in, one per line out"
     row["request"] = 'send {"id":1,"cmd":"check","source":"say 1"} or {"cmd":"run","file":"app.roy","args":[],"stdin":""}'
     row["reply"] = 'always {"id", "cmd", "ok", ...}; failures add "diagnostics": [{"file","line","text","message","hint"}]'
@@ -236,7 +236,7 @@ def phaseb_agent_dispatch(req: val) -> val:
     if cmd_s == "version":
         row = dict()
         row["ok"] = True
-        row["version"] = "Roy 0.39 (roy toolchain)"
+        row["version"] = "Roy 0.40 (roy toolchain)"
         row["protocol"] = 1
         return row
     if cmd_s == "api":

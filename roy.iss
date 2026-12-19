@@ -1,4 +1,4 @@
-; Roy 0.39 installer for Windows, built with Inno Setup 6.
+; Roy 0.40 installer for Windows, built with Inno Setup 6.
 ;
 ; How it is built. The GitHub Actions workflow runs on a real Windows
 ; machine, runs PyInstaller from roy.spec in this same folder, then
@@ -20,7 +20,7 @@
 ; plain Inno Setup look until one is added.
 
 #define MyAppName "Roy"
-#define MyAppVersion "0.39"
+#define MyAppVersion "0.40"
 #define MyAppPublisher "Shubham Yadav"
 #define MyAppURL "https://github.com/royshubham305/roy"
 
@@ -28,7 +28,7 @@
 AppId={{4848174c-6a32-467c-a4a8-b738ab3ab3f0}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-VersionInfoVersion=0.39.0.0
+VersionInfoVersion=0.40.0.0
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
@@ -46,7 +46,7 @@ PrivilegesRequired=admin
 ; Tell Windows the environment changed, so a new terminal picks up
 ; the PATH entry without a restart.
 ChangesEnvironment=yes
-OutputBaseFilename=roy-0.39-setup
+OutputBaseFilename=roy-0.40-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
