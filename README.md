@@ -11,7 +11,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
 [![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-4493F8?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.39)
 
-**[Download Roy 0.39](https://github.com/royshubham305/roy/releases/tag/v0.39) · [Try Roy in your browser](https://royshubham305.github.io/roy/) · [Language reference](SPEC.md) · [Examples](examples/)**
+**[Download Roy 0.39](https://github.com/royshubham305/roy/releases/tag/v0.39) · [Try Roy in your browser](https://roylanguage.github.io/) · [Language reference](SPEC.md) · [Examples](examples/)**
 
 [Quick start](#quick-start) · [What you can build](#what-you-can-build) · [How Roy works](#how-roy-works) · [What Roy cannot do](#what-roy-cannot-do) · [FAQ](#faq) · [Documentation](#documentation)
 
