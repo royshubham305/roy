@@ -1,0 +1,52 @@
+# Roy macOS release. Manual run only, from the Actions tab.
+#
+# Builds the Roy executable for Apple Silicon Macs with PyInstaller,
+# smoke tests it, and puts it on the v0.39 release so people can
+# download it. The v0.39 release must already exist, draft is fine.
+
+name: Roy macOS release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Build the Roy macOS executable
+    runs-on: macos-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install pyinstaller==6.22.3
+
+      - name: Fetch the sqlite amalgamation
+        run: |
+          curl -fsSL -o sqlite.zip https://www.sqlite.org/2026/sqlite-amalgamation-3540100.zip
+          unzip -q sqlite.zip
+          cp sqlite-amalgamation-3540100/sqlite3.c sqlite-amalgamation-3540100/sqlite3.h .
+          ls -la sqlite3.c sqlite3.h
+
+      - name: Build the executable with PyInstaller
+        run: python -m PyInstaller roy.spec --noconfirm
+
+      - name: Smoke test the built executable
+        run: |
+          cp dist/roy roy-0.39-macos-arm64
+          chmod +x roy-0.39-macos-arm64
+          ./roy-0.39-macos-arm64 --version
+          printf 'say "hello from roy on macos"\nprint(cbrt(27))\n' > hello.roy
+          ./roy-0.39-macos-arm64 run hello.roy
+
+      - name: Put the executable on the v0.39 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.39 roy-0.39-macos-arm64 --clobber
