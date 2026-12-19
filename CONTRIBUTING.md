@@ -16,8 +16,8 @@ There is no build system and no package install. Clone the repo and run
 the compiler with Python 3.12:
 
 ```
-git clone https://github.com/royshubham305/roylanguage.git
-cd roylanguage
+git clone https://github.com/royshubham305/roy.git
+cd roy
 python3 roy.py run examples/hello.roy
 ```
 

@@ -6,12 +6,12 @@
 
 **Roy is the Gen Z first language. It is AI friendly and easy to learn.**
 
-[![GitHub stars](https://img.shields.io/github/stars/royshubham305/roylanguage?style=flat-square&logo=github)](https://github.com/royshubham305/roylanguage/stargazers)
-[![Latest release](https://img.shields.io/github/v/release/royshubham305/roylanguage?style=flat-square)](https://github.com/royshubham305/roylanguage/releases/tag/v0.39)
+[![GitHub stars](https://img.shields.io/github/stars/royshubham305/roy?style=flat-square&logo=github)](https://github.com/royshubham305/roy/stargazers)
+[![Latest release](https://img.shields.io/github/v/release/royshubham305/roy?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.39)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
-[![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-4493F8?style=flat-square)](https://github.com/royshubham305/roylanguage/releases/tag/v0.39)
+[![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-4493F8?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.39)
 
-**[Download Roy 0.39](https://github.com/royshubham305/roylanguage/releases/tag/v0.39) · [Try Roy in your browser](https://royshubham305.github.io/roylanguage/) · [Language reference](SPEC.md) · [Examples](examples/)**
+**[Download Roy 0.39](https://github.com/royshubham305/roy/releases/tag/v0.39) · [Try Roy in your browser](https://royshubham305.github.io/roy/) · [Language reference](SPEC.md) · [Examples](examples/)**
 
 [Quick start](#quick-start) · [What you can build](#what-you-can-build) · [How Roy works](#how-roy-works) · [What Roy cannot do](#what-roy-cannot-do) · [FAQ](#faq) · [Documentation](#documentation)
 
@@ -27,7 +27,7 @@ Roy is free and open source under the MIT license. A 12 year old can read it.
 
 ### Install on Windows
 
-Download `roy-0.39-setup.exe` from the [v0.39 release](https://github.com/royshubham305/roylanguage/releases/tag/v0.39) and run it. Windows SmartScreen will say Windows protected your PC. Click More info, then Run anyway. The installer is not signed yet.
+Download `roy-0.39-setup.exe` from the [v0.39 release](https://github.com/royshubham305/roy/releases/tag/v0.39) and run it. Windows SmartScreen will say Windows protected your PC. Click More info, then Run anyway. The installer is not signed yet.
 
 Then check it works:
 
@@ -37,7 +37,7 @@ roy --version
 
 ### Install on macOS
 
-Download `roy-0.39-macos-arm64` from the [v0.39 release](https://github.com/royshubham305/roylanguage/releases/tag/v0.39). It is for Apple Silicon Macs, the M1 and newer. Make it runnable and put it where your shell finds it:
+Download `roy-0.39-macos-arm64` from the [v0.39 release](https://github.com/royshubham305/roy/releases/tag/v0.39). It is for Apple Silicon Macs, the M1 and newer. Make it runnable and put it where your shell finds it:
 
 ```bash
 chmod +x roy-0.39-macos-arm64
@@ -49,7 +49,7 @@ The binary is not signed yet, so macOS may refuse the first run. Right click the
 
 ### Install on Linux
 
-Download `roy-0.39-linux-x86_64` from the [v0.39 release](https://github.com/royshubham305/roylanguage/releases/tag/v0.39), make it runnable, and put it where your shell finds it:
+Download `roy-0.39-linux-x86_64` from the [v0.39 release](https://github.com/royshubham305/roy/releases/tag/v0.39), make it runnable, and put it where your shell finds it:
 
 ```bash
 chmod +x roy-0.39-linux-x86_64
@@ -62,8 +62,8 @@ roy --version
 If you would rather run from source, clone the repo and run `roy.py` with Python 3.12. No other install is needed.
 
 ```bash
-git clone https://github.com/royshubham305/roylanguage.git
-cd roylanguage
+git clone https://github.com/royshubham305/roy.git
+cd roy
 python3 roy.py --version
 ```
 
