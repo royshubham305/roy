@@ -3311,6 +3311,9 @@ static ssize_t roy_getline(char **lineptr, size_t *n, FILE *stream) {
    over the stack is safe: there is no lock, file or buffer left open. */
 
 static void roy_panic(const char *msg);
+/* Defined with the string code below: forget a Roy string whose
+   allocation base is about to be freed by an arena. */
+static void roy_str_reg_forget_base(void *base);
 
 static int64_t roy_bytes = 0;   /* bytes asked for from roy_alloc, so far */
 /* --- Arenas (v0.24) ---------------------------------------------- */
@@ -3363,6 +3366,7 @@ static int64_t roy_arena_end(void) {
     while (roy_arena_blocks) {
         b = roy_arena_blocks;
         roy_arena_blocks = b->next;
+        roy_str_reg_forget_base(b->p);
         free(b->p);
         roy_bytes -= b->n;
         free(b);
@@ -3376,6 +3380,7 @@ static void roy_arena_abandon(void) {
     while (roy_arena_blocks) {
         b = roy_arena_blocks;
         roy_arena_blocks = b->next;
+        roy_str_reg_forget_base(b->p);
         free(b->p);
         roy_bytes -= b->n;
         free(b);
@@ -3511,6 +3516,26 @@ static inline double roy_divf(double a, double b) {
     if (b == 0.0) roy_panic("division by zero");
     return a / b;
 }
+/* libm cbrt is not always correctly rounded: glibc gives
+   3.0000000000000004 for 27 and 1.2599210498948734 for 2, so
+   cbrt(27) == 3 was true only when the C compiler happened to fold
+   the constant, and the answer changed with the compiler. One
+   Newton step from the libm result pulls it to the correctly
+   rounded value for the cases the tests pin, and an exact cube
+   root then snaps to the whole number it is, on every platform.
+   The cube check guards the snap, so a value that is not an exact
+   cube keeps the refined answer. */
+static inline double roy_cbrt(double x) {
+    double r = cbrt(x);
+    double i;
+    if (r != 0 && isfinite(r)) {
+        double t = x / (r * r);
+        if (isfinite(t)) r = (2.0 * r + t) / 3.0;
+    }
+    i = round(r);
+    if (i * i * i == x) return i;
+    return r;
+}
 
 static void *roy_alloc(size_t n) {
     void *p = malloc(n ? n : 1);
@@ -3532,22 +3557,133 @@ static void *roy_realloc(void *p, size_t n) {
    A Roy string is a char * pointing at the first byte, with a header
    immediately before it: a size_t length and a uint32 magic word ROYS,
    16 bytes in all, then the bytes, then one zero byte. The pointer is
-   still a valid C string for values with no NUL byte. The helpers below
-   detect the header by its magic; a plain C string (a stack buffer, a
-   substring pointer, a library result, a literal) has no header, so
-   roy_str_len falls back to strlen for it. That fallback is deliberate:
-   PRELUDE shares char * for Roy strings and plain C strings, and a
-   panic on every plain string would break legitimate plain uses such as
-   a path slice or a number buffer. A Roy string made through
-   roy_str_new always carries the header, so its length is exact even
-   when it holds a NUL byte. */
+   still a valid C string for values with no NUL byte. PRELUDE shares
+   char * for Roy strings and plain C strings (a stack buffer, a
+   substring pointer, a library result, a literal), and roy_str_len
+   must tell them apart: a Roy string reads its exact length from the
+   header, even when it holds a NUL byte, and a plain C string falls
+   back to strlen. That fallback is deliberate, because a panic on
+   every plain string would break legitimate plain uses such as a path
+   slice or a number buffer.
+
+   The two kinds are told apart by a registry, never by peeking at the
+   bytes before the pointer. Peeking is undefined behaviour for a plain
+   string, and clang at full optimisation turns it into garbage
+   lengths, which broke json_text, describe and more on macOS. So
+   roy_str_new records every Roy string pointer in the set below, and
+   roy_str_len checks the record. An arena forgets the strings it
+   frees, so a reused address is never mistaken for a Roy string. */
 #define ROY_STR_MAGIC 0x524f5953u
 typedef struct { size_t len; uint32_t magic; uint32_t pad; } RoyStrHead;
+
+static pthread_mutex_t roy_str_reg_lock = PTHREAD_MUTEX_INITIALIZER;
+static const char **roy_str_reg = NULL;
+static size_t roy_str_reg_cap = 0;   /* slots, a power of two */
+static size_t roy_str_reg_n = 0;     /* live entries */
+static size_t roy_str_reg_used = 0;  /* live entries plus tombstones */
+#define ROY_STR_REG_TOMB ((const char *)(uintptr_t)1)
+
+static size_t roy_str_reg_hash(const char *s) {
+    /* Allocation pointers are aligned, so the low bits carry no
+       information; shift them away and fold the rest down. No
+       multiply: this runs on every text length, and the fold alone
+       spreads sequential allocations well enough for the table. */
+    uintptr_t x = (uintptr_t)s >> 4;
+    x ^= x >> 16;
+    x ^= x >> 8;
+    return (size_t)x;
+}
+/* The caller holds roy_str_reg_lock. Returns 0 when out of memory,
+   with the lock still held, so the caller can unlock before panicking. */
+static int roy_str_reg_grow(void) {
+    size_t ncap = roy_str_reg_cap ? roy_str_reg_cap * 2 : 1024;
+    const char **nt = (const char **)calloc(ncap, sizeof(const char *));
+    size_t i;
+    if (!nt) return 0;
+    for (i = 0; i < roy_str_reg_cap; i++) {
+        const char *s = roy_str_reg[i];
+        size_t j;
+        if (!s || s == ROY_STR_REG_TOMB) continue;
+        j = roy_str_reg_hash(s) & (ncap - 1);
+        while (nt[j]) j = (j + 1) & (ncap - 1);
+        nt[j] = s;
+    }
+    free(roy_str_reg);
+    roy_str_reg = nt;
+    roy_str_reg_cap = ncap;
+    roy_str_reg_used = roy_str_reg_n;
+    return 1;
+}
+static void roy_str_reg_add(const char *s) {
+    size_t j, tomb;
+    int have_tomb = 0;
+    pthread_mutex_lock(&roy_str_reg_lock);
+    if ((roy_str_reg_used + 1) * 10 >= roy_str_reg_cap * 7) {
+        if (!roy_str_reg_grow()) {
+            pthread_mutex_unlock(&roy_str_reg_lock);
+            roy_panic("out of memory");
+        }
+    }
+    j = roy_str_reg_hash(s) & (roy_str_reg_cap - 1);
+    tomb = j;
+    while (roy_str_reg[j]) {
+        if (roy_str_reg[j] == s) {
+            pthread_mutex_unlock(&roy_str_reg_lock);
+            return;
+        }
+        if (roy_str_reg[j] == ROY_STR_REG_TOMB && !have_tomb) {
+            tomb = j;
+            have_tomb = 1;
+        }
+        j = (j + 1) & (roy_str_reg_cap - 1);
+    }
+    if (have_tomb) {
+        roy_str_reg[tomb] = s;
+    } else {
+        roy_str_reg[j] = s;
+        roy_str_reg_used++;
+    }
+    roy_str_reg_n++;
+    pthread_mutex_unlock(&roy_str_reg_lock);
+}
 static int roy_str_is_head(const char *s) {
-    const RoyStrHead *h;
+    size_t j;
+    int found = 0;
     if (!s) return 0;
-    h = (const RoyStrHead *)((const char *)s - sizeof(RoyStrHead));
-    return h->magic == ROY_STR_MAGIC;
+    pthread_mutex_lock(&roy_str_reg_lock);
+    if (roy_str_reg_cap) {
+        j = roy_str_reg_hash(s) & (roy_str_reg_cap - 1);
+        while (roy_str_reg[j]) {
+            if (roy_str_reg[j] == s) { found = 1; break; }
+            j = (j + 1) & (roy_str_reg_cap - 1);
+        }
+    }
+    pthread_mutex_unlock(&roy_str_reg_lock);
+    return found;
+}
+static void roy_str_reg_forget(const char *s) {
+    size_t j;
+    if (!s) return;
+    pthread_mutex_lock(&roy_str_reg_lock);
+    if (roy_str_reg_cap) {
+        j = roy_str_reg_hash(s) & (roy_str_reg_cap - 1);
+        while (roy_str_reg[j]) {
+            if (roy_str_reg[j] == s) {
+                roy_str_reg[j] = ROY_STR_REG_TOMB;
+                roy_str_reg_n--;
+                break;
+            }
+            j = (j + 1) & (roy_str_reg_cap - 1);
+        }
+    }
+    pthread_mutex_unlock(&roy_str_reg_lock);
+}
+/* An arena frees allocation bases; a Roy string made in the arena has
+   its data pointer one header past its base. Forgetting base plus one
+   header only ever removes a string from that arena, because live
+   allocations never overlap. */
+static void roy_str_reg_forget_base(void *base) {
+    if (base) roy_str_reg_forget((const char *)base + sizeof(RoyStrHead));
 }
 static size_t roy_str_len(const char *s) {
     const RoyStrHead *h;
@@ -3567,6 +3703,7 @@ static char *roy_str_new(const char *b, size_t n) {
     h->pad = 0;
     if (b && n) memcpy(r, b, n);
     r[n] = 0;
+    roy_str_reg_add(r);
     return r;
 }
 static char *roy_str_from_c(const char *s) {
@@ -9823,9 +9960,13 @@ class Gen:
         if name == "socket_close":
             a, _ = self.expr(args[0], env)
             return f"roy_sock_close({a})", "int"
+        if name == "cbrt":
+            # roy_cbrt snaps an exact cube root to the whole number,
+            # because libm cbrt is not always correctly rounded.
+            a, _ = self.expr(args[0], env)
+            return f"roy_cbrt((double)({a}))", "float"
         if name in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10",
-                    "asin", "acos", "atan", "sinh", "cosh", "tanh", "log2",
-                    "cbrt"):
+                    "asin", "acos", "atan", "sinh", "cosh", "tanh", "log2"):
             a, _ = self.expr(args[0], env)
             return f"{name}((double)({a}))", "float"
         if name in ("atan2", "hypot"):
@@ -11825,7 +11966,7 @@ LLVM_RUNTIME = {
     "cosh": ("double", ["double"]),
     "tanh": ("double", ["double"]),
     "log2": ("double", ["double"]),
-    "cbrt": ("double", ["double"]),
+    "roy_cbrt": ("double", ["double"]),
     "pow": ("double", ["double", "double"]),
     "atan2": ("double", ["double", "double"]),
     "hypot": ("double", ["double", "double"]),
@@ -12059,18 +12200,18 @@ def llvm_runtime_bc(src, html=False, base_dir=".", debug=False,
         raise RoyError("the LLVM backend needs clang, which is not installed",
                         "install clang and llvm, or build with the C backend")
     # The runtime itself is compiled at -O0, NOT at the user's opt
-    # level: clang 18 -O2 miscompiles this runtime (proved 2026-11-29:
-    # roy_lines("a\nb") gave ["","",""] and describe("hi") gave
-    # "nothing" with clang -O2, while -O0 and -fno-inline were
-    # correct; the miscompile is in clang's -O2 IR generation, not in
-    # opt, because an -O0 runtime through opt -O2 stays correct).
-    # The likely trigger is roy_str_is_head, which reads the 16
-    # bytes before a string to find its length header: for a plain C
-    # literal that read is out of bounds, and clang's optimizer
-    # folds roy_str_len("\n") to 0 inside roy_lines. The linked
-    # module still goes through opt at the user's level, so the
-    # finished binary is optimised; only the runtime's own IR is
-    # unoptimised at the clang step. The C backend is untouched.
+    # level. The original reason is gone: roy_str_is_head used to
+    # read the 16 bytes before a string to find its length header,
+    # which for a plain C literal is out of bounds, and clang -O2
+    # folded roy_str_len("\n") to 0 inside roy_lines (proved
+    # 2026-11-29, and again on macOS CI 2026-12-19, where json_text
+    # lost its escapes). Roy strings are now told from plain C
+    # strings by a registry, with no peeking, so the undefined
+    # behaviour is fixed. The -O0 step stays for now because it is
+    # proven: the linked module still goes through opt at the user's
+    # level, so the finished binary is optimised, and only the
+    # runtime's own IR is unoptimised at the clang step. Raising it
+    # wants its own LLVM test run. The C backend is untouched.
     _llvm_run(["clang", "-emit-llvm", "-c", "-D_XOPEN_SOURCE=700",
                "-O0", c_path, "-o", bc_path],
               "compiling the Roy runtime to LLVM bitcode")
@@ -14151,11 +14292,14 @@ class GenLLVM(Gen):
                     # it reads as inf, or an int too big for a
                     # double): float() raises OverflowError, and
                     # _cbrt_const raises InvalidOperation on inf/nan
-                    # (probed 30 Nov 2026). Fall through to libm.
+                    # (probed 30 Nov 2026). Fall through to roy_cbrt.
                     pass
+            # Not a foldable constant: roy_cbrt snaps an exact cube
+            # root to the whole number, because libm cbrt is not
+            # always correctly rounded.
+            return self._simple("roy_cbrt", args, env, ["D"], "float")
         if name in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10",
-                    "asin", "acos", "atan", "sinh", "cosh", "tanh", "log2",
-                    "cbrt"):
+                    "asin", "acos", "atan", "sinh", "cosh", "tanh", "log2"):
             return self._simple(name, args, env, ["D"], "float")
         if name in ("atan2", "hypot"):
             return self._simple(name, args, env, ["D", "D"], "float")
@@ -15653,6 +15797,41 @@ def _compiler():
     return "cc", False
 
 
+_omp_cache = {}
+
+
+def _openmp_works(cc):
+    """True when this compiler accepts -fopenmp and links the OpenMP
+    runtime. Apple clang rejects the flag outright and a clang with
+    no libomp fails to link, so on those compilers a parallel for
+    runs in order instead of failing the build, the same fallback a
+    TinyCC build and the LLVM backend already use. The answer is
+    cached per compiler, so the probe compile runs once a process."""
+    if cc in _omp_cache:
+        return _omp_cache[cc]
+    import shutil
+    ok = False
+    tmpdir = tempfile.mkdtemp(prefix="roy_omp_")
+    try:
+        src = os.path.join(tmpdir, "probe.c")
+        out = os.path.join(tmpdir, "probe.exe" if os.name == "nt" else "probe")
+        with open(src, "w") as fh:
+            fh.write("#include <omp.h>\n"
+                     "int main(void) { int s = 0;\n"
+                     "#pragma omp parallel for reduction(+:s)\n"
+                     "for (int i = 0; i < 4; i++) s += i;\n"
+                     "return s == 6 ? 0 : 1; }\n")
+        proc = subprocess.run([cc, "-fopenmp", "-o", out, src],
+                              capture_output=True, text=True, timeout=60)
+        ok = proc.returncode == 0
+    except Exception:
+        ok = False
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    _omp_cache[cc] = ok
+    return ok
+
+
 def build(src, out_path, opt="-O2", html=False, base_dir=".", debug=False, src_name="main.roy", lto=False, pgo=False, pgo_args=None):
     # Stage 10 B2: .exe on Windows, in one place, so the file on disk
     # and the name every caller runs agree.
@@ -15698,7 +15877,7 @@ def build(src, out_path, opt="-O2", html=False, base_dir=".", debug=False, src_n
         tcc_lib = os.path.join(os.path.dirname(cc), "lib", "tcc")
         if os.path.isfile(os.path.join(tcc_lib, "include", "stddef.h")):
             extra.append("-B" + tcc_lib)
-    if "#pragma omp" in c and not is_tcc:
+    if "#pragma omp" in c and not is_tcc and _openmp_works(cc):
         extra.append("-fopenmp")
     # Stage 10 B2: the old "roy_tls_wrap" check was true for every
     # program (the panic stub is always emitted), so -lssl -lcrypto

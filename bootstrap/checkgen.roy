@@ -2095,7 +2095,10 @@ def g_call(st: val, e: val, env: val) -> val:
     if name == "socket_close":
         pair = g_expr(st, args[0], env)
         return ["roy_sock_close(" + as_text(pair[0]) + ")", "int"]
-    if name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "exp" or name == "log" or name == "log10" or name == "asin" or name == "acos" or name == "atan" or name == "sinh" or name == "cosh" or name == "tanh" or name == "log2" or name == "cbrt":
+    if name == "cbrt":
+        pair = g_expr(st, args[0], env)
+        return ["roy_cbrt((double)(" + as_text(pair[0]) + "))", "float"]
+    if name == "sqrt" or name == "sin" or name == "cos" or name == "tan" or name == "exp" or name == "log" or name == "log10" or name == "asin" or name == "acos" or name == "atan" or name == "sinh" or name == "cosh" or name == "tanh" or name == "log2":
         pair = g_expr(st, args[0], env)
         return [name + "((double)(" + as_text(pair[0]) + "))", "float"]
     if name == "atan2" or name == "hypot":
