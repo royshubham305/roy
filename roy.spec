@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Roy 0.38 PyInstaller spec, canonical copy inside the repo.
+# Roy 0.39 PyInstaller spec, canonical copy inside the repo.
 # Run from the repo root: pyinstaller roy.spec
 # Twin spec outside the repo: ~/workspace/nova-project/roy.spec
 # (same datas and UPX rule, paths with the roy/ prefix, run from the
@@ -7,8 +7,9 @@
 import sys
 
 # UPX is off on Windows: the UPX packed binary failed to start there
-# in stage 10. Everywhere else it stays on, as before.
-USE_UPX = sys.platform != "win32"
+# in stage 10. It is off on macOS too, where packing an arm64 binary
+# breaks the signature Gatekeeper checks. On Linux it stays on.
+USE_UPX = sys.platform not in ("win32", "darwin")
 
 a = Analysis(
     ['roy.py'],

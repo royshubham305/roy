@@ -1,6 +1,6 @@
 # The Roy Language Specification
 
-**Version 0.38** — reference for the `roy` toolchain.
+**Version 0.39** — reference for the `roy` toolchain.
 
 > **Status, stated plainly.** Roy today implements the complete core of the
 > language described below: the lexer, parser, static type checker, C99 code
@@ -1816,7 +1816,7 @@ gains `csrf_field(token)`, the hidden input a form carries,
 `cookie_of(req, name)`, `set_cookie(name, value, max_age)`, which
 builds a `Set-Cookie` header with `Path=/` and `HttpOnly`, and
 `login_user(req, secret, max_age)`, which reads the user from the
-session cookie. The sample start form is wired end to
+session cookie. The CC Foundation Web start form is wired end to
 end: a first visit sets a signed session cookie, the form carries a
 CSRF token bound to it, and a POST with a missing or forged token
 is refused with the form again, not with the enquiry saved.
@@ -1859,7 +1859,7 @@ strict-origin-when-cross-origin, and Content-Security-Policy
 'self' data:`, and `secure(resp)`, which adds them to an answer.
 The policy allows inline styles, because page() writes its styles
 inline, but it allows no inline script and no outside source. The
-sample site and the notes web app both answer with
+CC Foundation Web site and the notes web app both answer with
 secure() now, so every page they serve carries the four headers.
 tests/crypto.roy covers the digests against the vectors, the
 password round trip, the fresh salt, and the headers sent live over
@@ -2180,7 +2180,7 @@ AGP line whose maximum API level is 36.
 
 The Android SDK is installed in the workspace: JDK 17, the command
 line tools, platform-tools, build-tools 34.0.0, platform android-34,
-Gradle 8.2 and the Kotlin compiler 1.9.22. The sample
+Gradle 8.2 and the Kotlin compiler 1.9.22. The CC Foundation Web
 app built to a signed debug APK and verified with apksigner, so the
 hybrid promise is now proven end to end: one Roy program is a
 website, a web app and an installable Android app. Gradle itself is

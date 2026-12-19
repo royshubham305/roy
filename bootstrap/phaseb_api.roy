@@ -2494,6 +2494,7 @@ def phaseb_commands() -> val:
     push(out, 'update')
     push(out, 'verify')
     push(out, 'version')
+    push(out, 'web')
     return out
 
 def phaseb_api_sections() -> val:
