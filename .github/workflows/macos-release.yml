@@ -1,8 +1,8 @@
 # Roy macOS release. Manual run only, from the Actions tab.
 #
 # Builds the Roy executable for Apple Silicon Macs with PyInstaller,
-# smoke tests it, and puts it on the v0.39 release so people can
-# download it. The v0.39 release must already exist, draft is fine.
+# smoke tests it, and puts it on the v0.40 release so people can
+# download it. The v0.40 release must already exist, draft is fine.
 
 name: Roy macOS release
 
@@ -40,13 +40,13 @@ jobs:
 
       - name: Smoke test the built executable
         run: |
-          cp dist/roy roy-0.39-macos-arm64
-          chmod +x roy-0.39-macos-arm64
-          ./roy-0.39-macos-arm64 --version
+          cp dist/roy roy-0.40-macos-arm64
+          chmod +x roy-0.40-macos-arm64
+          ./roy-0.40-macos-arm64 --version
           printf 'say "hello from roy on macos"\nprint(cbrt(27))\n' > hello.roy
-          ./roy-0.39-macos-arm64 run hello.roy
+          ./roy-0.40-macos-arm64 run hello.roy
 
-      - name: Put the executable on the v0.39 release
+      - name: Put the executable on the v0.40 release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.39 roy-0.39-macos-arm64 --clobber
+        run: gh release upload v0.40 roy-0.40-macos-arm64 --clobber
