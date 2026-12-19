@@ -144,9 +144,12 @@ Roy can also write JavaScript, Kotlin for Android, and LLVM IR. `roy js` writes 
 Roy is fast. Same algorithm, same output, best of 3 runs on Linux x86-64:
 
 ```
-fib, recursive fib(32):  Roy 2.9 ms,  C++ 2.8 ms,  Python 231 ms,  80 times faster than Python
-loop, 30M iterations:    Roy 113 ms,  C++ 113 ms,  Python 4326 ms, 38 times faster than Python
+fib, recursive fib(32):  Roy 7.7 ms,  C++ 7.8 ms,   Python 514 ms,   67 times faster than Python
+loop, 30M iterations:    Roy 233 ms,  C++ 234 ms,   Python 6966 ms,  30 times faster than Python
+sieve, primes to 3M:     Roy 50 ms,   C++ 49 ms,    Python 789 ms,   16 times faster than Python
 ```
+
+Roy finishes next to C++ every time. Full method, the programs, and how to run them yourself are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## What Roy cannot do
 
