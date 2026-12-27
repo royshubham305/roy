@@ -20,6 +20,7 @@ ROY = os.path.join(ROOT, "roy.py")
 VALID = {
     "portfolio.roy": "golden/portfolio",
     "simple.roy": "golden/simple",
+    "pages.roy": "golden/pages",
 }
 
 BAD = {
@@ -34,6 +35,7 @@ BAD = {
     "bad_style_no_heading.roy": "there is no heading to style yet",
     "bad_unknown_button.roy": "there is no button called 'missing'",
     "bad_unknown_page.roy": "there is no page called 'nowhere'",
+    "bad_empty_page.roy": "the contact page is empty",
 }
 
 

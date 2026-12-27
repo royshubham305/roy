@@ -4,11 +4,11 @@
 
 > **Status, stated plainly.** Roy today implements the complete core of the
 > language described below: the lexer, parser, static type checker, C99 code
-> generator, module `import`, a REPL, a test runner, a formatter, **262
+> generator, module `import`, a REPL, a test runner, a formatter, **297
 > built-in functions** — including records, lists, sets, tuples, structs, JSON, errors as values,
 > files and folders, threads, channels and the network in the language,
 > generic arrays, https, sqlite, raw sockets, arenas, maths, text, random, time, regex, logging, database parameters and test helpers —
-> **73 library functions written in Roy itself**, a package manager with a
+> **118 library functions written in Roy itself**, a package manager with a
 > local registry, git installs and remote registries, a doc generator, a
 > debugger with a line trace and a call stack plus GDB and LLDB integration,
 > a CI runner with a build matrix and a cross-platform workflow, and a
@@ -388,7 +388,7 @@ arguments (a deliberate, documented limit of the prototype).
 
 ---
 
-## 6. Built-in functions (implemented, 262)
+## 6. Built-in functions (implemented, 297)
 
 All are ordinary functions in the global namespace, using the uniform
 `name(args)` call form. Status: ✅ = implemented in 0.3.
@@ -452,7 +452,7 @@ All are ordinary functions in the global namespace, using the uniform
 | `write_append` | `(str, str) -> int` — append text to a file ✅ |
 | `file_size`, `line_count`, `line_at` | `(str) -> int`, `(str) -> int`, `(str, int) -> str` ✅ |
 
-### 6.5 Pure-Roy library (`lib/`, 73 functions)
+### 6.5 Pure-Roy library (`lib/`, 118 functions)
 
 Written in Roy, compiled by the same pipeline, no compiler changes:
 
@@ -524,7 +524,7 @@ is ~350 lines of C emitted into every program that uses it.
 `d["k"]`, `xs[i]`, `data["rows"][0]["total"]`. `print` renders a record or list
 as JSON and a scalar value as plain text (`nothing` for JSON `null`).
 
-### 6.5 Pure-Roy library (`lib/`, 73 functions)
+### 6.5 Pure-Roy library (`lib/`, 118 functions)
 
 ---
 
@@ -631,7 +631,7 @@ that true by construction:
    convention (`json_parse`, `path_join`, `dt_format`). Optional `import … as`
    aliasing and `use` re-export are planned as *library-level* features, still
    without dot expressions.
-6. **The proof already ships.** Eight `lib/*.roy` modules add 73 functions using
+6. **The proof already ships.** Ten `lib/*.roy` modules add 118 functions using
    only the builtins and no compiler change; the same pattern scales to the
    remaining surface. `roy prompt` hands a model the
    closed grammar; `roy check --json` closes the write-then-repair loop.
@@ -985,7 +985,7 @@ the text "1" count as the same key. `compose`, `partial` and `identity`
 need first-class functions, which Roy does not have; they stay unbuilt.
 `default_dict` and `deque` are named types that were never built.
 
-**Total specified surface: 415 implemented ✅ (297 builtins + 118 in `lib/`), 37 test suites, plus the Phase 5 ecosystem commands**
+**Total specified surface: 415 implemented ✅ (297 builtins + 118 in `lib/`), 46 test suites, plus the Phase 5 ecosystem commands**
 across 20 modules — past the "150–250 built-ins" target, and the rest grows
 additively. The planned surface is listed in §10; its ✅ marks are kept in
 sync with the shipped builtin table.
@@ -1063,11 +1063,11 @@ Mapping of the requested general-purpose feature set to status.
 | Serialization | CSV, TOML, base64 | 🚧 (CSV ✅ 0.18; TOML, base64 ◻) |
 | Testing | `check` + `roy test` runner | ✅ |
 | System | env vars, time, sleep, exit | ✅ |
-| Debugging | `roy debug` (status: stub) | ◻ |
+| Debugging | `roy debug` line trace and call stack, `roy gdb`, `roy lldb` | ✅ |
 | REPL | `roy repl` (replay-based) | ✅ |
 | Formatter | `roy fmt` normalises indentation, takes files or directories, and `--check` reports instead of writing | ✅ (0.16) |
 | Syntax | one-line block bodies (`if x: say "y"`) | ✅ |
-| Teaching | `roy learn` — 12-lesson beginner course | ✅ |
+| Teaching | `roy learn` — 33-lesson beginner course | ✅ |
 | Non-coders | `make` / `put … into` / `show me`, `roy explain` narration | ✅ |
 | AI input | accepts `&&` `\|\|` `!` `true` `false` `else if` `;` from other languages | ✅ |
 | AI repair | `roy fix` rewrites foreign syntax, leaving strings/comments alone | ✅ |
@@ -1081,12 +1081,12 @@ Mapping of the requested general-purpose feature set to status.
 | AI surface | `roy api` lists every builtin, type, word, module, command and exit code | ✅ (0.16) |
 | AI round-trip | diagnostics carry the exact source line (`text`), so no file open is needed | ✅ (0.16) |
 | AI convention | `roy agents` prints `AGENTS.md`, and `roy project` writes it | ✅ (0.15) |
-| AI shapes | `xs.append(v)`, `json.loads(t)`, `d.get(k)`, `{}` literals each answer with the Roy way | ✅ (0.15) |
+| AI shapes | `xs.append(v)`, `json.loads(t)`, `d.get(k)`, `{}` and `[]` literals work as records and lists | ✅ (0.15) |
 | Multi-error | statement-boundary recovery reports up to 12 problems per pass, one per line | ✅ |
 | Agent channel | `roy agent` JSON-lines: check, run, test, fix, explain, lib, doctor | ✅ |
 | Bounded runs | agent `run`/`test` kill after `timeout` (default 5s, max 30s) | ✅ |
 | Self-check | `roy doctor` (python + cc + codegen) | ✅ |
-| Library | 73 functions in `lib/`, written in Roy and listed by `roy lib` | ✅ (0.18) |
+| Library | 118 functions in `lib/`, written in Roy and listed by `roy lib` | ✅ (0.18) |
 | Projects | `roy project name` scaffolds main, lib, tests, README and AGENTS.md that run as-is | ✅ |
 
 ### 6.6 Guards that remove silent bugs
@@ -1412,7 +1412,7 @@ because it only prints text; `build`/`run`/`test --llvm` refuse with a clear
 sentence when a tool is missing, and refuse on a TinyCC-only machine the same
 way. The self-hosted CLI keeps `--llvm` Python-only.
 
-What it is not, in v1 (0.38):
+What it is not, in v1 (0.40):
 
 - Debug info works under LLVM (0.38, stage 8): `roy llvm --debug` emits
   DWARF 4 (module flags, DICompileUnit, DISubprogram, DILocation on every
@@ -2051,7 +2051,7 @@ The turn was authorised by Shubham's "Do that too" after the stage 3 report offe
 
 ## 13r. After the website language turn (0.38)
 
-The turn was authorised by Shubham's full website compiler brief of 30 Nov 2026: a deterministic English like website system inside Roy, no rewrite of the compiler, all existing syntax kept, and no AI needed to run a valid program. The design that landed is a website model built by the parser as it reads the lines, with a generator that writes index.html, style.css and script.js. The website lines are their own small language: create a website called X, add a homepage, add a X page, add a heading, add a paragraph, add a button, make the heading blue or italic, use a dark or modern dark design, make it responsive or make it work on mobile and desktop, when someone clicks the X button with open the Y page lines under it, and start the website. Only exact website forms are taken by the new parser branches, so add 5 to total, make x be 5 and open("file") fall through to the old rules untouched. The parser checks as it reads, so opening a page that was never added, clicking a button that was never added, styling a heading that does not exist, or starting without a page all fail at compile time with a sentence and a fix. Content goes on the homepage, the first page; a later page is a place a button can open. The output is one page per section in a single index.html, with script.js showing the right section when a button is clicked. roy web writes the three files into a folder named after the website, roy run writes them and serves the folder on localhost:18080, roy check validates the file, and roy explain reads it back in plain English. A website file never reaches the C, JavaScript, Kotlin or LLVM generators; those paths answer with a plain "build it with roy web" instead of crashing on a website node. The website tests live in tests/website/run.py with golden outputs for the two valid programs and eleven invalid programs that must each fail with the expected error; the full suite is 44 passed 0 failed. Two parser bugs were found and fixed on the way: use is a foreign word with no fix line in FOREIGN, so a line starting with use crashed the parser with a KeyError instead of an error, and the statement recovery skipped the next line whenever a website check raised after the newline was read, so the checks now run before the newline and the completeness checks only run on a file that parsed clean.
+The turn was authorised by Shubham's full website compiler brief of 30 Nov 2026: a deterministic English like website system inside Roy, no rewrite of the compiler, all existing syntax kept, and no AI needed to run a valid program. The design that landed is a website model built by the parser as it reads the lines, with a generator that writes index.html, style.css and script.js. The website lines are their own small language: create a website called X, add a homepage, add a X page, add a heading, add a paragraph, add a button, make the heading blue or italic, use a dark or modern dark design, make it responsive or make it work on mobile and desktop, when someone clicks the X button with open the Y page lines under it, and start the website. Only exact website forms are taken by the new parser branches, so add 5 to total, make x be 5 and open("file") fall through to the old rules untouched. The parser checks as it reads, so opening a page that was never added, clicking a button that was never added, styling a heading that does not exist, or starting without a page all fail at compile time with a sentence and a fix. Content goes on the page you are on, the last page added or the page named by `on the X page`; a page left empty is an error with a fix line. The output is one page per section in a single index.html, with script.js showing the right section when a button is clicked. roy web writes the three files into a folder named after the website, roy run writes them and serves the folder on localhost:18080, roy check validates the file, and roy explain reads it back in plain English. A website file never reaches the C, JavaScript, Kotlin or LLVM generators; those paths answer with a plain "build it with roy web" instead of crashing on a website node. The website tests live in tests/website/run.py with golden outputs for the two valid programs and eleven invalid programs that must each fail with the expected error; the full suite is 44 passed 0 failed. Two parser bugs were found and fixed on the way: use is a foreign word with no fix line in FOREIGN, so a line starting with use crashed the parser with a KeyError instead of an error, and the statement recovery skipped the next line whenever a website check raised after the newline was read, so the checks now run before the newline and the completeness checks only run on a file that parsed clean.
 
 ## 13p. After the literals turn (0.37)
 
@@ -2229,7 +2229,7 @@ an `int64_t` callback. Nothing in the language changed: no new
 builtin, no new type, and every existing program builds the same way
 it did before, with `cc` when one is present.
 
-## 14. Compatibility & known limits (v0.38)
+## 14. Compatibility & known limits (v0.40)
 
 - Top-level variables are `main`-locals; functions cannot read them.
 - Arrays carry a hidden length word; every index is bounds-checked.
@@ -2280,8 +2280,11 @@ it did before, with `cc` when one is present.
   `static_file` in `lib/web.roy` serves any file as binary, and a response
   record may carry a `file` key that `serve()` sends the same way. `roy android` generates an Android Studio
   project, but the APK itself needs Android Studio and the SDK, which are
-  not installed here. A Roy program cannot run in the browser itself yet;
-  there is no JavaScript target.
+  not installed here. `roy js` writes JavaScript that runs in Node and in
+  the browser, with the limits in the JavaScript section above. Whole
+  numbers there are JavaScript numbers, exact only up to about 9
+  quadrillion, so very large whole number maths can lose accuracy in
+  JavaScript where the C backend stops with a too big message.
 - A `[str]` array stores pointers to text, and a `[bool]` array stores whole
   numbers, so a `[bool]` sorts false before true and `min_of`/`max_of` give
   a true/false answer. `sum()` is for numbers only. There is no `[T]` for
@@ -2300,14 +2303,15 @@ it did before, with `cc` when one is present.
   installing from one still needs git and a way to reach the address it
   names. The Windows job in the generated workflow installs MinGW, which
   is the C compiler on that system.
-- There are no `{}` / `[]` literals and no `value.method()` calls; both are
-  answered by a diagnostic that names the Roy way (`dict()`, `push(xs, v)`).
+- List and record literals work: `friends = ["Asha", "Ravi"]` and
+  `person = {"name": "Asha"}`. There are no `value.method()` calls; that
+  shape is answered by a diagnostic that names the Roy way.
 - A `val` parameter takes any value: text, a number, true/false, a list or
   a record. Before 0.25 it refused anything but a stored value, which was
   a bug, not a rule.
 - Expressions must fit on one line; text may span lines inside `'''` blocks.
 - `abs(x)` may evaluate its argument up to three times; avoid side effects.
-- `roy install`, `roy update`, `roy debug` are reserved stubs.
+- `roy install`, `roy update` and `roy debug` are real commands. Install reads the public registry by default, and `roy search` lists its packages.
 - The parser reports at most one problem per line and at most 12 per pass; a
   line whose failure changes what later lines mean stops the pass early, since
   reporting those too would only add knock-on noise.
@@ -2326,8 +2330,8 @@ it did before, with `cc` when one is present.
   cbrt(n) == 3` is true under LLVM too). What remains: a parallel `for`
   runs serially, only LLVM 18 has been tested, and the standalone binary
   cannot carry the LLVM tools.
-  Comparing an `int` to a `str` with `==` is still a checker gap: it
-  segfaults the generated C, and the LLVM behaviour for it is unverified.
+  Comparing an `int` to a `str` with `==` stops with a plain error and a
+  fix line in the C backend.
 - Roy does not sandbox programs: they run with the user's file permissions.
   `random from` / `rand_int` are game randoms, not a CSPRNG.
 - Bounds and division checks cost one branch each; the sieve benchmark is
@@ -2346,7 +2350,7 @@ it did before, with `cc` when one is present.
 
 ---
 
-*Roy 0.24 — roy toolchain. This specification is versioned with the
+*Roy 0.40 — roy toolchain. This specification is versioned with the
 implementation; §10's ✅ marks are kept in sync with the shipped builtin table,
 and `roy api --json` is the same list in machine form. `roy doctor` fails if
 the two ever drift apart.*

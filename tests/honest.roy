@@ -1,0 +1,38 @@
+# honest.roy - numbers and recipes that stop with a sentence, not a lie.
+
+def spin(n: int) -> int:
+    return spin(n + 1)
+
+def try_spin() -> val:
+    return box(spin(0))
+
+def try_big_add() -> val:
+    big = 9223372036854775807
+    return box(big + 1)
+
+def try_big_mul() -> val:
+    big = 9223372036854775807
+    return box(big * 2)
+
+def try_bad_text() -> val:
+    return box(to_int("abc"))
+
+r = attempt(try_spin)
+check(as_bool(r["ok"]) == false, "runaway recipe stops")
+check(contains(as_text(r["error"]), "keeps calling itself"), "runaway message")
+
+r = attempt(try_big_add)
+check(as_bool(r["ok"]) == false, "big add stops")
+check(contains(as_text(r["error"]), "too big for Roy"), "big add message")
+
+r = attempt(try_big_mul)
+check(as_bool(r["ok"]) == false, "big multiply stops")
+
+r = attempt(try_bad_text)
+check(as_bool(r["ok"]) == false, "bad text stops")
+check(contains(as_text(r["error"]), "not a whole number"), "bad text message")
+check(to_int("42") is 42, "good text still works")
+check(is_number("42"), "is_number yes")
+check(not is_number("abc"), "is_number no")
+
+print("honest ok")

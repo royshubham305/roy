@@ -52,7 +52,8 @@ SHAPE
     for x in xs:                 # walk a list, an array, a record (keys), a set or text
     for each i from 1 to n by 2:
     name = ask "your name? "     # prints the question, reads one line
-    age = ask number "age? "     # same, but returns an int (ask decimal -> float)
+    age = ask number "age? "     # returns an int; bad typing asks again,
+                                 # end of answers stops plainly, never 0
     again = ask yes or no "again? "   # true / false
     die = random from 1 to 6     # random int, both ends included
     def f(a: int, b: str) -> int:
@@ -120,10 +121,11 @@ WEBSITES IN PLAIN WORDS
     checks it. roy explain file.roy reads it back in plain English.
     create a website called MySite
     add a homepage
-    add a contact page
     add a heading "Welcome"
     add a paragraph "I build things."
-    add a button "Send"
+    add a contact page
+    add a heading "Contact me"
+    on the homepage
     add a contact button
     make the heading blue
     make the heading italic
@@ -134,8 +136,9 @@ WEBSITES IN PLAIN WORDS
     when someone clicks the contact button
         open the contact page
     start the website
-    Content (heading, paragraph, button) goes on the homepage. A page
-    added with add a X page is a place a button can open. A button opens
+    Content (heading, paragraph, button) goes on the page you are on:
+    the last page added, or the page named by on the X page. A page
+    left empty is an error with a fix line. A button opens
     a page only through a when rule. The when body holds only open lines.
     start the website goes last. A wrong line fails with a sentence and
     a fix, before anything is written.

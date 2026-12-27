@@ -142,9 +142,12 @@ Save this as `MyPortfolio.roy`:
 ```roy
 create a website called MyPortfolio
 add a homepage
-add a contact page
 add a heading "Welcome to my portfolio"
 add a paragraph "I build software and applications"
+add a contact page
+add a heading "Contact me"
+add a paragraph "Write to me about your project."
+on the homepage
 add a contact button
 when someone clicks the contact button
     open the contact page
@@ -167,13 +170,15 @@ roy run MyPortfolio.roy
 ```roy
 say "I picked a number from 1 to 100."
 
+set secret to random from 1 to 100
 set playing to True
 while playing:
-    set secret to random from 1 to 100
     set guess to ask number "your guess? "
     if guess is less than secret: say "bigger!"
     or if guess is bigger than secret: say "smaller!"
-    otherwise: say "you got it!"
+    otherwise:
+        say "you got it!"
+        set playing to False
 ```
 
 The full game is in [examples/guess.roy](examples/guess.roy).

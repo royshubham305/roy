@@ -11,8 +11,14 @@ check(not ("hello" contains "zzz"), "infix contains false")
 check("hello" starts with "he", "infix starts with")
 check("hello" ends with "lo", "infix ends with")
 
-check(ask number "" is 0, "ask number at EOF")
-check(ask decimal "" is 0.0, "ask decimal at EOF")
+def try_ask_number() -> val:
+    return box(ask number "")
+
+def try_ask_decimal() -> val:
+    return box(ask decimal "")
+
+check(as_bool(attempt(try_ask_number)["ok"]) == false, "ask number at EOF stops")
+check(as_bool(attempt(try_ask_decimal)["ok"]) == false, "ask decimal at EOF stops")
 check(ask "" is "", "ask text at EOF")
 
 set total to 0

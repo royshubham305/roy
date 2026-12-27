@@ -11,9 +11,6 @@ while playing:
     set found to False
     while not found:
         set guess to ask number "your guess? "
-        if guess is 0:
-            say "no more answers - bye."
-            stop
         increase tries by 1
         if guess is less than secret: say "bigger!"
         or if guess is bigger than secret: say "smaller!"

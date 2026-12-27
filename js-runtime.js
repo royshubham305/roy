@@ -108,9 +108,9 @@ const Roy = (function () {
     if (typeof v === "number") return Math.trunc(v);
     if (typeof v === "boolean") return v ? 1 : 0;
     if (typeof v === "string") {
-      const n = parseInt(v, 10);
-      if (isNaN(n)) throw new Error("that text is not a whole number: " + v);
-      return n;
+      const t = v.trim();
+      if (!/^[+-]?\d+$/.test(t)) N._fail("that text is not a whole number, so to_int() cannot use it\n  fix: check the text first with is_number(text), and use your own spare value when it is not a number");
+      return parseInt(t, 10);
     }
     throw new Error("cannot make a whole number from " + text(v));
   };
@@ -118,9 +118,9 @@ const Roy = (function () {
     if (typeof v === "number") return v;
     if (typeof v === "boolean") return v ? 1 : 0;
     if (typeof v === "string") {
-      const n = parseFloat(v);
-      if (isNaN(n)) throw new Error("that text is not a number: " + v);
-      return n;
+      const t = v.trim();
+      if (t === "" || isNaN(Number(t))) N._fail("that text is not a number, so to_float() cannot use it\n  fix: check the text first with is_number(text), and use your own spare value when it is not a number");
+      return Number(t);
     }
     throw new Error("cannot make a decimal from " + text(v));
   };
@@ -515,6 +515,14 @@ const Roy = (function () {
   // A broken promise stops the program with the plain sentence, the
   // same words the C version prints, never a Node stack trace. Inside
   // attempt() it throws instead, so attempt can catch it like C does.
+  N._fail = function (msg) {
+    if (N._attempt_depth > 0) throw new Error(msg);
+    if (typeof process !== "undefined" && process.exit) {
+      console.error("roy: runtime error: " + msg);
+      process.exit(1);
+    }
+    throw new Error(msg);
+  };
   N.promise = function (ok, msg) {
     if (ok) return 1;
     if (N._attempt_depth > 0) throw new Error(msg);
@@ -1768,12 +1776,31 @@ const Roy = (function () {
     console.error(text(s));
     return 1;
   };
+  N._linebuf = null;
+  N._read_answer = function () {
+    if (typeof require === "undefined") return null;
+    const fs = require("fs");
+    if (N._linebuf === null) {
+      const buf = Buffer.alloc(65536);
+      let all = "";
+      let n;
+      while ((n = fs.readSync(0, buf, 0, 65536, null)) > 0) {
+        all += buf.slice(0, n).toString("utf8");
+        if (all.includes("\n")) break;
+      }
+      N._linebuf = all;
+    }
+    if (N._linebuf === "") return null;
+    const i = N._linebuf.indexOf("\n");
+    let line;
+    if (i < 0) { line = N._linebuf; N._linebuf = ""; }
+    else { line = N._linebuf.slice(0, i); N._linebuf = N._linebuf.slice(i + 1); }
+    return line.replace(/\r$/, "");
+  };
   N.read_line = function () {
     if (typeof require !== "undefined") {
-      const fs = require("fs");
-      const buf = Buffer.alloc(4096);
-      const n = fs.readSync(0, buf, 0, 4096, null);
-      return buf.slice(0, n).toString("utf8").split("\n")[0] || "";
+      const line = N._read_answer();
+      return line === null ? "" : line;
     }
     throw new Error("read_line() needs a terminal; a browser has none");
   };
@@ -1785,7 +1812,7 @@ const Roy = (function () {
   };
   N.ask = function (q) {
     if (typeof require !== "undefined") {
-      process.stdout.write(text(q) + " ");
+      process.stdout.write(text(q));
       return N.read_line();
     }
     throw new Error("ask() needs a terminal; a browser has none");
@@ -1795,14 +1822,24 @@ const Roy = (function () {
     return a === "yes" || a === "y" || a === "true" || a === "1";
   };
   N.ask_int = function (q) {
-    const a = N.ask(q);
-    if (a.trim() === "") return 0;
-    return N.to_int(a);
+    for (;;) {
+      process.stdout.write(text(q));
+      const a = N._read_answer();
+      if (a === null) N._fail("the answers ran out while Roy was waiting for a number\n  fix: type a number, or check the program gets enough answers");
+      const t = a.trim();
+      if (/^[+-]?\d+$/.test(t)) return parseInt(t, 10);
+      console.log("please type a number");
+    }
   };
   N.ask_float = function (q) {
-    const a = N.ask(q);
-    if (a.trim() === "") return 0.0;
-    return N.to_float(a);
+    for (;;) {
+      process.stdout.write(text(q));
+      const a = N._read_answer();
+      if (a === null) N._fail("the answers ran out while Roy was waiting for a number\n  fix: type a number, or check the program gets enough answers");
+      const t = a.trim();
+      if (t !== "" && !isNaN(Number(t))) return Number(t);
+      console.log("please type a number");
+    }
   };
   N.ask_text = function (q) { return N.ask(q); };
   N.sign = function (x) { return x > 0 ? 1 : x < 0 ? -1 : 0; };

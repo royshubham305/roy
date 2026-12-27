@@ -605,7 +605,7 @@ object Roy {
     fun toText(v: Any?): String = text(v)
     fun toInt(v: Any?): Long = when (v) {
         is Number -> v.toLong()
-        is String -> v.trim().toLongOrNull() ?: 0L
+        is String -> v.trim().toLongOrNull() ?: throw IllegalStateException("that text is not a whole number, so to_int() cannot use it. Check the text first with is_number(text), and use your own spare value when it is not a number")
         is Boolean -> if (v) 1L else 0L
         else -> 0L
     }
