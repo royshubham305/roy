@@ -304,6 +304,12 @@ Open an issue on GitHub. Say what you ran, what you expected, and what Roy print
 
 </details>
 
+## Editor support
+
+Roy has its own editor support in the editors folder. The VS Code extension gives .roy files colours and snippets for hello, a guessing game, a recipe, a website, a list, a promise and a score game. Install it from the roy-language.vsix file: in VS Code open Extensions, click the three dots menu, choose Install from VSIX, and pick the file. Publishing on the VS Code Marketplace needs a publisher account, so the file install is the way for now. Sublime Text support sits beside it in editors/sublime.
+
+GitHub does not colour .roy files yet. That needs GitHub Linguist to accept Roy, which asks for real usage in public repos first, so it comes later as Roy grows.
+
 ## Documentation
 
 * [SPEC.md](SPEC.md): the full language reference. Grammar, types, memory model, builtin index, feature checklist, roadmap.

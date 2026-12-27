@@ -1,0 +1,59 @@
+%YAML 1.2
+---
+name: Roy
+file_extensions:
+  - roy
+scope: source.roy
+contexts:
+  main:
+    - match: '#.*$'
+      scope: comment.line.number-sign.roy
+    - match: '"'
+      scope: punctuation.definition.string.begin.roy
+      push: double_string
+    - match: "'"
+      scope: punctuation.definition.string.begin.roy
+      push: single_string
+    - match: '\b(?:create a website called|add a homepage|add a contact page|add a heading|add a paragraph|add a contact button|add a photo|add a link|add a list|add a card|add a gallery|add a contact form to|make the background|make the text|make the heading|start the website|on the homepage|on the contact page)\b'
+      scope: keyword.control.website.roy
+    - match: '^\s*(promise)\b'
+      scope: keyword.control.promise.roy
+    - match: '^\s*(change)\s+([A-Za-z_]\w*)\s+(to)\b'
+      captures:
+        1: keyword.control.roy
+        2: variable.other.roy
+        3: keyword.control.roy
+    - match: '^\s*(def|define)\s+([A-Za-z_]\w*)'
+      captures:
+        1: storage.type.function.roy
+        2: entity.name.function.roy
+    - match: '\b(?:ask number|ask decimal|ask yes or no|ask)\b'
+      scope: support.function.ask.roy
+    - match: '\b(?:say|set|give back|otherwise|or if|if|elif|else|while|for|each|repeat|times|return|break|continue|stop|skip|match|case|choose|when|import|from|in|and|or|not|is|to|by|as|let|show|put|add|subtract|multiply|divide|make|be|into|with|increase|decrease|random)\b'
+      scope: keyword.control.roy
+    - match: '\b(?:int|float|bool|str|dict|val|tuple|struct|link|void)\b'
+      scope: storage.type.roy
+    - match: '\b(?:true|false|True|False)\b'
+      scope: constant.language.roy
+    - match: '\b[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9]+)?\b'
+      scope: constant.numeric.roy
+    - match: '\b(?:print|len|push|pop|sort|reverse|range|list|dict|get|has|keys|split|join|to_int|to_float|to_text|attempt|fail|check|rand_int|sqrt|pow|abs|min|max|upper|lower|strip|contains|starts_with|ends_with)\b'
+      scope: support.function.roy
+    - match: '\b(?:number|numbers|text|back|at)\b'
+      scope: keyword.reserved.roy
+  double_string:
+    - meta_scope: string.quoted.double.roy
+    - match: '\\.'
+      scope: constant.character.escape.roy
+    - match: '\{[^}]*\}'
+      scope: variable.interpolation.roy
+    - match: '"'
+      scope: punctuation.definition.string.end.roy
+      pop: true
+  single_string:
+    - meta_scope: string.quoted.single.roy
+    - match: '\\.'
+      scope: constant.character.escape.roy
+    - match: "'"
+      scope: punctuation.definition.string.end.roy
+      pop: true

@@ -1,0 +1,90 @@
+{
+  "Roy hello": {
+    "prefix": "hello",
+    "description": "First Roy program",
+    "body": [
+      "say \"hello, I am learning Roy\"",
+      "$0"
+    ]
+  },
+  "Roy guessing game": {
+    "prefix": "guess",
+    "description": "Guessing game with ask number",
+    "body": [
+      "set secret to random from 1 to 100",
+      "set guess to 0",
+      "while guess is not secret:",
+      "    set guess to ask number \"guess a number: \"",
+      "    if guess is less than secret:",
+      "        say \"bigger\"",
+      "    or if guess is greater than secret:",
+      "        say \"smaller\"",
+      "say \"you got it\"",
+      "$0"
+    ]
+  },
+  "Roy recipe": {
+    "prefix": "recipe",
+    "description": "A recipe with give back",
+    "body": [
+      "def ${1:greet}(${2:who}: str):",
+      "    say \"hello,\", $2",
+      "    $0",
+      "$1(\"Asha\")"
+    ]
+  },
+  "Roy website": {
+    "prefix": "website",
+    "description": "Two page website in plain words",
+    "body": [
+      "create a website called ${1:MySite}",
+      "add a homepage",
+      "add a heading \"Welcome\"",
+      "add a paragraph \"I build things.\"",
+      "add a photo \"me.jpg\" saying \"A photo of me\"",
+      "add a contact page",
+      "add a heading \"Contact me\"",
+      "add a contact form to \"me@example.com\"",
+      "make the background cream",
+      "make the text navy",
+      "make the text centred",
+      "start the website",
+      "$0"
+    ]
+  },
+  "Roy list": {
+    "prefix": "list",
+    "description": "A list and a walk over it",
+    "body": [
+      "set ${1:friends} to [\"Asha\", \"Ravi\"]",
+      "for each ${2:friend} in $1:",
+      "    say $2",
+      "$0"
+    ]
+  },
+  "Roy promise": {
+    "prefix": "promise",
+    "description": "Recipe with a plain English promise",
+    "body": [
+      "def ${1:greet}(${2:name}: str) -> str:",
+      "    promise $2 is not empty",
+      "    give back \"hello \" + $2",
+      "say $1(\"Asha\")",
+      "$0"
+    ]
+  },
+  "Roy score game": {
+    "prefix": "score",
+    "description": "Top level score changed inside a recipe",
+    "body": [
+      "set score to 0",
+      "def win():",
+      "    change score to score + 10",
+      "    say score",
+      "win()",
+      "win()",
+      "say \"final\", score",
+      "$0"
+    ]
+  }
+}
