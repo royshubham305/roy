@@ -161,10 +161,21 @@ Save this as `MyPortfolio.roy`:
 create a website called MyPortfolio
 add a homepage
 add a heading "Welcome to my portfolio"
+add a photo "me.jpg" saying "A photo of me"
 add a paragraph "I build software and applications"
+add a link "My GitHub" to "https://github.com/royshubham305"
+add a list "Websites", "Online stores", "SEO"
+make the background cream
+make the text navy
+make the text centred
+add a work page
+add a heading "My work"
+add a card "Shop site", "A small shop that sells online."
+add a gallery "shop.jpg", "cafe.jpg"
 add a contact page
 add a heading "Contact me"
 add a paragraph "Write to me about your project."
+add a contact form to "me@example.com"
 on the homepage
 add a contact button
 when someone clicks the contact button
@@ -181,7 +192,7 @@ roy web MyPortfolio.roy
 roy run MyPortfolio.roy
 ```
 
-`roy web` writes `index.html`, `style.css` and `script.js` into a folder named after the website. `roy run` serves the site at `http://localhost:18080`. The full example is in [tests/website/portfolio.roy](tests/website/portfolio.roy).
+A contact form opens the visitor mail app with the message ready to send, Roy has no server receiving it, so put your real mail address in that line. `roy web` writes `index.html`, `style.css` and `script.js` into a folder named after the website. `roy run` serves the site at `http://localhost:18080`. The full example is in [tests/website/portfolio.roy](tests/website/portfolio.roy).
 
 ### A guessing game
 

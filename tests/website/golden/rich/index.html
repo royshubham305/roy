@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyPortfolio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="page" id="page-home">
+<h1>Welcome to my portfolio</h1>
+<img class="photo" src="me.jpg" alt="A photo of me">
+<p>I build software and applications</p>
+<p><a href="https://github.com/royshubham305">My GitHub</a></p>
+<ul>
+<li>Websites</li>
+<li>Online stores</li>
+<li>SEO</li>
+</ul>
+<button data-page="contact">Contact</button>
+</section>
+<section class="page" id="page-work" hidden>
+<h1>My work</h1>
+<div class="card">
+<h2>Shop site</h2>
+<p>A small shop that sells online.</p>
+</div>
+<div class="gallery">
+<img src="shop.jpg" alt="">
+<img src="cafe.jpg" alt="">
+</div>
+</section>
+<section class="page" id="page-contact" hidden>
+<h1>Contact me</h1>
+<form class="contact" action="mailto:me@example.com" method="post" enctype="text/plain">
+<label>Your name <input name="name"></label>
+<label>Your email <input name="email" type="email"></label>
+<label>Message <textarea name="message"></textarea></label>
+<button type="submit">Send</button>
+</form>
+</section>
+<script src="script.js"></script>
+</body>
+</html>

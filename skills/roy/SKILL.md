@@ -133,6 +133,15 @@ WEBSITES IN PLAIN WORDS
     add a heading "Contact me"
     on the homepage
     add a contact button
+    add a photo "me.jpg" saying "A photo of me"
+    add a link "My GitHub" to "https://github.com/you"
+    add a list "Websites", "Online stores", "SEO"
+    add a card "Shop site", "A small shop that sells online."
+    add a gallery "shop.jpg", "cafe.jpg"
+    add a contact form to "me@example.com"
+    make the background cream
+    make the text navy
+    make the text centred
     make the heading blue
     make the heading italic
     use a dark design
@@ -142,7 +151,12 @@ WEBSITES IN PLAIN WORDS
     when someone clicks the contact button
         open the contact page
     start the website
-    Content (heading, paragraph, button) goes on the page you are on:
+    Colours come from a safe list: blue, red, green, orange, purple,
+    pink, black, white, grey, yellow, teal, cream, navy, maroon,
+    brown, gold, silver. A contact form opens the visitor mail app,
+    no server receives it. An unknown website line lists every line
+    Roy can do on a website.
+    Content goes on the page you are on:
     the last page added, or the page named by on the X page. A page
     left empty is an error with a fix line. A button opens
     a page only through a when rule. The when body holds only open lines.

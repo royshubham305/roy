@@ -2362,3 +2362,6 @@ it did before, with `cc` when one is present.
 implementation; §10's ✅ marks are kept in sync with the shipped builtin table,
 and `roy api --json` is the same list in machine form. `roy doctor` fails if
 the two ever drift apart.*
+
+Website language growth (0.43 stage): photo and image lines with an optional saying alt text, link lines, list lines, card lines, gallery lines, and a contact form line that opens the visitor mail app addressed to a named mail address, with no server receiving it. Background, text and heading colours come from a safe named palette, and text can be centred, left or right. An unknown website line lists every line Roy can do on a website, and an unknown colour lists the palette. The rich portfolio in tests/website/rich.roy proves a photo, links, a list, colours, a card, a gallery and a contact form across three pages, with golden output. tests/backend_compare.py runs five programs on C, JavaScript and LLVM where tools are present and compares output, and checks every example file.
+

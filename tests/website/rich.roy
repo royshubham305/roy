@@ -1,0 +1,23 @@
+create a website called MyPortfolio
+add a homepage
+add a heading "Welcome to my portfolio"
+add a photo "me.jpg" saying "A photo of me"
+add a paragraph "I build software and applications"
+add a link "My GitHub" to "https://github.com/royshubham305"
+add a list "Websites", "Online stores", "SEO"
+make the background cream
+make the text navy
+make the text centred
+add a work page
+add a heading "My work"
+add a card "Shop site", "A small shop that sells online."
+add a gallery "shop.jpg", "cafe.jpg"
+add a contact page
+add a heading "Contact me"
+add a contact form to "me@example.com"
+on the homepage
+add a contact button
+when someone clicks the contact button
+    open the contact page
+make it work on mobile and desktop
+start the website

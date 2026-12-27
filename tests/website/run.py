@@ -21,6 +21,7 @@ VALID = {
     "portfolio.roy": "golden/portfolio",
     "simple.roy": "golden/simple",
     "pages.roy": "golden/pages",
+    "rich.roy": "golden/rich",
 }
 
 BAD = {
@@ -36,6 +37,8 @@ BAD = {
     "bad_unknown_button.roy": "there is no button called 'missing'",
     "bad_unknown_page.roy": "there is no page called 'nowhere'",
     "bad_empty_page.roy": "the contact page is empty",
+    "bad_unknown_line.roy": "on a website Roy can",
+    "bad_colour.roy": "Roy does not know the colour 'sparkly'",
 }
 
 

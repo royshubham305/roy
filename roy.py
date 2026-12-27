@@ -1684,14 +1684,22 @@ class Parser:
                 self.peek_or_eof(1).val in ("a", "an") and \
                 self.peek_or_eof(2).kind == "NAME" and \
                 (self.peek_or_eof(2).val in ("homepage", "heading",
-                                             "paragraph", "button", "page") or
-                 self.peek_or_eof(3).val in ("page", "button")):
+                                             "paragraph", "button", "page",
+                                             "photo", "image", "link",
+                                             "list", "card", "gallery",
+                                             "contact", "form") or
+                 self.peek_or_eof(3).val in ("page", "button") or
+                 self.website is not None):
             return self.ws_add_stmt()
         if t.kind == "NAME" and t.val == "make" and \
                 ((self.peek_or_eof(1).val == "the" and
-                  self.peek_or_eof(2).val == "heading") or
+                  self.peek_or_eof(2).val in ("heading", "background",
+                                              "text", "page")) or
                  (self.peek_or_eof(1).val == "it" and
-                  self.peek_or_eof(2).val in ("responsive", "work"))):
+                  self.peek_or_eof(2).val in ("responsive", "work",
+                                              "centred", "centered",
+                                              "left", "right")) or
+                 self.website is not None):
             return self.ws_make_stmt()
         if t.kind == "NAME" and t.val == "use" and \
                 self.peek_or_eof(1).val == "a" and \
@@ -1823,7 +1831,53 @@ class Parser:
     def website_new(self, name, line):
         return {"name": name, "pages": [], "current": None, "theme": "light",
                 "modern": False, "responsive": False, "events": [],
+                "background": None, "text_colour": None, "align": None,
                 "started": False, "line": line}
+
+
+    WS_COLOURS = {"blue": "#2563eb", "red": "#dc2626",
+                  "green": "#16a34a", "orange": "#ea580c",
+                  "purple": "#7c3aed", "pink": "#db2777",
+                  "black": "#111827", "white": "#ffffff",
+                  "grey": "#6b7280", "gray": "#6b7280",
+                  "yellow": "#eab308", "teal": "#0f766e",
+                  "cream": "#fff7e6", "navy": "#1e3a8a",
+                  "maroon": "#7f1d1d", "brown": "#92400e",
+                  "gold": "#b45309", "silver": "#9ca3af"}
+    WS_CAN = ("on a website Roy can: add a homepage, add a contact page, "
+              "add a heading \"text\", add a paragraph \"text\", "
+              "add a button \"text\", add a photo \"me.jpg\", "
+              "add a link \"GitHub\" to \"https://github.com\", "
+              "add a list \"one\", \"two\", add a card \"Title\", "
+              "\"Words\", add a gallery \"a.jpg\", \"b.jpg\", "
+              "add a contact form to \"me@example.com\", "
+              "make the background blue, make the text white, "
+              "make the heading red, make the text centred, "
+              "use a dark design, make it responsive")
+
+    def ws_colour(self, line, word):
+        if word not in self.WS_COLOURS:
+            names = ", ".join(sorted(set(self.WS_COLOURS)))
+            raise RoyError(
+                f"line {line}: Roy does not know the colour {word!r}",
+                "pick one of these colours: " + names)
+        return word
+
+    def ws_safe_address(self, line, address, what):
+        low = address.strip().lower()
+        if low.startswith(("javascript:", "data:", "vbscript:")):
+            raise RoyError(
+                f"line {line}: that {what} address is not safe",
+                "use a normal web address, a file name, or a mail "
+                "address")
+        return address
+
+    def ws_text_list(self, line, what):
+        items = [self.expect("STR").val]
+        while self.at("OP", ","):
+            self.take()
+            items.append(self.expect("STR").val)
+        return items
 
     def website_need(self, line, what):
         if self.website is None:
@@ -1939,6 +1993,76 @@ class Parser:
                                      "key": text_tok.val.lower()})
             self.expect("NEWLINE")
             return ("ws_button", text_tok.val, line)
+        if word.kind == "NAME" and word.val in ("photo", "image"):
+            self.take()
+            src = self.ws_safe_address(line, self.expect("STR").val, "photo")
+            alt = ""
+            if self.at("NAME", "saying"):
+                self.take()
+                alt = self.expect("STR").val
+            page = self.website_home_page(line, "photo")
+            page["elements"].append({"kind": "photo", "src": src,
+                                     "alt": alt})
+            self.expect("NEWLINE")
+            return ("ws_photo", src, line)
+        if word.kind == "NAME" and word.val == "link":
+            self.take()
+            first = self.expect("STR").val
+            if self.peek().val == "to":
+                self.take()
+                label, address = first, self.expect("STR").val
+            else:
+                label, address = first, first
+            address = self.ws_safe_address(line, address, "link")
+            page = self.website_home_page(line, "link")
+            page["elements"].append({"kind": "link", "label": label,
+                                     "address": address})
+            self.expect("NEWLINE")
+            return ("ws_link", label, line)
+        if word.kind == "NAME" and word.val == "list":
+            self.take()
+            items = self.ws_text_list(line, "list")
+            page = self.website_home_page(line, "list")
+            page["elements"].append({"kind": "list", "items": items})
+            self.expect("NEWLINE")
+            return ("ws_list", tuple(items), line)
+        if word.kind == "NAME" and word.val == "card":
+            self.take()
+            title = self.expect("STR").val
+            if self.at("OP", ","):
+                self.take()
+            text = self.expect("STR").val
+            page = self.website_home_page(line, "card")
+            page["elements"].append({"kind": "card", "title": title,
+                                     "text": text})
+            self.expect("NEWLINE")
+            return ("ws_card", title, line)
+        if word.kind == "NAME" and word.val == "gallery":
+            self.take()
+            items = [self.ws_safe_address(line, x, "photo")
+                     for x in self.ws_text_list(line, "gallery")]
+            page = self.website_home_page(line, "gallery")
+            page["elements"].append({"kind": "gallery", "items": items})
+            self.expect("NEWLINE")
+            return ("ws_gallery", tuple(items), line)
+        if word.kind == "NAME" and (word.val == "form" or
+                                    (word.val == "contact" and
+                                     self.peek_or_eof(1).val == "form")):
+            first_word = self.take().val
+            if first_word == "contact":
+                self.expect("NAME", "form")
+            address = ""
+            if self.peek().val == "to":
+                self.take()
+                address = self.expect("STR").val
+            if address and "@" not in address:
+                raise RoyError(
+                    f"line {line}: a contact form needs a mail address",
+                    "write add a contact form to \"me@example.com\"")
+            page = self.website_home_page(line, "contact form")
+            page["elements"].append({"kind": "form", "address": address})
+            self.expect("NEWLINE")
+            return ("ws_form", address, line)
         if word.kind == "NAME":
             name = self.take().val
             nxt = self.peek()
@@ -1958,35 +2082,77 @@ class Parser:
         bad = self.peek()
         raise RoyError(
             f"line {bad.line}: I do not know that add line",
-            "add a homepage, add a contact page, add a heading \"text\", "
-            "add a paragraph \"text\", or add a button \"text\"")
+            self.WS_CAN)
 
     def ws_make_stmt(self):
         line = self.take().line
         self.website_need(line, "make a style or a layout change")
         if self.at("NAME", "the"):
             self.take()
-            self.expect("NAME", "heading")
+            what = self.take().val
+            if what in ("background", "text"):
+                word2 = self.expect("NAME").val
+                if what == "text" and word2 in ("centred", "centered",
+                                                "left", "right"):
+                    self.website["align"] = ("center" if word2 in
+                                             ("centred", "centered")
+                                             else word2)
+                    self.expect("NEWLINE")
+                    return ("ws_align", self.website["align"], line)
+                colour = self.ws_colour(line, word2)
+                if what == "background":
+                    self.website["background"] = colour
+                else:
+                    # centred, left and right also come through here
+                    self.website["text_colour"] = colour
+                self.expect("NEWLINE")
+                return ("ws_colour", what, colour, line)
+            if what == "page":
+                align = self.expect("NAME").val
+                if align in ("centred", "centered"):
+                    align = "center"
+                if align not in ("center", "left", "right"):
+                    raise RoyError(
+                        f"line {line}: a page can be centred, left or "
+                        "right",
+                        "write `make the page centred`")
+                self.website["align"] = align
+                self.expect("NEWLINE")
+                return ("ws_align", align, line)
+            if what != "heading":
+                raise RoyError(
+                    f"line {line}: I do not know that make line",
+                    self.WS_CAN)
             style_tok = self.expect("NAME")
             style = style_tok.val
-            if style not in ("blue", "italic"):
-                raise RoyError(
-                    f"line {line}: a heading can be blue or italic",
-                    "write `make the heading blue` or "
-                    "`make the heading italic`")
+            if style in ("centred", "centered", "left", "right"):
+                self.website["align"] = ("center" if style in
+                                         ("centred", "centered")
+                                         else style)
+                self.expect("NEWLINE")
+                return ("ws_align", self.website["align"], line)
+            if style != "italic":
+                style = self.ws_colour(line, style)
             page = self.website_home_page(line, "heading")
             headings = [e for e in page["elements"]
                         if e["kind"] == "heading"]
             if not headings:
                 raise RoyError(
                     f"line {line}: there is no heading to style yet",
-                    "add a heading first, then make it blue or italic")
+                    "add a heading first, then make it a colour or "
+                    "italic")
             if style not in headings[-1]["styles"]:
                 headings[-1]["styles"].append(style)
             self.expect("NEWLINE")
             return ("ws_style_heading", style, line)
         if self.at("NAME", "it"):
             self.take()
+            if self.peek().val in ("centred", "centered", "left", "right"):
+                align = self.take().val
+                self.website["align"] = ("center" if align in
+                                         ("centred", "centered") else align)
+                self.expect("NEWLINE")
+                return ("ws_align", self.website["align"], line)
             if self.at("NAME", "responsive"):
                 self.take()
                 self.website["responsive"] = True
@@ -2003,8 +2169,7 @@ class Parser:
         bad = self.peek()
         raise RoyError(
             f"line {bad.line}: I do not know that make line",
-            "make the heading blue, make the heading italic, "
-            "make it responsive, or make it work on mobile and desktop")
+            self.WS_CAN)
 
     def ws_use_stmt(self):
         line = self.take().line
@@ -16153,6 +16318,38 @@ def website_html(model):
                 out.append(f"<h1{attr}>{website_escape(el['text'])}</h1>")
             elif el["kind"] == "paragraph":
                 out.append(f"<p>{website_escape(el['text'])}</p>")
+            elif el["kind"] == "photo":
+                out.append(f'<img class="photo" src="{website_escape(el["src"])}" '
+                           f'alt="{website_escape(el["alt"])}">')
+            elif el["kind"] == "link":
+                out.append(f'<p><a href="{website_escape(el["address"])}">'
+                           f'{website_escape(el["label"])}</a></p>')
+            elif el["kind"] == "list":
+                out.append("<ul>")
+                for item in el["items"]:
+                    out.append(f"<li>{website_escape(item)}</li>")
+                out.append("</ul>")
+            elif el["kind"] == "card":
+                out.append('<div class="card">')
+                out.append(f"<h2>{website_escape(el['title'])}</h2>")
+                out.append(f"<p>{website_escape(el['text'])}</p>")
+                out.append("</div>")
+            elif el["kind"] == "gallery":
+                out.append('<div class="gallery">')
+                for item in el["items"]:
+                    out.append(f'<img src="{website_escape(item)}" alt="">')
+                out.append("</div>")
+            elif el["kind"] == "form":
+                action = ("mailto:" + el["address"]) if el["address"] else ""
+                out.append(f'<form class="contact" action="{website_escape(action)}" '
+                           'method="post" enctype="text/plain">')
+                out.append('<label>Your name <input name="name"></label>')
+                out.append('<label>Your email '
+                           '<input name="email" type="email"></label>')
+                out.append('<label>Message '
+                           '<textarea name="message"></textarea></label>')
+                out.append('<button type="submit">Send</button>')
+                out.append("</form>")
             elif el["kind"] == "button":
                 target = website_button_target(model, el["key"])
                 data = f' data-page="{target}"' if target else ""
@@ -16185,6 +16382,38 @@ def website_css(model):
     if model["modern"]:
         out.append("body { padding: 3rem 2rem; }")
         out.append("button { border-radius: 999px; padding: 0.6rem 1.4rem; }")
+    kinds = {el["kind"] for page in model["pages"]
+             for el in page["elements"]}
+    if "photo" in kinds:
+        out.append("img.photo { max-width: 100%; border-radius: 12px; }")
+    if "link" in kinds:
+        out.append("a { color: #2563eb; }")
+    if "card" in kinds:
+        out.append(".card { border: 1px solid #d1d5db; "
+                   "border-radius: 12px; padding: 1rem; margin: 0 0 1rem; }")
+    if "gallery" in kinds:
+        out.append(".gallery { display: grid; "
+                   "grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); "
+                   "gap: 0.75rem; margin: 0 0 1rem; }")
+        out.append(".gallery img { width: 100%; border-radius: 12px; }")
+    if "form" in kinds:
+        out.append("form.contact label { display: block; margin: 0 0 0.75rem; }")
+        out.append("form.contact input, form.contact textarea "
+                   "{ display: block; width: 100%; font: inherit; "
+                   "padding: 0.5rem; margin-top: 0.25rem; }")
+    colours = {st for page in model["pages"] for el in page["elements"]
+               if el["kind"] == "heading" for st in el["styles"]
+               if st in Parser.WS_COLOURS and st != "blue"}
+    for colour in sorted(colours):
+        out.append(f"h1.{colour} {{ color: {Parser.WS_COLOURS[colour]}; }}")
+    if model.get("background"):
+        out.append("body { background: "
+                   + Parser.WS_COLOURS[model["background"]] + "; }")
+    if model.get("text_colour"):
+        out.append("body { color: "
+                   + Parser.WS_COLOURS[model["text_colour"]] + "; }")
+    if model.get("align"):
+        out.append(".page { text-align: " + model["align"] + "; }")
     if model["responsive"]:
         out.append("@media (max-width: 600px) {")
         out.append("  body { padding: 1rem; }")
@@ -16240,8 +16469,29 @@ def website_explain(model):
                 out.append(line)
             elif el["kind"] == "paragraph":
                 out.append(f"add a paragraph that says {el['text']!r}")
+            elif el["kind"] == "photo":
+                out.append(f"add a photo from {el['src']!r}")
+            elif el["kind"] == "link":
+                out.append(f"add a link that says {el['label']!r} "
+                           f"to {el['address']!r}")
+            elif el["kind"] == "list":
+                out.append("add a list: " + ", ".join(el["items"]))
+            elif el["kind"] == "card":
+                out.append(f"add a card called {el['title']!r}")
+            elif el["kind"] == "gallery":
+                out.append("add a gallery: " + ", ".join(el["items"]))
+            elif el["kind"] == "form":
+                where = el["address"] or "the visitor mail app"
+                out.append(f"add a contact form to {where}")
             elif el["kind"] == "button":
                 out.append(f"add a button that says {el['label']!r}")
+    if model.get("background"):
+        out.append(f"make the background {model['background']}")
+    if model.get("text_colour"):
+        out.append(f"make the text {model['text_colour']}")
+    if model.get("align"):
+        word = "centred" if model["align"] == "center" else model["align"]
+        out.append(f"make the text {word}")
     if model["theme"] == "dark":
         out.append("use a modern dark design" if model["modern"]
                    else "use a dark design")
@@ -16639,6 +16889,15 @@ WEBSITES IN PLAIN WORDS
     add a heading "Contact me"
     on the homepage
     add a contact button
+    add a photo "me.jpg" saying "A photo of me"
+    add a link "My GitHub" to "https://github.com/you"
+    add a list "Websites", "Online stores", "SEO"
+    add a card "Shop site", "A small shop that sells online."
+    add a gallery "shop.jpg", "cafe.jpg"
+    add a contact form to "me@example.com"
+    make the background cream
+    make the text navy
+    make the text centred
     make the heading blue
     make the heading italic
     use a dark design
@@ -16648,7 +16907,12 @@ WEBSITES IN PLAIN WORDS
     when someone clicks the contact button
         open the contact page
     start the website
-    Content (heading, paragraph, button) goes on the page you are on:
+    Colours come from a safe list: blue, red, green, orange, purple,
+    pink, black, white, grey, yellow, teal, cream, navy, maroon,
+    brown, gold, silver. A contact form opens the visitor mail app,
+    no server receives it. An unknown website line lists every line
+    Roy can do on a website.
+    Content goes on the page you are on:
     the last page added, or the page named by on the X page. A page
     left empty is an error with a fix line. A button opens
     a page only through a when rule. The when body holds only open lines.
