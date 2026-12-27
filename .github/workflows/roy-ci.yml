@@ -65,5 +65,7 @@ jobs:
         run: python roy.py test tests
       - name: Check every README example
         run: python tests/readme_examples.py
+      - name: Check beginner mistake messages
+        run: python tests/beginner_mistakes.py
       - name: Run the website tests
         run: python tests/website/run.py
