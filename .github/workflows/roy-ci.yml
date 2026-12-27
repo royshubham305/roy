@@ -63,3 +63,7 @@ jobs:
           if ($c.Length -ne 9582521) { throw "sqlite3.c is $($c.Length) bytes, expected 9582521 for sqlite 3.54.1." }
       - name: Run the compiler test suite
         run: python roy.py test tests
+      - name: Check every README example
+        run: python tests/readme_examples.py
+      - name: Run the website tests
+        run: python tests/website/run.py
