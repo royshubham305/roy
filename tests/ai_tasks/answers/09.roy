@@ -1,0 +1,5 @@
+set count to 0
+for letter in "programming":
+    if letter is "a" or letter is "e" or letter is "i" or letter is "o" or letter is "u":
+        increase count by 1
+say count

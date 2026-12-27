@@ -1,0 +1,5 @@
+def show_age(age):
+    promise age >= 0
+    give back age
+
+say show_age(12)

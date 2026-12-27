@@ -1,0 +1,5 @@
+set count to 0
+for letter in "banana":
+    if letter is "a":
+        increase count by 1
+say count

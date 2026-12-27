@@ -1,0 +1,8 @@
+set numbers to list()
+push(numbers, 5)
+push(numbers, 2)
+push(numbers, 8)
+push(numbers, 1)
+sort(numbers)
+for number in numbers:
+    say number

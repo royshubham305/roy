@@ -1,0 +1,6 @@
+set names to list()
+push(names, "Asha")
+push(names, "Ravi")
+push(names, "Meena")
+for name in names:
+    say name

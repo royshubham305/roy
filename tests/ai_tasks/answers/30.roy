@@ -1,0 +1,4 @@
+set number to 10
+while number >= 6:
+    say number
+    decrease number by 1

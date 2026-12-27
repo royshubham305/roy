@@ -1,0 +1,11 @@
+set number to 1
+while number <= 15:
+    if number % 15 is 0:
+        say "FizzBuzz"
+    or if number % 3 is 0:
+        say "Fizz"
+    or if number % 5 is 0:
+        say "Buzz"
+    otherwise:
+        say number
+    increase number by 1

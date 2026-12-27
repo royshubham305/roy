@@ -1,0 +1,2 @@
+set average to(10 + 20 + 30) // 3
+say average

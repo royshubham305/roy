@@ -750,7 +750,7 @@ of a stored value. `memory_used()` is the bytes held right now, so a loop
 that grows can be seen. `arena_begin()` ✅ (0.24) and `arena_end()` ✅ (0.24)
 open and close a scratch arena: everything made inside it is freed at once
 when it ends, and `memory_used()` drops back. A value made inside an arena
-must not be kept after it ends. An error that unwinds past an arena frees
+must not be kept after it ends, and Roy does not warn about that yet, so the kept value points at freed memory. An error that unwinds past an arena frees
 it, so a recipe caught by `attempt()` never leaves an arena open.
 
 ### 10.5f Threads, channels, and the network — exists (0.20)
@@ -797,7 +797,11 @@ packages and the git address each lives at: `roy registry add <url>`
 records it, `roy registry list` shows it, `roy registry remove <url>`
 drops it, and `roy install <name>` reads the local registry first, then
 each remote registry in turn. Publishing to a remote registry is the
-registry owner's job: they add the package to the index. GDB and LLDB
+registry owner's job: they add the package to the index. Packages in the
+public registry are expected to be signed with `roy keys` and
+`roy publish`; installing an unsigned package asks for a clear yes at
+the terminal, and scripts pass `roy install --yes` or set
+ROY_ALLOW_UNSIGNED=1 only when the source is trusted. GDB and LLDB
 integration ✅ (0.23): `roy gdb prog.roy 5` and `roy lldb prog.roy 5`
 open the debugger and stop at those Roy lines, and a Roy name is
 `b_<name>` inside the debugger. The generated C carries `#line` directives
@@ -993,7 +997,7 @@ the text "1" count as the same key. `compose`, `partial` and `identity`
 need first-class functions, which Roy does not have; they stay unbuilt.
 `default_dict` and `deque` are named types that were never built.
 
-**Total specified surface: 415 implemented ✅ (297 builtins + 118 in `lib/`), 46 test suites, plus the Phase 5 ecosystem commands**
+**Total specified surface: 415 implemented ✅ (297 builtins + 118 in `lib/`), 47 test suites, plus the Phase 5 ecosystem commands**
 across 20 modules — past the "150–250 built-ins" target, and the rest grows
 additively. The planned surface is listed in §10; its ✅ marks are kept in
 sync with the shipped builtin table.

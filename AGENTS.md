@@ -7,7 +7,8 @@ Python, not JavaScript.
 ## The toolchain
 
 Everything is one file: `roy.py` (lexer, parser, type inference, C codegen,
-CLI). The `roy` wrapper runs it. No packages, no build system. It ships as
+CLI). roy.py is the official source. The bootstrap copy is paused, new
+features land in roy.py first and mirroring waits. Split plan: SPLIT_PLAN.md. The `roy` wrapper runs it. No packages, no build system. It ships as
 one standalone binary that needs nothing else: the toolchain is bundled with
 PyInstaller, so running `roy` needs no Python, and a tiny C compiler
 (TinyCC) rides along in `bin/`, so building a program needs no `cc`, no gcc

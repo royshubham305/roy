@@ -1,0 +1,4 @@
+set scores to dict()
+scores["maths"] = 90
+scores["english"] = 80
+say scores["maths"] + scores["english"]

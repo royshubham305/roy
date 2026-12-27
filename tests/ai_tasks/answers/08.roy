@@ -1,0 +1,9 @@
+set first to 0
+set second to 1
+set count to 0
+while count is less than 8:
+    say first
+    set next to first + second
+    set first to second
+    set second to next
+    increase count by 1

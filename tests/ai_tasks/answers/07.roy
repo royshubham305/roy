@@ -1,0 +1,6 @@
+def factorial(n):
+    if n <= 1:
+        give back 1
+    give back n * factorial(n - 1)
+
+say factorial(6)

@@ -1,0 +1,4 @@
+set reversed to ""
+for letter in "roy":
+    set reversed to letter + reversed
+say reversed

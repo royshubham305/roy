@@ -2565,6 +2565,12 @@ class Parser:
         if self.at("KW", "each"):
             self.take()
             var = self.expect("NAME").val
+            if self.at("KW", "in"):
+                self.take()
+                coll = self.expr()
+                self.expect("OP", ":")
+                body = self.block()
+                return ("foreach", var, coll, body)
             self.expect("KW", "from")
             start = self.expr()
             self.expect("KW", "to")
@@ -2591,7 +2597,10 @@ class Parser:
                 self.expect("OP", ":")
                 body = self.block()
                 return ("foreach", var, start, body)
-            self.expect("OP", "..")
+            if self.at("KW", "to"):
+                self.take()
+            else:
+                self.expect("OP", "..")
             stop = self.expr()
             step = None
             if self.at("KW", "by"):
@@ -2995,6 +3004,9 @@ class Parser:
                     "end (a value, a bracket, or a word like `to`)")
         elif t.kind in ("EOF", "DEDENT"):
             hint = "the file ends in the middle of a line"
+        elif t.val == "*":
+            hint = ("for a power, write pow(2, 3), which means "
+                    "2 times itself 3 times")
         if t.kind in ("NEWLINE", "EOF", "DEDENT"):
             raise RoyError(
                 f"line {t.line}: this line ends too early",
@@ -3901,6 +3913,11 @@ static inline double roy_cbrt(double x) {
     return r;
 }
 
+static inline double roy_sqrt(double x) {
+    if (x < 0) roy_panic("square root of a number below zero\n  fix: check the number is 0 or more first, like `if n >= 0: say sqrt(n)`");
+    return sqrt(x);
+}
+
 static void *roy_alloc(size_t n) {
     void *p = malloc(n ? n : 1);
     if (!p) roy_panic("out of memory");
@@ -4207,9 +4224,25 @@ static char *roy_line_at(const char *path, int64_t want) {
     return roy_dup("");
 }
 static int64_t roy_ask_bool(const char *prompt) {
-    char *s = roy_ask(prompt);
-    while (*s == ' ' || *s == '\t') s++;
-    return (*s == 'y' || *s == 'Y' || *s == '1') ? 1 : 0;
+    char buf[1024];
+    for (;;) {
+        char *s = buf;
+        size_t n;
+        fputs(prompt, stdout);
+        fflush(stdout);
+        if (!fgets(buf, (int) sizeof buf, stdin))
+            roy_panic("the answers ran out while Roy was waiting for yes or no\n"
+                      "  fix: type yes or no, or check the program gets "
+                      "enough answers");
+        n = strlen(buf);
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
+        while (*s == ' ' || *s == '\t') s++;
+        if (!strcasecmp(s, "yes") || !strcasecmp(s, "y") ||
+            !strcasecmp(s, "true") || !strcmp(s, "1")) return 1;
+        if (!strcasecmp(s, "no") || !strcasecmp(s, "n") ||
+            !strcasecmp(s, "false") || !strcmp(s, "0")) return 0;
+        printf("please type yes or no\n");
+    }
 }
 /* Reading a number: bad typing asks again, the end of input stops
    with a sentence. A wrong answer never becomes a silent 0. */
@@ -4342,6 +4375,8 @@ struct Roy {
     char **keys;    /* record keys */
     char *tag;      /* struct name, when kind is N_STRUCT */
     int64_t n, cap;
+    int64_t *slots; /* record hash index, slot holds key index plus 1 */
+    int64_t slotcap;
 };
 
 typedef struct { char *b; size_t n, cap; } NVStr;
@@ -4443,9 +4478,36 @@ static void roy_nv_push(NV *c, NV *v) {
     roy_nv_room(c, c->n + 1);
     c->items[c->n++] = v ? v : roy_nv_new(N_NOTHING);
 }
+static uint64_t roy_key_hash(const char *k) {
+    uint64_t h = 1469598103934665603ULL;
+    size_t i, n = roy_str_len(k ? k : "");
+    for (i = 0; i < n; i++) { h ^= (unsigned char)k[i]; h *= 1099511628211ULL; }
+    return h;
+}
+static void roy_nv_reindex(NV *d) {
+    int64_t cap = 32, i;
+    while (cap < d->n * 2) cap *= 2;
+    d->slots = (int64_t *)roy_alloc((size_t)cap * sizeof(int64_t));
+    memset(d->slots, 0, (size_t)cap * sizeof(int64_t));
+    d->slotcap = cap;
+    for (i = 0; i < d->n; i++) {
+        uint64_t at = roy_key_hash(d->keys[i]) & (uint64_t)(cap - 1);
+        while (d->slots[at]) at = (at + 1) & (uint64_t)(cap - 1);
+        d->slots[at] = i + 1;
+    }
+}
 static int64_t roy_nv_find(NV *d, const char *k) {
     int64_t i;
     if (!d || (d->kind != N_RECORD && d->kind != N_STRUCT)) return -1;
+    if (d->slots && d->slotcap) {
+        uint64_t at = roy_key_hash(k) & (uint64_t)(d->slotcap - 1);
+        while (d->slots[at]) {
+            i = d->slots[at] - 1;
+            if (i < d->n && d->keys[i] && roy_str_cmp(d->keys[i], k ? k : "") == 0) return i;
+            at = (at + 1) & (uint64_t)(d->slotcap - 1);
+        }
+        return -1;
+    }
     for (i = 0; i < d->n; i++)
         if (d->keys[i] && roy_str_cmp(d->keys[i], k ? k : "") == 0) return i;
     return -1;
@@ -4461,6 +4523,12 @@ static void roy_nv_put(NV *d, const char *k, NV *v) {
     d->keys[d->n] = roy_dup(k ? k : "");
     d->items[d->n] = v ? v : roy_nv_new(N_NOTHING);
     d->n++;
+    if (d->n >= 16 && (!d->slots || d->n * 2 > d->slotcap)) roy_nv_reindex(d);
+    else if (d->slots) {
+        uint64_t at = roy_key_hash(k) & (uint64_t)(d->slotcap - 1);
+        while (d->slots[at]) at = (at + 1) & (uint64_t)(d->slotcap - 1);
+        d->slots[at] = d->n;
+    }
 }
 static NV *roy_nv_list_of(NV **items, int n) {
     NV *l = roy_nv_list();
@@ -4529,6 +4597,7 @@ static int64_t roy_nv_drop(NV *d, const char *k) {
         d->items[i] = d->items[i + 1];
     }
     d->n--;
+    if (d->slots) roy_nv_reindex(d);
     return 1;
 }
 static NV *roy_nv_keys(NV *d) {
@@ -9707,6 +9776,14 @@ class Gen:
                         "print, check and exit do not give back a value")
                 if s[1] in env:
                     if env[s[1]] != t:
+                        if env[s[1]] in VALISH and s[2][0] == "bin" \
+                                and s[2][1] == "+" \
+                                and s[2][2] == ("name", s[1]):
+                            raise RoyError(
+                                f"{s[1]} is a list, so adding a value "
+                                "to it is a push",
+                                f"write `push({s[1]}, value)` to put "
+                                "a new item at the end")
                         raise RoyError(
                             f"variable {s[1]!r} is {env[s[1]]}, cannot assign {t}",
                             "convert first: to_int(x), to_float(x), to_text(x)")
@@ -10325,6 +10402,11 @@ class Gen:
                 code, t = self.expr(a, env)
             finally:
                 self.in_print = False
+            if t == "void":
+                raise RoyError(
+                    "that line does a job but gives back nothing to say",
+                    "do the job on its own line first, then say the "
+                    "value, like `sort(xs)` then `say xs`")
             if t in VALISH:
                 text = f"roy_nv_text({code})"
                 val = f"roy_html_escape({text})" if self.html else text
@@ -10616,7 +10698,10 @@ class Gen:
             # because libm cbrt is not always correctly rounded.
             a, _ = self.expr(args[0], env)
             return f"roy_cbrt((double)({a}))", "float"
-        if name in ("sqrt", "sin", "cos", "tan", "exp", "log", "log10",
+        if name == "sqrt":
+            a, _ = self.expr(args[0], env)
+            return f"roy_sqrt((double)({a}))", "float"
+        if name in ("sin", "cos", "tan", "exp", "log", "log10",
                     "asin", "acos", "atan", "sinh", "cosh", "tanh", "log2"):
             a, _ = self.expr(args[0], env)
             return f"{name}((double)({a}))", "float"
@@ -16812,8 +16897,8 @@ THE ONE OFFICIAL STYLE
         say i
     while age is less than 100:
         increase age by 1
-    def greet(who):
-        say "hello,", who
+    def greet(who: str):        # a text input states its type, an
+        say "hello,", who        # untyped input is taken as a number
     def double(n):
         give back n * 2
     promise age >= 0             # inside a recipe, checked as it runs
@@ -16827,6 +16912,9 @@ THE ONE OFFICIAL STYLE
     setting it again, and never from a spawned thread, a future or a
     parallel loop: that stops with a plain sentence. Send the value
     back through a channel and change it in the main program.
+    Words Roy keeps for itself cannot be names: number, numbers,
+    text, back, stop, at, and every command word. Call a counter i
+    or count, never number.
     A promise at the top of a recipe guards what comes in, and one
     before give back guards what goes out. It is checked where it sits.
     Typed recipes also work: def f(a: int, b: str) -> int: with
@@ -17261,17 +17349,17 @@ There is no automatic length, so pass it along:
 
 ("Text tricks", '''\
     s = "Roy"
-    say len(s)                    # 4
+    say len(s)                    # 3
     say upper(s)                  # ROY
-    say s contains "ov"           # true
-    say substr(s, 1, 2)           # ov
+    say s contains "oy"           # true
+    say substr(s, 1, 2)           # oy
 
 Put a value inside text by writing it between braces:
 
     name = "Ada"
     say "hello {name}"            # hello Ada
     say "2 + 2 is {2 + 2}"        # 2 + 2 is 4
-    say "letters: {len(s)}"       # letters: 4
+    say "letters: {len(s)}"       # letters: 3
 
 Single quotes keep braces exactly as typed, which is what JSON text needs:
 
@@ -19899,7 +19987,7 @@ def sign_package(pkg_dir, pkg):
     return key_fingerprint(pk.hex())
 
 
-def verify_package(pkg_dir, name, record=True):
+def verify_package(pkg_dir, name, record=True, allow_unsigned=False):
     """Check a package folder's signature and manifest. Returns the key
     fingerprint when it checks out, "unsigned" when there is no
     signature at all, and raises RoyError when the files or the
@@ -19908,7 +19996,14 @@ def verify_package(pkg_dir, name, record=True):
     the trust store is only read, never written."""
     sig_path = os.path.join(pkg_dir, "signature.json")
     if not os.path.exists(sig_path):
-        print(f"warning: {name} has no signature; installing unsigned")
+        if record and not allow_unsigned and os.environ.get("ROY_ALLOW_UNSIGNED") != "1" and sys.stdin.isatty():
+            print(f"warning: {name} has no signature, so nobody can prove who made it")
+            answer = input("install it anyway? type yes: ").strip().lower()
+            if answer != "yes":
+                raise RoyError(f"{name} was not installed",
+                                "ask the author to sign it, or run `roy install --yes` when you trust the source")
+        else:
+            print(f"warning: {name} has no signature; installing unsigned")
         return "unsigned"
     with open(sig_path) as fh:
         data = json.load(fh)
@@ -20277,7 +20372,7 @@ def publish_cmd(path):
     return 0
 
 
-def install_cmd(target):
+def install_cmd(target, yes=False):
     """Install a package: from the local registry by name, or from a folder
     by path. It lands in ./roy_packages/<name>/ and is recorded in the
     project's roy.toml, so `import \"pkg:name\"` finds it."""
@@ -20334,7 +20429,7 @@ def install_cmd(target):
             src = os.path.abspath(tmp)
             pkg, _deps = read_manifest(os.path.join(src, "roy.toml"))
             name, version = pkg["name"], pkg["version"]
-            verify_package(src, name)
+            verify_package(src, name, allow_unsigned=yes)
             dest = os.path.join(packages_dir(), name)
             if os.path.exists(dest):
                 shutil.rmtree(dest)
@@ -20348,7 +20443,7 @@ def install_cmd(target):
         version = versions[-1]
         src = os.path.join(base, version)
         name = target
-    verify_package(src, name)
+    verify_package(src, name, allow_unsigned=yes)
     dest = os.path.join(packages_dir(), name)
     if os.path.exists(dest):
         shutil.rmtree(dest)
@@ -22548,7 +22643,7 @@ def main(argv):
     if cmd == "publish":
         sys.exit(publish_cmd(argv[2] if len(argv) > 2 else "."))
     if cmd == "install":
-        sys.exit(install_cmd(argv[2] if len(argv) > 2 else None))
+        sys.exit(install_cmd(next((a for a in argv[2:] if a != "--yes"), None), yes="--yes" in argv[2:]))
     if cmd == "registry":
         sys.exit(registry_cmd(argv[2:]))
     if cmd == "search":

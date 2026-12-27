@@ -1,0 +1,8 @@
+set word to "level"
+set reversed to ""
+for letter in word:
+    set reversed to letter + reversed
+if word is reversed:
+    say "yes"
+otherwise:
+    say "no"

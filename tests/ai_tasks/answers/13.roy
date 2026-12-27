@@ -1,0 +1,7 @@
+set numbers to list()
+push(numbers, 3)
+push(numbers, 1)
+push(numbers, 4)
+push(numbers, 1)
+push(numbers, 5)
+say sum(numbers)

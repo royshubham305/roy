@@ -1,0 +1,4 @@
+set number to 2
+while number <= 10:
+    say number
+    increase number by 2

@@ -1,0 +1,7 @@
+set score to 0
+def add_ten():
+    change score to score + 10
+
+add_ten()
+add_ten()
+say score

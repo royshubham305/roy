@@ -11,7 +11,7 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
 [![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-4493F8?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.41)
 
-**[Download Roy 0.41](https://github.com/royshubham305/roy/releases/tag/v0.41) · [Try Roy in your browser](https://roylanguage.github.io/) · [Language reference](SPEC.md) · [Examples](examples/)**
+**[Try Roy in your browser](https://roylanguage.github.io/) · [Download Roy 0.41](https://github.com/royshubham305/roy/releases/tag/v0.41) · [Language reference](SPEC.md) · [Examples](examples/)**
 
 [Quick start](#quick-start) · [What you can build](#what-you-can-build) · [How Roy works](#how-roy-works) · [What Roy cannot do](#what-roy-cannot-do) · [FAQ](#faq) · [Documentation](#documentation)
 
@@ -19,7 +19,7 @@
 
 </div>
 
-Roy reads like plain English and runs as fast as C. You write short lines. Roy checks them, turns them into C, and runs the result. One statement per line. Plain words. When you make a mistake, Roy tells you what went wrong and how to fix it, on the next line.
+Roy reads like plain English and runs close to C++ on three small benchmarks, see BENCHMARKS.md. You write short lines. Roy checks them, turns them into C, and runs the result. One statement per line. Plain words. When you make a mistake, Roy tells you what went wrong and how to fix it, on the next line.
 
 Roy is free and open source under the MIT license. A 12 year old can read it.
 
@@ -314,6 +314,8 @@ Open an issue on GitHub. Say what you ran, what you expected, and what Roy print
 * `roy explain file.roy`: reads a program back in plain English.
 
 ## Contributing
+
+roy.py is the official source of Roy, one file holding the lexer, parser, checker, backends and commands. The bootstrap copy is paused for now, new features land in roy.py first. The split plan is in SPLIT_PLAN.md. Security notes are in SECURITY.md and release checksums in CHECKSUMS.md.
 
 Roy is a young language and it needs people who use it. Open an issue to report a bug or suggest a feature, or send a pull request to improve the code or the docs.
 

@@ -56,8 +56,8 @@ THE ONE OFFICIAL STYLE
         say i
     while age is less than 100:
         increase age by 1
-    def greet(who):
-        say "hello,", who
+    def greet(who: str):        # a text input states its type, an
+        say "hello,", who        # untyped input is taken as a number
     def double(n):
         give back n * 2
     promise age >= 0             # inside a recipe, checked as it runs
@@ -71,6 +71,9 @@ THE ONE OFFICIAL STYLE
     setting it again, and never from a spawned thread, a future or a
     parallel loop: that stops with a plain sentence. Send the value
     back through a channel and change it in the main program.
+    Words Roy keeps for itself cannot be names: number, numbers,
+    text, back, stop, at, and every command word. Call a counter i
+    or count, never number.
     A promise at the top of a recipe guards what comes in, and one
     before give back guards what goes out. It is checked where it sits.
     Typed recipes also work: def f(a: int, b: str) -> int: with

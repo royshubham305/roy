@@ -1,0 +1,4 @@
+def greeting(name):
+    give back "hello " + name
+
+say greeting("Meena")

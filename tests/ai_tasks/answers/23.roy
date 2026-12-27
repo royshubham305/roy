@@ -1,0 +1,5 @@
+set colours to list()
+push(colours, "red")
+push(colours, "green")
+push(colours, "blue")
+say colours[len(colours) - 1]

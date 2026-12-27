@@ -1,0 +1,4 @@
+set person to dict()
+person["name"] = "Asha"
+person["age"] = 12
+say person["name"], person["age"]

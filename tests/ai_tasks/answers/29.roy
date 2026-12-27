@@ -1,0 +1,6 @@
+set numbers to list()
+push(numbers, 7)
+push(numbers, 3)
+push(numbers, 9)
+push(numbers, 3)
+say min_of(numbers)

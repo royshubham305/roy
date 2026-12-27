@@ -1,0 +1,11 @@
+set number to 17
+set prime to true
+set divisor to 2
+while divisor is less than number:
+    if number % divisor is 0:
+        set prime to false
+    increase divisor by 1
+if prime:
+    say "prime"
+otherwise:
+    say "not prime"
