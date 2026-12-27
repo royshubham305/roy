@@ -1,6 +1,6 @@
 # The Roy Language Specification
 
-**Version 0.41** — reference for the `roy` toolchain.
+**Version 0.44** — reference for the `roy` toolchain.
 
 > **Status, stated plainly.** Roy today implements the complete core of the
 > language described below: the lexer, parser, static type checker, C99 code
@@ -1424,7 +1424,7 @@ because it only prints text; `build`/`run`/`test --llvm` refuse with a clear
 sentence when a tool is missing, and refuse on a TinyCC-only machine the same
 way. The self-hosted CLI keeps `--llvm` Python-only.
 
-What it is not, in v1 (0.41):
+What it is not, in v1 (0.44):
 
 - Debug info works under LLVM (0.38, stage 8): `roy llvm --debug` emits
   DWARF 4 (module flags, DICompileUnit, DISubprogram, DILocation on every
@@ -2241,7 +2241,7 @@ an `int64_t` callback. Nothing in the language changed: no new
 builtin, no new type, and every existing program builds the same way
 it did before, with `cc` when one is present.
 
-## 14. Compatibility & known limits (v0.41)
+## 14. Compatibility & known limits (v0.44)
 
 - Top-level variables are `main`-locals; functions cannot read them.
 - Arrays carry a hidden length word; every index is bounds-checked.
@@ -2362,7 +2362,7 @@ it did before, with `cc` when one is present.
 
 ---
 
-*Roy 0.41 — roy toolchain. This specification is versioned with the
+*Roy 0.44 — roy toolchain. This specification is versioned with the
 implementation; §10's ✅ marks are kept in sync with the shipped builtin table,
 and `roy api --json` is the same list in machine form. `roy doctor` fails if
 the two ever drift apart.*
