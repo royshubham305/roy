@@ -1,0 +1,4 @@
+set i to 10
+while i >= 6:
+    say i
+    decrease i by 1

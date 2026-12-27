@@ -1,0 +1,5 @@
+set word to "roy"
+set reversed_word to ""
+for letter in word:
+    reversed_word = letter + reversed_word
+say reversed_word

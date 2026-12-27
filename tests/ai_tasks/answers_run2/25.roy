@@ -1,0 +1,4 @@
+set words to list()
+push(words, "hello")
+push(words, "roy")
+say join(words, " ")

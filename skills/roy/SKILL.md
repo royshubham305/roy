@@ -198,7 +198,8 @@ RECORDS, LISTS AND JSON (no imports needed)
     values(d), items(d), merge(d, other), from_pairs(pairs), to_pairs(d)
     xs = list(); push(xs, 5); xs[0]; len(xs)
     pop(xs), insert(xs, i, v), remove(xs, i), slice(xs, lo, hi), concat(a, b)
-    sort(xs), reverse(xs), min_of(xs), max_of(xs), sum(xs)
+    sort(xs), reverse(xs) change xs itself and give back nothing, so
+    write sort(xs) on its own line, then use xs. min_of(xs), max_of(xs), sum(xs)
     s = set(); add(s, v); discard(s, v); union(a, b); intersect(a, b)
     diff(a, b); to_list(s); has(s, v); kind_of(s) -> set
     split(text, sep), join(xs, sep), box(x)

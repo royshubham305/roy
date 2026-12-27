@@ -1,0 +1,6 @@
+set word to "programming"
+set count to 0
+for letter in word:
+    if letter == "a" or letter == "e" or letter == "i" or letter == "o" or letter == "u":
+        increase count by 1
+say count

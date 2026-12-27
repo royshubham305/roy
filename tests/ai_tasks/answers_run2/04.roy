@@ -1,0 +1,5 @@
+set i to 2
+while i <= 10:
+    if i % 2 == 0:
+        say i
+    increase i by 1

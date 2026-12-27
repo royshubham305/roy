@@ -1,0 +1,8 @@
+set a to 0
+set b to 1
+set temp to 0
+repeat 8 times:
+    say a
+    temp = a + b
+    a = b
+    b = temp

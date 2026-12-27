@@ -1,0 +1,6 @@
+set friends to list()
+push(friends, "Asha")
+push(friends, "Ravi")
+push(friends, "Meena")
+for friend in friends:
+    say friend

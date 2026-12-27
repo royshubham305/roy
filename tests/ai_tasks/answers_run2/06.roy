@@ -1,0 +1,8 @@
+def largest(a: int, b: int, c: int) -> int:
+    if a >= b and a >= c:
+        return a
+    if b >= a and b >= c:
+        return b
+    return c
+
+say largest(4, 9, 2)

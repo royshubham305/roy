@@ -1,0 +1,8 @@
+set word to "level"
+set reversed_word to ""
+for letter in word:
+    reversed_word = letter + reversed_word
+if word == reversed_word:
+    say "yes"
+otherwise:
+    say "no"

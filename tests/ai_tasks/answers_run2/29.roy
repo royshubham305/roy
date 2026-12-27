@@ -1,0 +1,6 @@
+set xs to list()
+push(xs, 7)
+push(xs, 3)
+push(xs, 9)
+push(xs, 3)
+say min_of(xs)
