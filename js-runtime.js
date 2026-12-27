@@ -505,9 +505,24 @@ const Roy = (function () {
 
   // -- errors, attempts and checks --------------------------------------
   N.fail = function (msg) { throw new Error(msg); };
+  N._attempt_depth = 0;
   N.attempt = function (f) {
+    N._attempt_depth++;
     try { return { ok: true, value: f(), error: "" }; }
     catch (e) { return { ok: false, value: null, error: e.message }; }
+    finally { N._attempt_depth--; }
+  };
+  // A broken promise stops the program with the plain sentence, the
+  // same words the C version prints, never a Node stack trace. Inside
+  // attempt() it throws instead, so attempt can catch it like C does.
+  N.promise = function (ok, msg) {
+    if (ok) return 1;
+    if (N._attempt_depth > 0) throw new Error(msg);
+    if (typeof process !== "undefined" && process.exit) {
+      console.error("roy: runtime error: " + msg);
+      process.exit(1);
+    }
+    throw new Error(msg);
   };
   N.check = function (cond, label) {
     if (!cond) {

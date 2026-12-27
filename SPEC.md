@@ -370,6 +370,16 @@ turning it into `0`.
   `continue`/`skip`.
 - **Functions**: `def` or bare `name(...):`; parameters optionally typed;
   last expression is **not** implicitly returned — use `return`/`give back`.
+- **Promises**: `promise <test>` inside a recipe, where the test is any
+  yes or no expression Roy already knows, plus `is empty` and
+  `is not empty` for text and collections, as in `promise age >= 0` and
+  `promise name is not empty`. The line is checked where it sits as the
+  program runs, so a promise at the top of a recipe guards what comes in
+  and one before `give back` guards what goes out. A broken promise stops
+  the program with a plain sentence naming the recipe, the promise in the
+  writer own words and the line, plus a `fix:` hint. `attempt()` catches
+  it like any other Roy failure. A promise whose test is not a yes or no
+  answer is a compile error with a fix line. `promise` is a reserved word.
 - **Imports**: see [§7](#7-modules).
 
 Top-level statements run inside generated `main`. Top-level variables are

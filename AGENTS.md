@@ -563,6 +563,21 @@ instead, run it with attempt(f) and read the record it gives back.
     carries the same infer, call and gen cases, and the checkgen compare
     matches on the run_command programs.
 
+31. A recipe can promise what must be true: `promise age >= 0` or
+    `promise name is not empty` inside a recipe, checked where the line
+    sits as the program runs. A broken promise stops the program with a
+    plain sentence naming the recipe, the promise in the writer own
+    words and the line, plus a fix line, and attempt() catches it. The
+    parser builds ("promise", expr, text, line), `is empty` and
+    `is not empty` become a len() test, and every generator emits the
+    same sentence from promise_message() in roy.py: C through
+    roy_panic, JavaScript through Roy.promise in js-runtime.js (which
+    prints plainly and exits in Node, and throws inside attempt),
+    Kotlin through Roy.fail, LLVM through a synthetic fail() call.
+    The GenJS and GenKt changes live in roy_js_gen.py and
+    roy_kt_gen.py in the project root too, or the sync scripts wipe
+    them. The bootstrap compiler does not know promise yet.
+
 ## How to work here
 
 - Make one change, then `roy check <file>`. It reports up to 12 problems at

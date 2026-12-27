@@ -59,6 +59,9 @@ SHAPE
         return a
     f(a, b):                     # same function, no 'def', types optional
     return / give back expr
+    promise age >= 0             # a promise line inside a recipe, checked
+    promise name is not empty    # as it runs; a broken promise stops the
+                                 # program with a plain sentence and a fix
     break / stop,  continue / skip
     import "lib/file.roy"         # compile-time splice, path relative
 
@@ -71,6 +74,9 @@ PLAIN ENGLISH IS THE SAME LANGUAGE
     increase x by 1     decrease x by 1
     if x is bigger than 5:   if x is smaller than 10:
     if s contains "good":    s starts with "he":    s ends with "lo":
+    promise total is at least 0    promise xs is not empty
+    A promise at the top of a recipe guards what comes in, and one before
+    give back guards what goes out. It is checked where it sits.
 
 SYNTAX FROM OTHER LANGUAGES IS ACCEPTED
     a && b   a || b   !a          # same as and / or / not

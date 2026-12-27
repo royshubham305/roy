@@ -1,0 +1,32 @@
+def greet(name: str) -> str:
+    promise name is not empty
+    return "hello " + name
+
+def set_age(age: int) -> int:
+    promise age >= 0
+    return age
+
+def double_it(n: int) -> int:
+    answer = n * 2
+    promise answer is at least n
+    return answer
+
+def risky() -> val:
+    return box(greet(""))
+
+def risky_age() -> val:
+    return box(set_age(-1))
+
+check(greet("Asha") == "hello Asha", "a promise that holds lets the recipe run")
+check(set_age(12) == 12, "a number promise that holds lets the recipe run")
+check(double_it(21) == 42, "a promise before give back guards what goes out")
+
+r = attempt(risky)
+check(as_bool(r["ok"]) == false, "a broken promise stops the recipe")
+check(contains(as_text(r["error"]), "a promise broke in recipe greet on line 2"), "the message names the recipe and the line")
+check(contains(as_text(r["error"]), "promise name is not empty"), "the message keeps the writer own words")
+check(contains(as_text(r["error"]), "fix:"), "the message carries a fix line")
+
+r2 = attempt(risky_age)
+check(as_bool(r2["ok"]) == false, "a broken number promise stops the recipe")
+check(contains(as_text(r2["error"]), "promise age >= 0"), "the number promise keeps its words")

@@ -111,6 +111,22 @@ roy test tests       # run the tests
 
 `roy fmt` gives every Roy program the same clean shape, whoever wrote it. Packages come from the public registry at [github.com/roylanguage/registry](https://github.com/roylanguage/registry), and installing one needs no account and no setup.
 
+### Promises, in plain English
+
+A recipe can promise what must be true. The promise is checked as the program runs, and a broken promise stops it with a plain sentence, never a crash.
+
+```roy
+def greet(name: str) -> str:
+    promise name is not empty
+    return "hello " + name
+
+def set_age(age: int) -> int:
+    promise age >= 0
+    return age
+```
+
+Call `greet("")` and Roy stops and says a promise broke in recipe greet, with the line and a fix hint. A promise at the top of a recipe guards what comes in, and one before `give back` guards what goes out.
+
 ### For AI tools
 
 Roy ships an agent skill at [skills/roy/SKILL.md](skills/roy/SKILL.md). Point your AI coding tool at it and it learns the whole language, the commands and the house style in one step. The same card prints any time with `roy prompt`.

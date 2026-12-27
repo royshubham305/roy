@@ -1,0 +1,7 @@
+def greet(name: str) -> str:
+    promise name is not empty
+    return "hello " + name
+
+print(greet("Asha"))
+print(greet(""))
+print("never reached")

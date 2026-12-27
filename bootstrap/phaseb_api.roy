@@ -2429,6 +2429,7 @@ def phaseb_keywords() -> val:
     push(out, 'over')
     push(out, 'pass')
     push(out, 'plus')
+    push(out, 'promise')
     push(out, 'range')
     push(out, 'repeat')
     push(out, 'return')
