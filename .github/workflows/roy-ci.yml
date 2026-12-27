@@ -69,3 +69,5 @@ jobs:
         run: python tests/beginner_mistakes.py
       - name: Run the website tests
         run: python tests/website/run.py
+      - name: Compare C and JavaScript output
+        run: python tests/backend_compare.py
