@@ -92,7 +92,7 @@ def try_divide() -> val:
 
 r = attempt(try_divide)
 check(not as_bool(r["ok"]), "attempt catches division by zero")
-check(r["error"] == "division by zero", "attempt keeps the plain sentence")
+check(r["error"] == "division by zero\n  fix: check that the number you divide by is not 0 first", "attempt keeps the plain sentence")
 
 def try_good() -> val:
     return box(6 * 7)

@@ -33,8 +33,13 @@ otherwise the bundled TinyCC builds it. `ROY_CC` forces one.
 
 ## Shape of a Roy program
 
-    name = expr                   one statement per line, blocks indent 4
-    print(a, b)                   commas print side by side
+    set name to expr              one statement per line, blocks indent 4
+    say a, b                      commas print side by side
+    One official style for new code: say, set x to v, def f():,
+    give back. Other forms (print, x = v, make, put) still work.
+    A variable set at the top of the file is readable in every
+    recipe; change it there only with: change score to score + 10.
+    Never change a top level variable from a thread.
     if cond: body on one line     or a block after ':'
     while cond:
     for i in range(n):            also range(a, b), range(a, b, step), 1..n

@@ -204,15 +204,15 @@ const Roy = (function () {
   // Division and modulo fail on a zero divisor, like the C version.
   // JavaScript would quietly give back Infinity or NaN instead.
   N.div = function (a, b) {
-    if (b === 0) throw new Error("division by zero");
+    if (b === 0) throw new Error("division by zero\n  fix: check that the number you divide by is not 0 first");
     return a / b;
   };
   N.mod = function (a, b) {
-    if (b === 0) throw new Error("division by zero");
+    if (b === 0) throw new Error("division by zero\n  fix: check that the number you divide by is not 0 first");
     return a % b;
   };
   N.idiv = function (a, b) {
-    if (b === 0) throw new Error("division by zero");
+    if (b === 0) throw new Error("division by zero\n  fix: check that the number you divide by is not 0 first");
     return Math.floor(a / b);
   };
   // Set a list item or a record key, and fail with a plain sentence

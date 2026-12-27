@@ -34,50 +34,56 @@ Roy is Python-shaped, statically typed, and compiles to C99.
 Write programs in .roy files. One statement per line. Blocks are indented
 4 spaces and the header line ends with ':'. '#' starts a comment.
 
-SHAPE
-    name = expr                  # infers int / float / str / bool
-    x = x + 1                    # variables keep one type
-    print(a, b, c)               # comma separated, space separated output
-    if cond: say "one-line body"      # no indent needed for a single statement
-    if cond:
-        ...
-    elif cond:
-        ...
-    else:
-        ...
-    while cond:
-        ...
-    for i in range(n):           # or range(a, b) or range(a, b, step)
-    for i in 1..n:               # inclusive
-    for x in xs:                 # walk a list, an array, a record (keys), a set or text
-    for each i from 1 to n by 2:
-    name = ask "your name? "     # prints the question, reads one line
-    age = ask number "age? "     # returns an int; bad typing asks again,
-                                 # end of answers stops plainly, never 0
-    again = ask yes or no "again? "   # true / false
-    die = random from 1 to 6     # random int, both ends included
-    def f(a: int, b: str) -> int:
-        return a
-    f(a, b):                     # same function, no 'def', types optional
-    return / give back expr
-    promise age >= 0             # a promise line inside a recipe, checked
-    promise name is not empty    # as it runs; a broken promise stops the
-                                 # program with a plain sentence and a fix
-    break / stop,  continue / skip
-    import "lib/file.roy"         # compile-time splice, path relative
+THE ONE OFFICIAL STYLE
+    Write Roy this way in new code. Other forms below still work, but
+    lessons, docs and AI written Roy all use this one style:
+    set name to "Ada"            # a variable remembers a value
+    set age to 14                # a name keeps the type of its first value
+    say "hello", name            # print, parts spaced out
+    set name to ask "your name? "
+    set age to ask number "age? "   # bad typing asks again, never 0
+    set again to ask yes or no "again? "
+    set die to random from 1 to 6   # both ends included
+    if age is less than 13:
+        say "young"
+    or if age is less than 20:
+        say "teenager"
+    otherwise:
+        say "grown up"
+    repeat 3 times:
+        say "hip"
+    for i in 1..5:
+        say i
+    while age is less than 100:
+        increase age by 1
+    def greet(who):
+        say "hello,", who
+    def double(n):
+        give back n * 2
+    promise age >= 0             # inside a recipe, checked as it runs
+    promise name is not empty
+    set score to 0               # set at the top of the file, every
+    def win():                   # recipe can read score and player
+        change score to score + 10
+    import "lib/file.roy"        # compile-time splice, path relative
+    A variable set at the top of the file can be read inside every
+    recipe. A recipe changes it only with a change line, never by
+    setting it again, and never from a spawned thread, a future or a
+    parallel loop: that stops with a plain sentence. Send the value
+    back through a channel and change it in the main program.
+    A promise at the top of a recipe guards what comes in, and one
+    before give back guards what goes out. It is checked where it sits.
+    Typed recipes also work: def f(a: int, b: str) -> int: with
+    return a. stop leaves a loop, skip goes to the next turn.
 
-PLAIN ENGLISH IS THE SAME LANGUAGE
-    set x to 5      let x be 5      say a, b      define f with a and b:
-    if x is less than 2:   or if ...:   otherwise:   repeat 5 times:
-    give back x     stop / skip     x plus y, x times y, x divided by y
-    make x be 5     put 5 into x     show me x     (gentlest starter words)
-    add 5 to x      subtract 2 from x      multiply x by 3      divide x by 2
-    increase x by 1     decrease x by 1
-    if x is bigger than 5:   if x is smaller than 10:
+OTHER FORMS STILL WORK
+    name = expr      print(a, b)      let x be 5      make x be 5
+    put 5 into x     show me x        define f with a and b:
+    f(a, b):         elif cond:       else:           break / continue
+    for i in range(n):   for x in xs:   for each i from 1 to n by 2:
+    add 5 to x      subtract 2 from x      multiply x by 3
+    decrease x by 1     x plus y, x times y, x divided by y
     if s contains "good":    s starts with "he":    s ends with "lo":
-    promise total is at least 0    promise xs is not empty
-    A promise at the top of a recipe guards what comes in, and one before
-    give back guards what goes out. It is checked where it sits.
 
 SYNTAX FROM OTHER LANGUAGES IS ACCEPTED
     a && b   a || b   !a          # same as and / or / not

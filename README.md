@@ -85,7 +85,7 @@ It prints `hello, world`.
 
 ### Learn Roy
 
-Roy teaches itself. `roy learn` is 33 short lessons, and `roy practice` is 10 exercises that check themselves.
+Roy teaches itself. `roy learn` is 36 short lessons in three tracks, Start, Build and Expert, and `roy practice` is 10 exercises that check themselves. New here, take the Start track: `roy learn start`.
 
 ```bash
 roy learn
@@ -126,6 +126,24 @@ def set_age(age: int) -> int:
 ```
 
 Call `greet("")` and Roy stops and says a promise broke in recipe greet, with the line and a fix hint. A promise at the top of a recipe guards what comes in, and one before `give back` guards what goes out.
+
+### One official style, and variables recipes can see
+
+New Roy is written one way everywhere, in lessons, docs and AI written code: `say` to print, `set x to 5` to remember, `def name():` for a recipe and `give back` for its answer. Older forms like `print(...)`, `x = 5`, `make x be 5` and `put 5 into x` still work, they are just not the style taught.
+
+A variable set at the top of the file can be read inside every recipe. A recipe changes it only with a clear change line, so nothing changes by accident:
+
+```roy
+set score to 0
+
+def win():
+    change score to score + 10
+
+win()
+say score
+```
+
+A spawned thread, a future or a parallel loop cannot change a top level variable. That stops with a plain sentence. Send the value back through a channel and change it in the main program.
 
 ### For AI tools
 
@@ -229,7 +247,7 @@ If you need one of these, Roy is the wrong tool for that job. That is fine. Use 
 <details>
 <summary><strong>Can a 12 year old learn Roy?</strong></summary>
 
-Yes. That is the point. Roy reads like plain English, and `roy learn` is 33 short lessons that start from zero.
+Yes. That is the point. Roy reads like plain English, and `roy learn` is 36 short lessons in three tracks that start from zero.
 
 </details>
 
@@ -278,7 +296,7 @@ Open an issue on GitHub. Say what you ran, what you expected, and what Roy print
 ## Documentation
 
 * [SPEC.md](SPEC.md): the full language reference. Grammar, types, memory model, builtin index, feature checklist, roadmap.
-* `roy learn`: 33 short lessons, from zero.
+* `roy learn`: 36 short lessons in three tracks, from zero.
 * `roy practice`: 10 exercises that check themselves.
 * `roy prompt`: the language card for AI agents.
 * `roy api`: every builtin, type, word, command and exit code.

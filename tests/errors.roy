@@ -27,7 +27,7 @@ def missing_key() -> val:
 
 r = attempt(boom)
 check(as_bool(r["ok"]) == false, "attempt catches division by zero")
-check(as_text(r["error"]) == "division by zero", "attempt keeps the plain sentence")
+check(as_text(r["error"]) == "division by zero\n  fix: check that the number you divide by is not 0 first", "attempt keeps the plain sentence")
 r2 = attempt(good)
 check(as_bool(r2["ok"]) == true, "attempt keeps a good result")
 check(as_int(r2["value"]) == 42, "attempt keeps the value")

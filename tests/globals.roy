@@ -1,0 +1,18 @@
+set score to 0
+set player to "Asha"
+set lives to 3
+
+def win():
+    change score to score + 10
+    say player, "wins"
+
+def show_score():
+    give back score
+
+win()
+win()
+check(score is 20, "change line updates the top level score")
+check(show_score() is 20, "recipe reads the top level score")
+check(player is "Asha", "recipe reads top level text")
+check(lives is 3, "untouched top level value stays")
+say "globals ok"

@@ -122,24 +122,24 @@ object Roy {
 
     fun div(a: Any?, b: Any?): Any? {
         val d = num(b)
-        if (d == 0.0) throw RuntimeException("division by zero")
+        if (d == 0.0) throw RuntimeException("division by zero\n  fix: check that the number you divide by is not 0 first")
         return num(a) / d
     }
 
     fun idiv(a: Any?, b: Any?): Any? {
         val d = long(b)
-        if (d == 0L) throw RuntimeException("division by zero")
+        if (d == 0L) throw RuntimeException("division by zero\n  fix: check that the number you divide by is not 0 first")
         return long(a) / d
     }
 
     fun mod(a: Any?, b: Any?): Any? {
         if (a is Double || b is Double) {
             val d = num(b)
-            if (d == 0.0) throw RuntimeException("division by zero")
+            if (d == 0.0) throw RuntimeException("division by zero\n  fix: check that the number you divide by is not 0 first")
             return num(a) % d
         }
         val d = long(b)
-        if (d == 0L) throw RuntimeException("division by zero")
+        if (d == 0L) throw RuntimeException("division by zero\n  fix: check that the number you divide by is not 0 first")
         return long(a) % d
     }
 

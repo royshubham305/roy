@@ -356,10 +356,10 @@ turning it into `0`.
 
 ## 5. Statements
 
-- **Assignment**: `x = e`, `let x be e`, `set x to e`. Array element:
+- **Assignment**: official style `set x to e`. Also accepted: `x = e`, `let x be e`, `make x be e`, `put e into x`. Array element:
   `a[i] = e`, `set a[i] to e`. Record key: `d["name"] = e`; list slot:
   `xs[i] = e`.
-- **Output**: `print(e, …)` / `show` / `say`. Values are space-separated;
+- **Output**: official style `say`. Also accepted: `print(e, …)` and `show`. Values are space-separated;
   `bool` prints `True`/`False`; floats print with `%g`.
 - **Dialogue**: `ask "your name? "` prints the prompt without a newline,
   flushes stdout, and returns the next line of stdin as `str` (empty at EOF).
@@ -382,9 +382,17 @@ turning it into `0`.
   answer is a compile error with a fix line. `promise` is a reserved word.
 - **Imports**: see [§7](#7-modules).
 
-Top-level statements run inside generated `main`. Top-level variables are
-`main`-locals and therefore **not visible inside functions** — pass them as
-arguments (a deliberate, documented limit of the prototype).
+Top-level statements run inside generated `main`. A variable set at the
+top of the file can be **read inside every recipe**. A recipe changes it
+only with a clear line, `change score to score + 10`, and the new value
+must keep the variable type. Setting the same name inside a recipe makes
+that recipe own variable and leaves the top level one untouched, so the
+change line is the only way the shared value moves. A spawned thread, a
+future or a parallel loop that tries a change line stops at run time with
+a plain sentence: send the value back through a channel and change it in
+the main program. The C and JavaScript backends support this. The LLVM
+backend refuses change lines plainly for now, and Android change lines
+are refused plainly too.
 
 ---
 
@@ -1067,7 +1075,7 @@ Mapping of the requested general-purpose feature set to status.
 | REPL | `roy repl` (replay-based) | ✅ |
 | Formatter | `roy fmt` normalises indentation, takes files or directories, and `--check` reports instead of writing | ✅ (0.16) |
 | Syntax | one-line block bodies (`if x: say "y"`) | ✅ |
-| Teaching | `roy learn` — 33-lesson beginner course | ✅ |
+| Teaching | `roy learn` — 36-lesson course in three tracks, Start, Build and Expert | ✅ |
 | Non-coders | `make` / `put … into` / `show me`, `roy explain` narration | ✅ |
 | AI input | accepts `&&` `\|\|` `!` `true` `false` `else if` `;` from other languages | ✅ |
 | AI repair | `roy fix` rewrites foreign syntax, leaving strings/comments alone | ✅ |
