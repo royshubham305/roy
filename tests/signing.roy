@@ -56,8 +56,8 @@ check(not ed25519_verify(pk1, "x", sig1), "TEST 1 signature does not verify a di
 check(sha512("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f", "sha512 of abc")
 check(sha512("") == "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e", "sha512 of empty text")
 check(sha512("café") == "0c9dac7fe613719170790f08a5f7b9f5ef876c7b57ff429074bf417969c2c54107d924daf5e706568afca4712d91da1cfdf77588d76403a845177e23e3aeb8ce", "sha512 of café")
-check(sha256_file("/tmp/roy_signing_missing.txt") == "", "sha256_file of a missing file is empty")
-set fixture to "/tmp/roy_signing_fixture.txt"
+check(sha256_file(tmp_dir() + "/roy_signing_missing.txt") == "", "sha256_file of a missing file is empty")
+set fixture to tmp_dir() + "/roy_signing_fixture.txt"
 check(write_file(fixture, "abc") is 1, "write the sha256_file fixture")
 check(sha256_file(fixture) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256_file of the abc fixture")
 check(delete_file(fixture) is 1, "delete the sha256_file fixture")

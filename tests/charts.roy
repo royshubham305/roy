@@ -24,7 +24,7 @@ set rain to [1.5, 2.25]
 check(contains(make_line_chart(rain, "Rain"), ">1.50<"), "decimal label")
 check(contains(make_bar_chart(marks, "A < B & C"), "A &lt; B &amp; C"), "title is escaped")
 
-check(save_bar_chart(marks, "Saved marks", "/tmp/roy-chart-test.svg") == 1, "save bar chart")
-check(contains(read_file("/tmp/roy-chart-test.svg"), "Saved marks"), "saved chart reads back")
-check(save_line_chart(marks, "Saved line", "/tmp/roy-line-test.svg") == 1, "save line chart")
-check(contains(read_file("/tmp/roy-line-test.svg"), "<polyline"), "saved line chart reads back")
+check(save_bar_chart(marks, "Saved marks", tmp_dir() + "/roy-chart-test.svg") == 1, "save bar chart")
+check(contains(read_file(tmp_dir() + "/roy-chart-test.svg"), "Saved marks"), "saved chart reads back")
+check(save_line_chart(marks, "Saved line", tmp_dir() + "/roy-line-test.svg") == 1, "save line chart")
+check(contains(read_file(tmp_dir() + "/roy-line-test.svg"), "<polyline"), "saved line chart reads back")

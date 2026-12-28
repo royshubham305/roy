@@ -1,5 +1,5 @@
 # file handling round trip
-set path to "/tmp/roy_test_file.txt"
+set path to tmp_dir() + "/roy_test_file.txt"
 check(write_file(path, "hello roy") is 1, "write_file")
 check(file_exists(path), "file_exists")
 check(read_file(path) is "hello roy", "read_file")

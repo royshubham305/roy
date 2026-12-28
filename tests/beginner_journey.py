@@ -4,10 +4,10 @@ import subprocess, tempfile, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 fails = []
 def run(src, inp=""):
-    with tempfile.NamedTemporaryFile("w", suffix=".roy", delete=False, dir="/tmp") as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".roy", delete=False, encoding="utf-8") as f:
         f.write(src); p = f.name
     r = subprocess.run([sys.executable, "roy.py", "run", p], input=inp,
-                       capture_output=True, text=True, timeout=60, cwd=ROOT)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=ROOT)
     return r.returncode, r.stdout, r.stderr
 def check(name, src, want_out=None, inp="", want_rc=0, err_has=None):
     rc, out, err = run(src, inp)
@@ -45,7 +45,7 @@ check("repeat short", 'repeat 2:\n    say "hi"\n', "hi")
 check("repeat one time", 'repeat 1 time:\n    say "once"\n', "once")
 check("age chain", 'set age to 13\nif age >= 12 and <= 15: say "teen"\n', "teen")
 # lessons and tracks exist
-r = subprocess.run([sys.executable, "roy.py", "learn"], capture_output=True, text=True, cwd=ROOT)
+r = subprocess.run([sys.executable, "roy.py", "learn"], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=ROOT)
 for word in ("START", "BUILD", "EXPERT"):
     print(("ok  " if word in r.stdout else "FAIL"), "learn track", word)
     if word not in r.stdout: fails.append(("learn " + word, r.returncode, r.stdout, r.stderr))
@@ -54,12 +54,12 @@ site = ('create a website called MySite\nadd a homepage\nadd a heading "Home"\n'
         'add a photo "me.jpg" saying "A photo of me"\nmake the background cream\n'
         'add a contact page\nadd a heading "Contact"\nstart the website\n')
 with tempfile.TemporaryDirectory() as d:
-    p = os.path.join(d, "site.roy"); open(p, "w").write(site)
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "roy.py"), "web", p], capture_output=True, text=True, cwd=d, timeout=60)
+    p = os.path.join(d, "site.roy"); open(p, "w", encoding="utf-8").write(site)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "roy.py"), "web", p], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=d, timeout=60)
     html = ""
     for base, _, files in os.walk(d):
         for fn in files:
-            if fn.endswith(".html"): html += open(os.path.join(base, fn)).read()
+            if fn.endswith(".html"): html += open(os.path.join(base, fn), encoding="utf-8", errors="replace").read()
     ok = "me.jpg" in html and "Contact" in html
     print(("ok  " if ok else "FAIL"), "two page website")
     if not ok: fails.append(("website", r.returncode, r.stdout + html[:400], r.stderr))
@@ -67,23 +67,24 @@ site2 = ('create a website called MySite\nadd a homepage\n'
          'add a big heading "Hi"\nadd a picture "me.jpg"\n'
          'start the website\n')
 with tempfile.TemporaryDirectory() as d:
-    p = os.path.join(d, "site.roy"); open(p, "w").write(site2)
-    r = subprocess.run([sys.executable, os.path.join(ROOT, "roy.py"), "web", p], capture_output=True, text=True, cwd=d, timeout=60)
+    p = os.path.join(d, "site.roy"); open(p, "w", encoding="utf-8").write(site2)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "roy.py"), "web", p], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=d, timeout=60)
     html = ""
     for base, _, files in os.walk(d):
         for fn in files:
-            if fn.endswith(".html"): html += open(os.path.join(base, fn)).read()
+            if fn.endswith(".html"): html += open(os.path.join(base, fn), encoding="utf-8", errors="replace").read()
     ok = "<h1>Hi</h1>" in html and "me.jpg" in html
     print(("ok  " if ok else "FAIL"), "picture and big heading")
     if not ok: fails.append(("website aliases", r.returncode, r.stdout + html[:400], r.stderr))
 # harder combined project: marks, chart, game, garden and website together
 with tempfile.TemporaryDirectory() as d:
-    chart_path = os.path.join(d, "marks.svg")
+    chart_path = os.path.join(d, "marks.svg").replace(os.sep, "/")
+    root_fwd = ROOT.replace(os.sep, "/")
     project = (
-        f'import "{ROOT}/lib/school.roy"\n'
-        f'import "{ROOT}/lib/charts.roy"\n'
-        f'import "{ROOT}/lib/game.roy"\n'
-        f'import "{ROOT}/lib/garden.roy"\n'
+        f'import "{root_fwd}/lib/school.roy"\n'
+        f'import "{root_fwd}/lib/charts.roy"\n'
+        f'import "{root_fwd}/lib/game.roy"\n'
+        f'import "{root_fwd}/lib/garden.roy"\n'
         'set subjects to ["Maths", "English", "Science"]\n'
         'set marks to [72, 85, 64]\n'
         'say "Total", total_marks(marks)\n'
@@ -99,10 +100,10 @@ with tempfile.TemporaryDirectory() as d:
         'say garden_summary("Tomato", 3, 3, 8.0)\n'
     )
     main_path = os.path.join(d, "main.roy")
-    open(main_path, "w").write(project)
+    open(main_path, "w", encoding="utf-8").write(project)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "roy.py"), "run", main_path],
-                       capture_output=True, text=True, cwd=d, timeout=60)
-    chart = open(chart_path).read() if os.path.exists(chart_path) else ""
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=d, timeout=60)
+    chart = open(chart_path, encoding="utf-8", errors="replace").read() if os.path.exists(chart_path) else ""
     site = (
         'create a website called MyProject\n'
         'add a homepage\n'
@@ -116,14 +117,14 @@ with tempfile.TemporaryDirectory() as d:
         'start the website\n'
     )
     site_path = os.path.join(d, "site.roy")
-    open(site_path, "w").write(site)
+    open(site_path, "w", encoding="utf-8").write(site)
     web = subprocess.run([sys.executable, os.path.join(ROOT, "roy.py"), "web", site_path],
-                         capture_output=True, text=True, cwd=d, timeout=60)
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=d, timeout=60)
     html = ""
     for base, _, files in os.walk(d):
         for fn in files:
             if fn.endswith(".html"):
-                html += open(os.path.join(base, fn)).read()
+                html += open(os.path.join(base, fn), encoding="utf-8", errors="replace").read()
     ok = (
         r.returncode == 0
         and "Total 221" in r.stdout
