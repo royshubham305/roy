@@ -1,0 +1,21 @@
+create a website called SweetCorner
+add a homepage
+add a heading "Sweet Corner Bakery"
+add a paragraph "Fresh bread and cakes every morning."
+add a list "Sourdough", "Mango cake", "Masala bun"
+make the background cream
+make the heading brown
+add a menu page
+add a heading "Our menu"
+add a card "Sourdough", "Baked at sunrise, crisp outside."
+add a card "Mango cake", "Made with real mangoes in summer."
+add a contact page
+add a heading "Visit us"
+add a paragraph "Open every day from 7 in the morning."
+add a contact form to "hello@sweetcorner.example"
+on the homepage
+add a contact button
+when someone clicks the contact button
+    open the contact page
+make it work on mobile and desktop
+start the website

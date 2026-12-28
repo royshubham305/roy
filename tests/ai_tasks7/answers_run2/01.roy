@@ -1,0 +1,4 @@
+import "lib/study.roy"
+say revision_plan_text(["Maths", "Science"], 4)
+say topics_per_day(10, 3)
+say pomodoro_rounds(60, 25, 5)

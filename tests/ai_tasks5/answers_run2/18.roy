@@ -1,0 +1,3 @@
+import "lib/calendar.roy"
+say days_until_date(2026, 12, 28, 2027, 1, 26)
+say countdown_text(29, "Republic Day")

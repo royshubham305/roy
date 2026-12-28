@@ -1,0 +1,3 @@
+import "lib/health.roy"
+say bmi_text(70.0, 1.75)
+say steps_message(6500)

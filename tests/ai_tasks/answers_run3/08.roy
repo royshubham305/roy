@@ -1,0 +1,10 @@
+set a to 0
+set b to 1
+set i to 0
+set next_value to 0
+while i < 8:
+    say a
+    next_value = a + b
+    a = b
+    b = next_value
+    increase i by 1

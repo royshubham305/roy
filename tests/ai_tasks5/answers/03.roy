@@ -1,0 +1,5 @@
+import "lib/colour.roy"
+
+say lighten_colour("#000000", 50.0)
+say darken_colour("#ffffff", 50.0)
+say contrast_text("#000000", "#ffffff")

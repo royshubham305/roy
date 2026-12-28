@@ -1,0 +1,4 @@
+import "lib/colour.roy"
+say palette_text(["#ff0000", "#00ff00", "#0000ff"])
+say complementary_colour("#ff0000")
+say is_dark_colour("#000000")

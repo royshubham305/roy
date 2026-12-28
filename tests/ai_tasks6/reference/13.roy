@@ -1,0 +1,4 @@
+import "lib/india.roy"
+say capital_of("Bihar")
+say capital_of("Keralam")
+say india_state_count()

@@ -1,0 +1,3 @@
+import "lib/india.roy"
+say capital_note("Jammu and Kashmir")
+say india_language_note()

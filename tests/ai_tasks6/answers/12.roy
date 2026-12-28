@@ -1,0 +1,9 @@
+import "lib/space.roy"
+set names to planet_names()
+say names[0]
+set found to false
+for name in names:
+    if name == "Pluto":
+        set found to true
+say found
+say planet_summary("Mars")

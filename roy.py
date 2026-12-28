@@ -277,8 +277,8 @@ HINTS = {
     "NEWLINE": "one statement per line; split this line",
     "INDENT": "the line after a `:` header must be indented 4 spaces",
     "(": "calls and definitions take parentheses: `f(x)`",
-    ")": "unbalanced parentheses",
-    "]": "unbalanced brackets",
+    ")": "put a comma between values, like max(3, 7), and close the bracket",
+    "]": "put a comma between list items, like [80, 90, 70], and close the bracket",
     "with": "define a function as `define f with x:` or `f(x):`",
 }
 
@@ -373,13 +373,13 @@ FOREIGN = {
     "printf": "print with `say a, b`, `show a, b` or `print(a, b)`",
     "console": "print with `say a, b`, `show a, b` or `print(a, b)`",
     "echo": "print with `say a, b`",
-    "input": "read with `ask 'question? '` or `read_line()`",
+    "input": "keep the answer with `set name to ask \"your name? \"`",
     "toString": "convert with `to_text(x)`",
     "parseInt": "convert with `to_int(text)`",
     "parseFloat": "convert with `to_float(text)`",
     "length": "use `len(x)`; arrays have no `.length`",
-    "push": "arrays are fixed size: `a = ints(n)` then fill it",
-    "append": "arrays are fixed size: `a = ints(n)` then fill it",
+    "push": "add to a list with push(xs, value)",
+    "append": "add to a list with push(xs, value)",
     "String": "text helpers are builtins: `upper`, `lower`, `strip`, "
               "`contains`, `to_text`",
     "Math": "math helpers are builtins: `sqrt`, `pow`, `abs`, `floor`",
@@ -435,6 +435,8 @@ DOT_METHOD = {
     "trim": "use strip(text)",
     "contains": "use contains(text, part)",
     "find": "use find(text, part)",
+    "first": "use the first item with xs[0], or write first of xs",
+    "last": "use the last item with xs[len(xs) - 1], or write last of xs",
 }
 
 
@@ -447,6 +449,11 @@ def dot_hint(name):
         return None
     key = DOT_METHOD.get(tail.lower().replace("_", ""))
     if key:
+        if tail.lower() == "first":
+            key = f"use the first item with {head}[0], or write first of {head}"
+        elif tail.lower() == "last":
+            key = (f"use the last item with {head}[len({head}) - 1], "
+                   f"or write last of {head}")
         return f"`{head}.{tail}` is another language's shape: in Roy {key}"
     return (f"`{head}.{tail}` is another language's shape: Roy has no objects "
             'with methods, so the value goes inside the function - '
@@ -1013,15 +1020,47 @@ def api_entry(name):
             "means": doc, "english": FORMS.get(name)}
 
 
-def var_hint(word, env, in_func=False):
+def var_hint(word, env, in_func=False, funcs=None):
+    if funcs and word in funcs:
+        return (f"{word} is a recipe, so call it with brackets: "
+                f"`{word}()`")
+    if word in ("yes", "no"):
+        truth = "true" if word == "yes" else "false"
+        return (f"a yes or no value is written {truth} in Roy, "
+                f'or use quotes for the word: "{word}"')
+    if word in ("truee", "falsee", "Truee", "Falsee"):
+        truth = "true" if word.lower().startswith("true") else "false"
+        return f"did you mean {truth}? Roy writes yes as true and no as false"
+    if word == "first":
+        return "the first item is numbered 0, like marks[0], or write first of marks"
+    if word == "last":
+        return "the last item is marks[len(marks) - 1], or write last of marks"
+    same_letters = [name for name in env if name.lower() == word.lower()]
+    if same_letters:
+        return (f"did you mean {same_letters[0]!r}? capital letters "
+                "make a different name in Roy")
     near = did_you_mean(word, env)
     if near:
         return f"did you mean {near!r}? names are case-sensitive"
+    if word[:1].isupper():
+        return (f'if {word} is text, put it in quotes: "{word}"; '
+                "otherwise set the name first")
     if in_func:
         return ("declare it in this recipe, pass it as an argument, or "
                 "set it at the top of the file where every recipe can "
                 "read it")
     return "set it first with `set x to 5`, or check the spelling"
+
+
+def unknown_hint(word, env, in_func=False, funcs=None, in_print=False):
+    hint = foreign_hint(word) or dot_hint(word)
+    if hint:
+        return hint
+    hint = var_hint(word, env, in_func, funcs)
+    generic = hint.startswith(("set it first", "declare it"))
+    if in_print and generic:
+        return f'to print the word, use quotes: say "{word}"'
+    return hint
 
 
 def fold_triple_strings(src):
@@ -1139,7 +1178,10 @@ def lex(src, errors=None):
     for lineno, raw in enumerate(src.splitlines(), 1):
         line = raw.replace("\t", "    ").rstrip()
         stripped = line.lstrip(" ")
-        if not stripped or stripped.startswith("#"):
+        if not stripped or stripped.startswith("#") \
+                or stripped.startswith("//"):
+            # a note line. // between two numbers is still whole
+            # division, so only a line that starts with it is a note.
             continue
         indent = len(line) - len(stripped)
         if indent > indents[-1]:
@@ -1327,10 +1369,17 @@ def lex(src, errors=None):
                     continue
                 if word in ("true", "false"):       # lowercase booleans
                     word = "True" if word == "true" else "False"
+                elif word.lower() in KEYWORDS and word not in KEYWORDS:
+                    # Say and SET are the same words to a young writer
+                    word = word.lower()
                 toks.append(Tok("KW" if word in KEYWORDS else "NAME", word, lineno))
                 i = j
                 continue
             if c == ";":                            # C/JS/Java line ending
+                i += 1
+                continue
+            if c in "×÷":                            # school maths signs
+                toks.append(Tok("OP", "*" if c == "×" else "/", lineno))
                 i += 1
                 continue
             three = line[i:i + 2]
@@ -1361,6 +1410,10 @@ def lex(src, errors=None):
                     i = j
                     continue
             brace_hint = {
+                "₹": 'write the amount as a plain number, like 50, or as text "₹50"',
+                "^": "for a power, write pow(2, 3), which means 2 times itself 3 times",
+                "$": 'write the amount as a plain number, like 50, or as text "$50"',
+            }.get(c) or {
                 "{": 'a record is made with dict(), then filled: d["name"] = "Ada"'
                      ' - { } only mean something inside double quotes: "id {n}"',
                 "}": 'a record ends at its last `d[key] = value` line, no } needed'
@@ -1430,6 +1483,10 @@ class Parser:
                     f"line {t.line}: `=` assigns, it does not compare",
                     "compare with `is` or `==` (`if x is 5:`); do the "
                     "assignment on its own line")
+            if want == "(" and self.i > 0 and self.t[self.i - 1].val == "range":
+                raise RoyError(
+                    f"line {t.line}: range needs brackets around its number",
+                    "write `for i in range(5):` to count 0, 1, 2, 3, 4")
             if kind == "NAME" and t.kind == "KW":
                 raise RoyError(
                     f"line {t.line}: `{t.val}` is a word the language keeps "
@@ -1453,8 +1510,9 @@ class Parser:
             if kind == "NEWLINE":
                 raise RoyError(
                     f"line {t.line}: this line has extra words at the end",
-                    "one instruction per line; put the rest on the "
-                    "next line, or put words in quotes if they are text")
+                    "one instruction per line; values side by side need "
+                    "a comma, words that are text need quotes, or put "
+                    "the rest on the next line")
             if kind == "NAME":
                 raise RoyError(
                     f"line {t.line}: a name is missing here",
@@ -1681,15 +1739,22 @@ class Parser:
                 self.peek_or_eof(2).val == "website":
             return self.ws_create_stmt()
         if t.kind == "NAME" and t.val == "add" and \
-                self.peek_or_eof(1).val in ("a", "an") and \
-                self.peek_or_eof(2).kind == "NAME" and \
-                (self.peek_or_eof(2).val in ("homepage", "heading",
-                                             "paragraph", "button", "page",
-                                             "photo", "image", "link",
-                                             "list", "card", "gallery",
-                                             "contact", "form") or
-                 self.peek_or_eof(3).val in ("page", "button") or
-                 self.website is not None):
+                ((self.peek_or_eof(1).val in ("a", "an") and
+                  self.peek_or_eof(2).kind == "NAME" and
+                  (self.peek_or_eof(2).val in ("homepage", "heading",
+                                               "paragraph", "button", "page",
+                                               "photo", "image", "picture",
+                                               "link", "list", "card",
+                                               "gallery", "contact", "form",
+                                               "title", "text", "subheading",
+                                               "video", "footer", "line",
+                                               "divider", "email")
+                   or (self.peek_or_eof(2).val in ("big", "small") and
+                       self.peek_or_eof(3).val == "heading") or
+                   self.peek_or_eof(3).val in ("page", "button") or
+                   self.website is not None))
+                 or (self.website is not None and
+                     self.peek_or_eof(1).kind in ("NAME", "KW"))):
             return self.ws_add_stmt()
         if t.kind == "NAME" and t.val == "make" and \
                 ((self.peek_or_eof(1).val == "the" and
@@ -1703,7 +1768,8 @@ class Parser:
             return self.ws_make_stmt()
         if t.kind == "NAME" and t.val == "use" and \
                 self.peek_or_eof(1).val == "a" and \
-                self.peek_or_eof(2).val in ("dark", "modern"):
+                self.peek_or_eof(2).val in ("dark", "modern", "light",
+                                             "colourful", "colorful"):
             return self.ws_use_stmt()
         if t.kind == "NAME" and t.val == "when" and \
                 self.peek_or_eof(1).val == "someone":
@@ -1714,11 +1780,17 @@ class Parser:
                 self.peek_or_eof(3).val == "page":
             return self.ws_open_stmt()
         if t.kind == "NAME" and t.val == "on" and \
-                self.peek_or_eof(1).val == "the" and \
-                self.peek_or_eof(2).kind == "NAME" and \
-                (self.peek_or_eof(2).val == "homepage" or
-                 self.peek_or_eof(3).val == "page"):
+                ((self.peek_or_eof(1).val == "the" and
+                  self.peek_or_eof(2).kind == "NAME" and
+                  (self.peek_or_eof(2).val == "homepage" or
+                   self.peek_or_eof(3).val == "page"))
+                 or (self.website is not None and
+                     self.peek_or_eof(1).kind == "NAME" and
+                     self.peek_or_eof(2).val == "page")):
             return self.ws_on_stmt()
+        if t.kind == "NAME" and t.val in ("centre", "center") and \
+                self.website is not None:
+            return self.ws_centre_stmt()
         if t.kind == "NAME" and t.val == "start" and \
                 self.peek_or_eof(1).val == "the" and \
                 self.peek_or_eof(2).val == "website":
@@ -1815,6 +1887,16 @@ class Parser:
                 path = self.expect("STR").val
                 self.expect("NEWLINE")
                 return ("import", path)
+        if t.kind == "NAME" and t.val == "ask" and \
+                self.peek_or_eof(1).kind in ("NAME", "STR") and \
+                self.peek_or_eof(2).kind == "NEWLINE":
+            # ask name, or ask "your name? " with nowhere to keep it
+            who = self.peek_or_eof(1)
+            keep = who.val if who.kind == "NAME" else "name"
+            raise RoyError(
+                f"line {t.line}: ask needs a name to keep the answer in",
+                f'write `set {keep} to ask "your {keep}? "` so the '
+                "answer is kept")
         if t.kind == "NAME" and self.looks_like_math():
             return self.math_stmt()
         if t.kind == "NAME" and self.looks_like_def():
@@ -1832,6 +1914,8 @@ class Parser:
         return {"name": name, "pages": [], "current": None, "theme": "light",
                 "modern": False, "responsive": False, "events": [],
                 "background": None, "text_colour": None, "align": None,
+                "button_colour": None, "heading_size": None,
+                "text_size": None,
                 "started": False, "line": line}
 
 
@@ -1853,7 +1937,14 @@ class Parser:
               "add a contact form to \"me@example.com\", "
               "make the background blue, make the text white, "
               "make the heading red, make the text centred, "
-              "use a dark design, make it responsive")
+              "add a title \"text\", add text \"words\", "
+              "add a subheading \"text\", add a video \"clip.mp4\", "
+              "add a footer \"text\", add a line, "
+              "add my email \"me@example.com\", "
+              "make the heading big, make the text big, "
+              "make the buttons green, use a dark design, "
+              "use a light design, use a colourful design, "
+              "make it responsive")
 
     def ws_colour(self, line, word):
         if word not in self.WS_COLOURS:
@@ -1915,7 +2006,8 @@ class Parser:
 
     def ws_on_stmt(self):
         line = self.take().line
-        self.expect("NAME", "the")
+        if self.at("NAME", "the"):
+            self.take()
         self.website_need(line, "go to a page")
         word = self.take()
         if word.val == "homepage":
@@ -1965,10 +2057,8 @@ class Parser:
 
     def ws_add_stmt(self):
         line = self.take().line
-        article = self.take()
-        if article.val not in ("a", "an"):
-            raise RoyError(f"line {line}: expected 'a' after add",
-                           "write `add a heading` or `add a contact page`")
+        if self.peek().val in ("a", "an"):
+            self.take()
         self.website_need(line, "add a page or an element")
         word = self.peek()
         if word.kind == "NAME" and word.val == "homepage":
@@ -1976,14 +2066,73 @@ class Parser:
             self.website_add_page("home", line)
             self.expect("NEWLINE")
             return ("ws_page", "home", line)
-        if word.kind == "NAME" and word.val in ("heading", "paragraph"):
-            kind = self.take().val
+        if word.kind == "NAME" and word.val in ("big", "small") and \
+                self.peek_or_eof(1).val == "heading":
+            size = self.take().val
+            self.take()
+            text_tok = self.expect("STR")
+            page = self.website_home_page(line, "heading")
+            kind = "heading" if size == "big" else "subheading"
+            page["elements"].append({"kind": kind,
+                                     "text": text_tok.val, "styles": []})
+            self.expect("NEWLINE")
+            return ("ws_" + kind, text_tok.val, line)
+        if word.kind in ("NAME", "KW") and word.val in ("heading",
+                                                        "paragraph",
+                                                        "title", "text",
+                                                        "subheading"):
+            said = self.take().val
+            kind = {"title": "heading", "text": "paragraph"}.get(said, said)
             text_tok = self.expect("STR")
             page = self.website_home_page(line, kind)
             page["elements"].append({"kind": kind, "text": text_tok.val,
                                      "styles": []})
             self.expect("NEWLINE")
             return ("ws_" + kind, text_tok.val, line)
+        if word.kind == "NAME" and word.val == "page" and \
+                self.peek_or_eof(1).val == "called":
+            self.take()
+            self.take()
+            name = self.expect("NAME").val
+            if name == "home":
+                name = "home"
+            self.website_add_page(name, line)
+            self.expect("NEWLINE")
+            return ("ws_page", name, line)
+        if word.kind == "NAME" and word.val in ("video", "footer"):
+            kind = self.take().val
+            text_tok = self.expect("STR")
+            page = self.website_home_page(line, kind)
+            if kind == "video":
+                src = self.ws_safe_address(line, text_tok.val, "video")
+                page["elements"].append({"kind": "video", "src": src})
+            else:
+                page["elements"].append({"kind": "footer",
+                                         "text": text_tok.val})
+            self.expect("NEWLINE")
+            return ("ws_" + kind, text_tok.val, line)
+        if word.kind == "NAME" and word.val in ("line", "divider"):
+            self.take()
+            page = self.website_home_page(line, "line")
+            page["elements"].append({"kind": "divider"})
+            self.expect("NEWLINE")
+            return ("ws_divider", line)
+        if word.kind == "NAME" and (word.val == "email" or
+                                    (word.val == "my" and
+                                     self.peek_or_eof(1).val == "email")):
+            if word.val == "my":
+                self.take()
+            self.take()
+            address = self.expect("STR").val
+            if "@" not in address:
+                raise RoyError(
+                    f"line {line}: an email line needs a mail address",
+                    "write add my email \"me@example.com\"")
+            page = self.website_home_page(line, "email")
+            page["elements"].append({"kind": "link", "label": address,
+                                     "address": "mailto:" + address})
+            self.expect("NEWLINE")
+            return ("ws_link", address, line)
         if word.kind == "NAME" and word.val == "button":
             self.take()
             text_tok = self.expect("STR")
@@ -1993,7 +2142,8 @@ class Parser:
                                      "key": text_tok.val.lower()})
             self.expect("NEWLINE")
             return ("ws_button", text_tok.val, line)
-        if word.kind == "NAME" and word.val in ("photo", "image"):
+        if word.kind == "NAME" and word.val in ("photo", "image",
+                                                "picture"):
             self.take()
             src = self.ws_safe_address(line, self.expect("STR").val, "photo")
             alt = ""
@@ -2084,14 +2234,63 @@ class Parser:
             f"line {bad.line}: I do not know that add line",
             self.WS_CAN)
 
+    def ws_centre_stmt(self):
+        line = self.take().line
+        self.website_need(line, "centre the text")
+        if self.at("NAME", "the"):
+            self.take()
+        what = self.take().val
+        if what not in ("text", "page", "heading", "it", "everything"):
+            raise RoyError(f"line {line}: I do not know that centre line",
+                           self.WS_CAN)
+        self.expect("NEWLINE")
+        self.website["align"] = "center"
+        return ("ws_align", "center", line)
+
     def ws_make_stmt(self):
         line = self.take().line
         self.website_need(line, "make a style or a layout change")
+        if self.peek().val in ("background", "text", "heading",
+                               "buttons", "button"):
+            what = self.take().val
+            word2 = self.expect("NAME").val
+            if word2 in ("big", "small") and what in ("text", "heading"):
+                self.website[what + "_size"] = word2
+                self.expect("NEWLINE")
+                return ("ws_size", what, word2, line)
+            colour = self.ws_colour(line, word2)
+            if what == "background":
+                self.website["background"] = colour
+            elif what == "text":
+                self.website["text_colour"] = colour
+            elif what in ("buttons", "button"):
+                self.website["button_colour"] = colour
+            else:
+                page = self.website_home_page(line, "heading")
+                headings = [e for e in page["elements"]
+                            if e["kind"] == "heading"]
+                if not headings:
+                    raise RoyError(
+                        f"line {line}: there is no heading to style yet",
+                        "add a heading first, then make it a colour")
+                if colour not in headings[-1]["styles"]:
+                    headings[-1]["styles"].append(colour)
+            self.expect("NEWLINE")
+            return ("ws_colour", what, colour, line)
         if self.at("NAME", "the"):
             self.take()
             what = self.take().val
+            if what in ("buttons", "button"):
+                colour = self.ws_colour(line, self.expect("NAME").val)
+                self.website["button_colour"] = colour
+                self.expect("NEWLINE")
+                return ("ws_colour", "buttons", colour, line)
             if what in ("background", "text"):
                 word2 = self.expect("NAME").val
+                if what == "text" and word2 in ("big", "small"):
+                    self.website["text_size"] = word2
+                    self.expect("NEWLINE")
+                    return ("ws_size", "text", word2, line)
                 if what == "text" and word2 in ("centred", "centered",
                                                 "left", "right"):
                     self.website["align"] = ("center" if word2 in
@@ -2131,6 +2330,10 @@ class Parser:
                                          else style)
                 self.expect("NEWLINE")
                 return ("ws_align", self.website["align"], line)
+            if style in ("big", "small"):
+                self.website["heading_size"] = style
+                self.expect("NEWLINE")
+                return ("ws_size", "heading", style, line)
             if style != "italic":
                 style = self.ws_colour(line, style)
             page = self.website_home_page(line, "heading")
@@ -2147,6 +2350,11 @@ class Parser:
             return ("ws_style_heading", style, line)
         if self.at("NAME", "it"):
             self.take()
+            if self.peek().val in ("dark", "light"):
+                theme = self.take().val
+                self.website["theme"] = theme
+                self.expect("NEWLINE")
+                return ("ws_theme", theme, line)
             if self.peek().val in ("centred", "centered", "left", "right"):
                 align = self.take().val
                 self.website["align"] = ("center" if align in
@@ -2177,17 +2385,28 @@ class Parser:
         self.website_need(line, "use a design")
         if self.at("NAME", "modern"):
             self.take()
-            self.expect("NAME", "dark")
+            if self.at("NAME", "dark"):
+                self.take()
+                self.website["theme"] = "dark"
             self.expect("NAME", "design")
-            self.website["theme"] = "dark"
             self.website["modern"] = True
             self.expect("NEWLINE")
-            return ("ws_theme", "modern dark", line)
-        self.expect("NAME", "dark")
+            return ("ws_theme", "modern", line)
+        design = self.expect("NAME").val
+        if design not in ("dark", "light", "colourful", "colorful"):
+            raise RoyError(f"line {line}: I do not know that design",
+                           "use a dark design, a light design, or a "
+                           "colourful design")
         self.expect("NAME", "design")
-        self.website["theme"] = "dark"
+        if design in ("colourful", "colorful"):
+            self.website["theme"] = "light"
+            self.website["background"] = "cream"
+            self.website["text_colour"] = "navy"
+            self.website["button_colour"] = "pink"
+        else:
+            self.website["theme"] = design
         self.expect("NEWLINE")
-        return ("ws_theme", "dark", line)
+        return ("ws_theme", design, line)
 
     def ws_open_line(self):
         # one `open the X page` line inside a when body
@@ -2294,6 +2513,9 @@ class Parser:
     # -- english arithmetic: add 5 to total, multiply n by 3 --------------
     def looks_like_math(self):
         t = self.peek()
+        if t.val == "remove":
+            return self.peek(1).kind in ("INT", "FLOAT", "STR", "NAME") \
+                and self.has_word_before_newline("from")
         if t.val in ("add", "subtract"):
             if self.peek(1).kind not in ("INT", "FLOAT", "STR", "NAME"):
                 return False
@@ -2311,6 +2533,22 @@ class Parser:
 
     def math_stmt(self):
         verb = self.take().val
+        if verb == "remove":
+            value = self.expr()
+            prep = self.take()
+            if prep.val != "from":
+                raise RoyError(
+                    f"line {prep.line}: say `remove 2 from xs`",
+                    "the list name comes after from")
+            name = self.expect("NAME").val
+            self.expect("NEWLINE")
+            place = ("call", "index_of", [("name", name), value])
+            return ("if", [(("bin", ">=", place, ("int", 0)),
+                            [("expr", ("call", "remove",
+                                       [("name", name), place]))])],
+                    [("expr", ("call", "fail",
+                               [("str", "that list has no such item to "
+                                 "remove")]))])
         if verb in ("add", "subtract"):
             value = self.expr()
             prep = self.take()
@@ -2482,7 +2720,10 @@ class Parser:
         self.suppress_times += 1
         count = self.expr()
         self.suppress_times -= 1
-        self.expect("KW", "times")
+        if self.at("NAME", "time"):
+            self.take()
+        elif not self.at("OP", ":"):
+            self.expect("KW", "times")
         self.expect("OP", ":")
         body = self.block()
         var = f"_r{self.loop_id}"
@@ -2706,7 +2947,14 @@ class Parser:
         e = self.not_expr()
         while self.at("KW", "and") or self.at("OP", "&&"):
             self.take()
-            e = ("bin", "and", e, self.not_expr())
+            nxt = self.peek()
+            if (e[0] == "bin" and e[1] in ("==", "!=", "<", ">", "<=", ">=")
+                    and nxt.kind == "OP"
+                    and nxt.val in ("==", "!=", "<", ">", "<=", ">=")):
+                op = self.take().val
+                e = ("bin", "and", e, ("bin", op, e[2], self.add_expr()))
+            else:
+                e = ("bin", "and", e, self.not_expr())
         return e
 
     def not_expr(self):
@@ -2723,6 +2971,18 @@ class Parser:
                 op = self.take().val
                 e = ("bin", op, e, self.add_expr())
                 continue
+            if t.kind == "KW" and t.val == "in":
+                self.take()
+                e = ("call", "contains_item", [self.add_expr(), e])
+                continue
+            if t.kind == "KW" and t.val == "not" and \
+                    self.peek(1).kind == "KW" and \
+                    self.peek(1).val == "in":
+                self.take()
+                self.take()
+                e = ("un", "not",
+                     ("call", "contains_item", [self.add_expr(), e]))
+                continue
             if t.val == "contains":
                 self.take()
                 e = ("call", "contains", [e, self.add_expr()])
@@ -2735,7 +2995,21 @@ class Parser:
                 continue
             if t.kind == "KW" and t.val == "is":
                 self.take()
-                if self.at("KW", "not"):
+                if self.peek().val == "empty":
+                    self.take()
+                    e = ("bin", "==", ("call", "len", [e]), ("int", 0))
+                elif self.at("KW", "not") and self.peek(1).val == "empty":
+                    self.take()
+                    self.take()
+                    e = ("bin", ">", ("call", "len", [e]), ("int", 0))
+                elif self.peek().val == "between":
+                    self.take()
+                    lo = self.add_expr()
+                    self.expect("KW", "and")
+                    hi = self.add_expr()
+                    e = ("bin", "and", ("bin", ">=", e, lo),
+                         ("bin", "<=", e, hi))
+                elif self.at("KW", "not"):
                     self.take()
                     e = ("bin", "!=", e, self.add_expr())
                 elif self.peek().val in ("greater", "bigger", "more"):
@@ -2787,6 +3061,22 @@ class Parser:
         e = self.unary()
         while True:
             t = self.peek()
+            if t.kind == "OP" and t.val == "%" and self.peek(1).val == "of":
+                self.take()
+                self.take()
+                e = ("bin", "*", ("bin", "/", e, ("float", 100.0)),
+                     self.unary())
+                continue
+            if t.kind == "OP" and t.val == "%" and \
+                    self.peek(1).kind in ("NEWLINE", "EOF", "DEDENT"):
+                raise RoyError(
+                    f"line {t.line}: percent needs a value after it",
+                    "write `50% of 200` for half of 200, or 0.5 on its own")
+            if t.kind == "NAME" and t.val == "x" and e[0] in ("int", "float") \
+                    and self.peek(1).kind in ("INT", "FLOAT", "NAME"):
+                self.take()
+                e = ("bin", "*", e, self.unary())
+                continue
             if t.kind == "OP" and t.val in ("*", "/", "//", "%"):
                 op = self.take().val
                 e = ("bin", op, e, self.unary())
@@ -2801,7 +3091,8 @@ class Parser:
                     self.expect("KW", "by")
                 e = ("bin", "/", e, self.unary())
                 continue
-            if t.kind == "KW" and t.val == "modulo":
+            if (t.kind == "KW" and t.val == "modulo") or \
+                    (t.kind == "NAME" and t.val == "mod"):
                 self.take()
                 e = ("bin", "%", e, self.unary())
                 continue
@@ -2828,7 +3119,11 @@ class Parser:
                         self.take()
                         args.append(self.expr())
                 self.expect("OP", ")")
-                e = ("call", e[1], args)
+                # append(xs, v) is push, input("name? ") is ask
+                alias = {"append": "push", "input": "ask"}.get(e[1], e[1])
+                if alias == "ask" and e[1] == "input" and not args:
+                    args = [("str", "")]
+                e = ("call", alias, args)
             elif self.at("OP", "["):
                 self.take()
                 idx = self.expr()
@@ -2860,7 +3155,8 @@ class Parser:
                 e = ("call", fn, [prompt])
             elif e[0] == "name" and self.starts_value():
                 # paren-less call:  say fib 10   greet "Ada"
-                e = ("call", e[1], [self.primary()])
+                alias = {"append": "push", "input": "ask"}.get(e[1], e[1])
+                e = ("call", alias, [self.primary()])
             else:
                 break
         return e
@@ -2937,6 +3233,29 @@ class Parser:
             self.take()
             self.take()
             return ("lambda", [t.val], self.expr())
+        if t.kind == "NAME" and t.val in ("half", "square", "first",
+                                          "last", "count") and \
+                self.peek(1).val == "of":
+            word = self.take().val
+            self.take()
+            value = self.unary()
+            if word == "half":
+                return ("bin", "/", value, ("int", 2))
+            if word == "square":
+                return ("bin", "*", value, value)
+            if word == "count":
+                return ("call", "len", [value])
+            if word == "first":
+                return ("index", value, ("int", 0))
+            return ("index", value,
+                    ("bin", "-", ("call", "len", [value]), ("int", 1)))
+        if t.kind == "NAME" and t.val == "double" and \
+                (self.peek(1).val == "of" or self.peek(1).kind in
+                 ("INT", "FLOAT", "NAME")):
+            self.take()
+            if self.peek().val == "of":
+                self.take()
+            return ("bin", "*", ("int", 2), self.unary())
         if t.kind == "NAME":
             self.take()
             return ("name", t.val)
@@ -3963,6 +4282,12 @@ static size_t roy_str_reg_cap = 0;   /* slots, a power of two */
 static size_t roy_str_reg_n = 0;     /* live entries */
 static size_t roy_str_reg_used = 0;  /* live entries plus tombstones */
 #define ROY_STR_REG_TOMB ((const char *)(uintptr_t)1)
+static ROY_THREAD const char *roy_str_len_cache_p[1024];
+static ROY_THREAD size_t roy_str_len_cache_n[1024];
+static void roy_str_len_cache_forget(const char *s) {
+    size_t j = (size_t)(((uintptr_t)s >> 4) & 1023);
+    if (roy_str_len_cache_p[j] == s) roy_str_len_cache_p[j] = NULL;
+}
 
 static size_t roy_str_reg_hash(const char *s) {
     /* Allocation pointers are aligned, so the low bits carry no
@@ -3970,8 +4295,14 @@ static size_t roy_str_reg_hash(const char *s) {
        multiply: this runs on every text length, and the fold alone
        spreads sequential allocations well enough for the table. */
     uintptr_t x = (uintptr_t)s >> 4;
-    x ^= x >> 16;
-    x ^= x >> 8;
+    /* Sequential allocations must not land in sequential slots, or
+       linear probing walks a huge cluster on every lookup. One
+       multiply by the golden ratio constant spreads neighbours
+       across the whole table, and that multiply is far cheaper
+       than the probing it removes. Measured: text building was
+       mostly this cluster walk. */
+    x *= (uintptr_t)0x9E3779B97F4A7C15ULL;
+    x ^= x >> 32;
     return (size_t)x;
 }
 /* The caller holds roy_str_reg_lock. Returns 0 when out of memory,
@@ -4045,6 +4376,7 @@ static int roy_str_is_head(const char *s) {
 static void roy_str_reg_forget(const char *s) {
     size_t j;
     if (!s) return;
+    roy_str_len_cache_forget(s);
     pthread_mutex_lock(&roy_str_reg_lock);
     if (roy_str_reg_cap) {
         j = roy_str_reg_hash(s) & (roy_str_reg_cap - 1);
@@ -4068,15 +4400,42 @@ static void roy_str_reg_forget_base(void *base) {
 }
 static size_t roy_str_len(const char *s) {
     const RoyStrHead *h;
+    size_t j;
     if (!s) return 0;
+    j = (size_t)(((uintptr_t)s >> 4) & 1023);
+    if (roy_str_len_cache_p[j] == s) return roy_str_len_cache_n[j];
     if (roy_str_is_head(s)) {
         h = (const RoyStrHead *)((const char *)s - sizeof(RoyStrHead));
+        roy_str_len_cache_p[j] = s;
+        roy_str_len_cache_n[j] = h->len;
         return h->len;
     }
     return strlen(s);
 }
+/* Roy strings are never freed outside an arena, so small ones come
+   from a bump pool instead of malloc one by one. Building text or
+   record keys makes tens of thousands of small strings, and malloc
+   plus free bookkeeping was most of that cost. Inside an arena the
+   old path stays, so arena_end still frees exactly what it noted.
+   The pool is per thread, blocks are never freed, and a string made
+   here stays valid for the life of the program, like before. */
+static ROY_THREAD char *roy_str_pool = NULL;
+static ROY_THREAD size_t roy_str_pool_left = 0;
+static char *roy_str_alloc(size_t n) {
+    size_t need = (n + 15) & ~(size_t)15;
+    char *r;
+    if (roy_arena_open || need > 65536) return (char *)roy_alloc(n);
+    if (need > roy_str_pool_left) {
+        roy_str_pool = (char *)roy_alloc(65536);
+        roy_str_pool_left = 65536;
+    }
+    r = roy_str_pool;
+    roy_str_pool += need;
+    roy_str_pool_left -= need;
+    return r;
+}
 static char *roy_str_new(const char *b, size_t n) {
-    char *base = (char *)roy_alloc(sizeof(RoyStrHead) + n + 1);
+    char *base = roy_str_alloc(sizeof(RoyStrHead) + n + 1);
     RoyStrHead *h = (RoyStrHead *)base;
     char *r = base + sizeof(RoyStrHead);
     h->len = n;
@@ -4381,8 +4740,20 @@ struct Roy {
 
 typedef struct { char *b; size_t n, cap; } NVStr;
 
+static ROY_THREAD NV *roy_nv_pool = NULL;
+static ROY_THREAD int64_t roy_nv_pool_left = 0;
 static NV *roy_nv_new(int kind) {
-    NV *v = (NV *)roy_alloc(sizeof(NV));
+    NV *v;
+    if (roy_arena_open) {
+        v = (NV *)roy_alloc(sizeof(NV));
+    } else {
+        if (roy_nv_pool_left == 0) {
+            roy_nv_pool = (NV *)roy_alloc(sizeof(NV) * 1024);
+            roy_nv_pool_left = 1024;
+        }
+        v = roy_nv_pool++;
+        roy_nv_pool_left--;
+    }
     memset(v, 0, sizeof(NV));
     v->kind = kind;
     return v;
@@ -4393,11 +4764,13 @@ static NV *roy_nv_bool(int64_t x) { NV *v = roy_nv_new(N_TRUTH); v->i = x ? 1 : 
 static NV *roy_nv_txt(const char *t) {
     NV *v = roy_nv_new(N_TEXT);
     v->s = roy_dup(t ? t : "");
+    v->n = (int64_t)roy_str_len(v->s);
     return v;
 }
 static NV *roy_nv_txt_n(const char *t, size_t n) {
     NV *v = roy_nv_new(N_TEXT);
     v->s = roy_str_new(t, n);
+    v->n = (int64_t)n;
     return v;
 }
 static NV *roy_nv_list(void) { return roy_nv_new(N_LIST); }
@@ -4478,11 +4851,14 @@ static void roy_nv_push(NV *c, NV *v) {
     roy_nv_room(c, c->n + 1);
     c->items[c->n++] = v ? v : roy_nv_new(N_NOTHING);
 }
-static uint64_t roy_key_hash(const char *k) {
+static uint64_t roy_key_hash_n(const char *k, size_t n) {
     uint64_t h = 1469598103934665603ULL;
-    size_t i, n = roy_str_len(k ? k : "");
+    size_t i;
     for (i = 0; i < n; i++) { h ^= (unsigned char)k[i]; h *= 1099511628211ULL; }
     return h;
+}
+static uint64_t roy_key_hash(const char *k) {
+    return roy_key_hash_n(k ? k : "", roy_str_len(k ? k : ""));
 }
 static void roy_nv_reindex(NV *d) {
     int64_t cap = 32, i;
@@ -4496,11 +4872,11 @@ static void roy_nv_reindex(NV *d) {
         d->slots[at] = i + 1;
     }
 }
-static int64_t roy_nv_find(NV *d, const char *k) {
+static int64_t roy_nv_find_h(NV *d, const char *k, uint64_t h) {
     int64_t i;
     if (!d || (d->kind != N_RECORD && d->kind != N_STRUCT)) return -1;
     if (d->slots && d->slotcap) {
-        uint64_t at = roy_key_hash(k) & (uint64_t)(d->slotcap - 1);
+        uint64_t at = h & (uint64_t)(d->slotcap - 1);
         while (d->slots[at]) {
             i = d->slots[at] - 1;
             if (i < d->n && d->keys[i] && roy_str_cmp(d->keys[i], k ? k : "") == 0) return i;
@@ -4512,12 +4888,17 @@ static int64_t roy_nv_find(NV *d, const char *k) {
         if (d->keys[i] && roy_str_cmp(d->keys[i], k ? k : "") == 0) return i;
     return -1;
 }
+static int64_t roy_nv_find(NV *d, const char *k) {
+    return roy_nv_find_h(d, k, roy_key_hash(k));
+}
 static void roy_nv_put(NV *d, const char *k, NV *v) {
     int64_t at;
+    uint64_t h;
     if (!d) roy_panic("cannot store into a name that holds nothing yet");
     if (d->kind != N_RECORD && d->kind != N_STRUCT)
         roy_panic("only a record stores text keys; make one with dict()");
-    at = roy_nv_find(d, k);
+    h = roy_key_hash(k);
+    at = roy_nv_find_h(d, k, h);
     if (at >= 0) { d->items[at] = v ? v : roy_nv_new(N_NOTHING); return; }
     roy_nv_room(d, d->n + 1);
     d->keys[d->n] = roy_dup(k ? k : "");
@@ -4525,7 +4906,7 @@ static void roy_nv_put(NV *d, const char *k, NV *v) {
     d->n++;
     if (d->n >= 16 && (!d->slots || d->n * 2 > d->slotcap)) roy_nv_reindex(d);
     else if (d->slots) {
-        uint64_t at = roy_key_hash(k) & (uint64_t)(d->slotcap - 1);
+        uint64_t at = h & (uint64_t)(d->slotcap - 1);
         while (d->slots[at]) at = (at + 1) & (uint64_t)(d->slotcap - 1);
         d->slots[at] = d->n;
     }
@@ -4615,7 +4996,7 @@ static char *roy_nv_keyname(NV *d, int64_t i) {
 }
 static int64_t roy_nv_len(NV *v) {
     if (!v) return 0;
-    if (v->kind == N_TEXT) return (int64_t)roy_str_len(v->s);
+    if (v->kind == N_TEXT && v->n == 0) return (int64_t)roy_str_len(v->s);
     return v->n;
 }
 static const char *roy_nv_kind(NV *v) {
@@ -6616,15 +6997,44 @@ static void roy_nv_reverse(NV *c) {
         t = c->items[i]; c->items[i] = c->items[j]; c->items[j] = t;
     }
 }
+static int roy_nv_qcmp(const void *p, const void *q) {
+    return roy_nv_cmp(*(NV * const *)p, *(NV * const *)q);
+}
+typedef struct { uint64_t key; NV *v; } RoySortPair;
 static void roy_nv_sort(NV *c) {
-    int64_t i, j;
-    NV *t;
+    int64_t i;
     roy_nv_need_list(c, "sort() needs a list made by list() or JSON");
+    if (c->n <= 1) return;
+    /* A list of whole numbers sorts by radix: four counting passes
+       over 16 bits each, no comparisons and no boxed compare calls.
+       Flipping the top bit makes signed order match unsigned order,
+       so negative numbers sort first, exactly as before. Any other
+       list keeps the general qsort path. */
     for (i = 0; i < c->n; i++)
-        for (j = i + 1; j < c->n; j++)
-            if (roy_nv_cmp(c->items[j], c->items[i]) < 0) {
-                t = c->items[i]; c->items[i] = c->items[j]; c->items[j] = t;
-            }
+        if (!c->items[i] || c->items[i]->kind != N_WHOLE) break;
+    if (i == c->n) {
+        RoySortPair *a = (RoySortPair *)roy_alloc((size_t)c->n * sizeof(RoySortPair));
+        RoySortPair *b = (RoySortPair *)roy_alloc((size_t)c->n * sizeof(RoySortPair));
+        int pass;
+        for (i = 0; i < c->n; i++) {
+            a[i].key = ((uint64_t)c->items[i]->i) ^ 0x8000000000000000ULL;
+            a[i].v = c->items[i];
+        }
+        for (pass = 0; pass < 4; pass++) {
+            static ROY_THREAD int64_t count[65536];
+            int64_t sum = 0;
+            int shift = pass * 16;
+            int64_t j;
+            memset(count, 0, sizeof count);
+            for (j = 0; j < c->n; j++) count[(a[j].key >> shift) & 65535]++;
+            for (j = 0; j < 65536; j++) { int64_t t = count[j]; count[j] = sum; sum += t; }
+            for (j = 0; j < c->n; j++) b[count[(a[j].key >> shift) & 65535]++] = a[j];
+            { RoySortPair *t = a; a = b; b = t; }
+        }
+        for (i = 0; i < c->n; i++) c->items[i] = a[i].v;
+        return;
+    }
+    qsort(c->items, (size_t)c->n, sizeof(NV *), roy_nv_qcmp);
 }
 static NV *roy_nv_min_of(NV *c) {
     int64_t i;
@@ -6885,10 +7295,39 @@ static char *roy_join(NV *xs, const char *sep) {
     char *text;
     o.b = NULL; o.n = 0; o.cap = 0;
     roy_nv_need_list(xs, "join() needs a list made by list() or JSON");
+    /* All text pieces: measure once from the cached lengths, take
+       one buffer, copy each piece once. No growing, no registry
+       lookups per piece. */
+    {
+        size_t total = 0, sl = roy_str_len(sep ? sep : "");
+        int all_text = 1;
+        for (i = 0; i < xs->n; i++) {
+            NV *it = xs->items[i];
+            if (!it || it->kind != N_TEXT) { all_text = 0; break; }
+            total += (size_t)(it->n ? it->n : (int64_t)roy_str_len(it->s ? it->s : ""));
+            if (i) total += sl;
+        }
+        if (all_text) {
+            char *r = roy_str_new(NULL, total);
+            size_t at = 0;
+            for (i = 0; i < xs->n; i++) {
+                NV *it = xs->items[i];
+                size_t ln = (size_t)(it->n ? it->n : (int64_t)roy_str_len(it->s ? it->s : ""));
+                if (i && sl) { memcpy(r + at, sep, sl); at += sl; }
+                if (ln) memcpy(r + at, it->s, ln);
+                at += ln;
+            }
+            return r;
+        }
+    }
     for (i = 0; i < xs->n; i++) {
         if (i) roy_sb_put(&o, sep ? sep : "");
-        text = roy_nv_text(xs->items[i]);
-        roy_sb_put(&o, text ? text : "");
+        if (xs->items[i] && xs->items[i]->kind == N_TEXT) {
+            roy_sb_put(&o, xs->items[i]->s ? xs->items[i]->s : "");
+        } else {
+            text = roy_nv_text(xs->items[i]);
+            roy_sb_put(&o, text ? text : "");
+        }
     }
     if (!o.b) return roy_str_new("", 0);
     return roy_str_new(o.b, o.n);
@@ -8710,7 +9149,7 @@ def compile_to_js(src, base_dir="."):
     return GenJS(ast).gen()
 
 
-KT_RUNTIME = 'package __PACKAGE__\n\nimport android.app.Activity\nimport android.content.Intent\nimport android.graphics.Color\nimport android.graphics.Typeface\nimport android.graphics.drawable.GradientDrawable\nimport android.net.Uri\nimport android.os.Bundle\nimport android.util.Log\nimport android.view.View\nimport android.view.ViewGroup\nimport android.widget.ArrayAdapter\nimport android.widget.Button\nimport android.widget.EditText\nimport android.widget.ImageView\nimport android.widget.LinearLayout\nimport android.widget.ScrollView\nimport android.widget.Spinner\nimport android.widget.TextView\nimport android.widget.Toast\nimport org.json.JSONArray\nimport org.json.JSONObject\nimport java.time.Instant\nimport java.time.LocalDate\nimport java.time.ZoneId\nimport java.time.format.DateTimeFormatter\nimport java.util.UUID\nimport kotlin.random.Random\n\n// Roy values in Kotlin: int is Long, num is Double, str is String,\n// bool is Boolean, nothing is null, list is MutableList<Any?>,\n// dict is LinkedHashMap<String, Any?>, set is LinkedHashSet<Any?>.\n// A [int] array is a MutableList<Long>, same shape as a list.\n// Only the builtins the Kotlin target knows are here; anything else\n// is a compile error from the generator, never a missing method.\nobject Roy {\n    // -- values and printing ------------------------------------------\n    fun render(v: Any?, asJson: Boolean): String {\n        if (v == null) return if (asJson) "null" else "nothing"\n        if (v is Boolean) return v.toString()\n        if (v is Double) {\n            if (asJson) return v.toString()\n            if (!v.isInfinite() && !v.isNaN() && v == kotlin.math.floor(v)) return v.toLong().toString()\n            return v.toString()\n        }\n        if (v is Number) return v.toString()\n        if (v is String) return if (asJson) JSONObject.quote(v) else v\n        if (v is List<*>) return "[" + v.joinToString(",") { render(it, true) } + "]"\n        if (v is Set<*>) return "[" + v.joinToString(",") { render(it, true) } + "]"\n        if (v is Map<*, *>) {\n            val inner = v.entries.joinToString(",") { JSONObject.quote(it.key.toString()) + ":" + render(it.value, true) }\n            return "{$inner}"\n        }\n        return v.toString()\n    }\n\n    fun text(v: Any?): String = render(v, false)\n\n    fun describe(v: Any?): String {\n        if (v == null) return "nothing"\n        if (v is Boolean) return v.toString()\n        if (v is Number) return "the number " + render(v, false)\n        if (v is String) return "the text \\"$v\\""\n        if (v is List<*>) {\n            var s = "a list with " + v.size + if (v.size == 1) " item" else " items"\n            if (v.isNotEmpty()) s += ": " + v.take(3).joinToString(", ") { describe(it) }\n            if (v.size > 3) s += ", and more"\n            return s\n        }\n        if (v is Set<*>) {\n            val arr = v.toList()\n            var s = "a set with " + arr.size + if (arr.size == 1) " member" else " members"\n            if (arr.isNotEmpty()) s += ": " + arr.take(3).joinToString(", ") { describe(it) }\n            if (arr.size > 3) s += ", and more"\n            return s\n        }\n        if (v is Map<*, *>) {\n            var s = "a record with " + v.size + if (v.size == 1) " key" else " keys"\n            if (v.isNotEmpty()) s += ": " + v.keys.take(3).joinToString(", ")\n            if (v.size > 3) s += ", and more"\n            return s\n        }\n        return "nothing"\n    }\n\n    fun print(vararg args: Any?): Long {\n        Log.d("Roy", args.joinToString(" ") { text(it) })\n        return 1L\n    }\n\n    fun say(vararg args: Any?): Long = print(*args)\n\n    fun warn(msg: Any?): Long {\n        Log.w("Roy", text(msg))\n        return 1L\n    }\n\n    // -- numbers --------------------------------------------------------\n    fun num(v: Any?): Double = when (v) {\n        is Number -> v.toDouble()\n        is String -> v.toDoubleOrNull() ?: 0.0\n        is Boolean -> if (v) 1.0 else 0.0\n        else -> 0.0\n    }\n\n    fun long(v: Any?): Long = when (v) {\n        is Number -> v.toLong()\n        is String -> v.toLongOrNull() ?: 0L\n        is Boolean -> if (v) 1L else 0L\n        else -> 0L\n    }\n\n    fun plus(a: Any?, b: Any?): Any? {\n        if (a is String || b is String) return text(a) + text(b)\n        if (a is Double || b is Double) return num(a) + num(b)\n        return long(a) + long(b)\n    }\n\n    fun minus(a: Any?, b: Any?): Any? = if (a is Double || b is Double) num(a) - num(b) else long(a) - long(b)\n    fun times(a: Any?, b: Any?): Any? = if (a is Double || b is Double) num(a) * num(b) else long(a) * long(b)\n\n    fun div(a: Any?, b: Any?): Any? {\n        val d = num(b)\n        if (d == 0.0) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n        return num(a) / d\n    }\n\n    fun idiv(a: Any?, b: Any?): Any? {\n        val d = long(b)\n        if (d == 0L) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n        return long(a) / d\n    }\n\n    fun mod(a: Any?, b: Any?): Any? {\n        if (a is Double || b is Double) {\n            val d = num(b)\n            if (d == 0.0) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n            return num(a) % d\n        }\n        val d = long(b)\n        if (d == 0L) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n        return long(a) % d\n    }\n\n    fun neg(v: Any?): Any? = if (v is Double) -v else -long(v)\n\n    fun eq(a: Any?, b: Any?): Boolean {\n        if (a == null || b == null) return a == b\n        if (a is Number && b is Number) return num(a) == num(b)\n        return a == b\n    }\n\n    fun lt(a: Any?, b: Any?): Boolean = num(a) < num(b)\n    fun gt(a: Any?, b: Any?): Boolean = num(a) > num(b)\n    fun le(a: Any?, b: Any?): Boolean = num(a) <= num(b)\n    fun ge(a: Any?, b: Any?): Boolean = num(a) >= num(b)\n\n    fun truthy(v: Any?): Boolean = when (v) {\n        null -> false\n        is Boolean -> v\n        is Number -> v.toDouble() != 0.0\n        is String -> v.isNotEmpty()\n        is Collection<*> -> v.isNotEmpty()\n        is Map<*, *> -> v.isNotEmpty()\n        else -> true\n    }\n\n    fun abs(v: Any?): Any? = if (v is Double) kotlin.math.abs(v) else kotlin.math.abs(long(v))\n    fun sqrt(v: Any?): Double = kotlin.math.sqrt(num(v))\n    fun floor(v: Any?): Double = kotlin.math.floor(num(v))\n    fun ceil(v: Any?): Double = kotlin.math.ceil(num(v))\n    fun round(v: Any?): Double = kotlin.math.round(num(v))\n    fun pow(a: Any?, b: Any?): Double = Math.pow(num(a), num(b))\n    fun sin(v: Any?): Double = kotlin.math.sin(num(v))\n    fun cos(v: Any?): Double = kotlin.math.cos(num(v))\n    fun tan(v: Any?): Double = kotlin.math.tan(num(v))\n    fun asin(v: Any?): Double = kotlin.math.asin(num(v))\n    fun acos(v: Any?): Double = kotlin.math.acos(num(v))\n    fun atan(v: Any?): Double = kotlin.math.atan(num(v))\n    fun atan2(a: Any?, b: Any?): Double = kotlin.math.atan2(num(a), num(b))\n    fun sinh(v: Any?): Double = kotlin.math.sinh(num(v))\n    fun cosh(v: Any?): Double = kotlin.math.cosh(num(v))\n    fun tanh(v: Any?): Double = kotlin.math.tanh(num(v))\n    fun log(v: Any?): Double = kotlin.math.ln(num(v))\n    fun log2(v: Any?): Double = kotlin.math.log2(num(v))\n    fun exp(v: Any?): Double = kotlin.math.exp(num(v))\n    fun cbrt(v: Any?): Double = kotlin.math.cbrt(num(v))\n    fun hypot(a: Any?, b: Any?): Double = kotlin.math.hypot(num(a), num(b))\n    fun min(a: Any?, b: Any?): Any? = if (a is Double || b is Double) minOf(num(a), num(b)) else minOf(long(a), long(b))\n    fun max(a: Any?, b: Any?): Any? = if (a is Double || b is Double) maxOf(num(a), num(b)) else maxOf(long(a), long(b))\n    fun sign(v: Any?): Long = if (num(v) > 0) 1L else if (num(v) < 0) -1L else 0L\n    fun isNan(v: Any?): Boolean = (v as? Double)?.isNaN() ?: false\n    fun isInf(v: Any?): Boolean = (v as? Double)?.isInfinite() ?: false\n    fun gcd(a: Any?, b: Any?): Long {\n        var x = kotlin.math.abs(long(a))\n        var y = kotlin.math.abs(long(b))\n        while (y != 0L) { val t = x % y; x = y; y = t }\n        return x\n    }\n    fun lcm(a: Any?, b: Any?): Long {\n        val g = gcd(a, b)\n        if (g == 0L) return 0L\n        return kotlin.math.abs(long(a) / g * long(b))\n    }\n    fun clamp(v: Any?, lo: Any?, hi: Any?): Any? {\n        if (v is Double || lo is Double || hi is Double) return num(v).coerceIn(num(lo), num(hi))\n        return long(v).coerceIn(long(lo), long(hi))\n    }\n    fun pi(): Double = kotlin.math.PI\n    fun e(): Double = kotlin.math.E\n\n    // -- lists, dicts, sets ---------------------------------------------\n    fun list(): MutableList<Any?> = mutableListOf()\n    fun dict(): LinkedHashMap<String, Any?> = linkedMapOf()\n    fun ints(n: Any?): MutableList<Long> = MutableList(long(n).toInt().coerceAtLeast(0)) { 0L }\n    fun floats(n: Any?): MutableList<Double> = MutableList(long(n).toInt().coerceAtLeast(0)) { 0.0 }\n    fun strs(n: Any?): MutableList<String> = MutableList(long(n).toInt().coerceAtLeast(0)) { "" }\n    fun bools(n: Any?): MutableList<Boolean> = MutableList(long(n).toInt().coerceAtLeast(0)) { false }\n    fun set(): LinkedHashSet<Any?> = linkedSetOf()\n\n    fun len(v: Any?): Long = when (v) {\n        is String -> v.length.toLong()\n        is Collection<*> -> v.size.toLong()\n        is Map<*, *> -> v.size.toLong()\n        null -> 0L\n        else -> throw RuntimeException("len() needs text, a list or a record")\n    }\n\n    fun at(v: Any?, i: Any?): Any? = when (v) {\n        is String -> {\n            val idx = long(i).toInt()\n            if (idx < 0 || idx >= v.length) throw RuntimeException("index out of range")\n            v[idx].toString()\n        }\n        is List<*> -> {\n            val idx = long(i).toInt()\n            if (idx < 0 || idx >= v.size) throw RuntimeException("index out of range")\n            v[idx]\n        }\n        is Map<*, *> -> {\n            val k = text(i)\n            if (!v.containsKey(k)) throw RuntimeException("no key $k")\n            v[k]\n        }\n        else -> throw RuntimeException("cannot index that value")\n    }\n\n    fun setAt(v: Any?, i: Any?, value: Any?) {\n        when (v) {\n            is MutableList<*> -> {\n                @Suppress("UNCHECKED_CAST")\n                (v as MutableList<Any?>)[long(i).toInt()] = value\n            }\n            is MutableMap<*, *> -> {\n                @Suppress("UNCHECKED_CAST")\n                (v as MutableMap<String, Any?>)[text(i)] = value\n            }\n            else -> throw RuntimeException("cannot store into that value")\n        }\n    }\n\n    fun iter(v: Any?): Iterable<Any?> = when (v) {\n        is Iterable<*> -> @Suppress("UNCHECKED_CAST") (v as Iterable<Any?>)\n        is Map<*, *> -> @Suppress("UNCHECKED_CAST") (v.keys as Iterable<Any?>)\n        is String -> v.map { it.toString() }\n        else -> throw RuntimeException("cannot walk that value")\n    }\n\n    fun range(a: Any?, b: Any? = null, c: Any? = null): List<Long> {\n        val start: Long\n        val end: Long\n        val step: Long\n        if (b == null) { start = 0L; end = long(a); step = 1L } else if (c == null) { start = long(a); end = long(b); step = 1L } else { start = long(a); end = long(b); step = long(c) }\n        if (step == 0L) throw RuntimeException("range() step cannot be zero")\n        val out = mutableListOf<Long>()\n        var i = start\n        if (step > 0) while (i < end) { out.add(i); i += step } else while (i > end) { out.add(i); i += step }\n        return out\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun push(xs: Any?, v: Any?): Long {\n        (xs as MutableList<Any?>).add(v)\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun pop(xs: Any?): Any? {\n        val l = xs as MutableList<Any?>\n        if (l.isEmpty()) throw RuntimeException("pop() on an empty list")\n        return l.removeAt(l.size - 1)\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun insert(xs: Any?, i: Any?, v: Any?): Long {\n        (xs as MutableList<Any?>).add(long(i).toInt(), v)\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun remove(xs: Any?, i: Any?): Any? = (xs as MutableList<Any?>).removeAt(long(i).toInt())\n\n    @Suppress("UNCHECKED_CAST")\n    fun clear(xs: Any?): Long {\n        (xs as MutableList<Any?>).clear()\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun slice(xs: Any?, lo: Any?, hi: Any?): MutableList<Any?> {\n        val l = xs as List<Any?>\n        val a = long(lo).toInt().coerceIn(0, l.size)\n        val b = long(hi).toInt().coerceIn(0, l.size)\n        return if (b <= a) mutableListOf() else l.subList(a, b).toMutableList()\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun concat(a: Any?, b: Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        out.addAll(a as List<Any?>)\n        out.addAll(b as List<Any?>)\n        return out\n    }\n\n    fun indexOf(xs: Any?, v: Any?): Long {\n        if (xs is String) return xs.indexOf(text(v)).toLong()\n        if (xs is List<*>) {\n            var idx = 0\n            for (item in xs) {\n                if (eq(item, v)) return idx.toLong()\n                idx++\n            }\n            return -1L\n        }\n        throw RuntimeException("index_of() needs a list or text")\n    }\n\n    fun containsItem(xs: Any?, v: Any?): Boolean = when (xs) {\n        is List<*> -> xs.any { eq(it, v) }\n        else -> false\n    }\n\n    fun has(d: Any?, k: Any?): Boolean = (d as? Map<*, *>)?.containsKey(text(k)) ?: false\n\n    fun get(d: Any?, k: Any?, spare: Any?): Any? {\n        val m = d as? Map<*, *> ?: throw RuntimeException("get() needs a record")\n        return m[text(k)] ?: spare\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun delKey(d: Any?, k: Any?): Long {\n        (d as MutableMap<String, Any?>).remove(text(k))\n        return 1L\n    }\n\n    fun keys(d: Any?): MutableList<Any?> = (d as Map<*, *>).keys.map { it as Any? }.toMutableList()\n    fun keyAt(d: Any?, i: Any?): Any? = keys(d)[long(i).toInt()]\n    fun values(d: Any?): MutableList<Any?> = (d as Map<*, *>).values.map { it as Any? }.toMutableList()\n\n    fun items(d: Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        for ((k, v) in d as Map<*, *>) {\n            val pair = mutableListOf<Any?>(k, v)\n            out.add(pair)\n        }\n        return out\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun merge(a: Any?, b: Any?): Any? {\n        val m = a as MutableMap<String, Any?>\n        for ((k, v) in b as Map<*, *>) m[k.toString()] = v\n        return a\n    }\n\n    fun fromPairs(pairs: Any?): Any? {\n        val out = linkedMapOf<String, Any?>()\n        for (p in pairs as List<*>) {\n            val kv = p as List<*>\n            out[text(kv[0])] = kv[1]\n        }\n        return out\n    }\n\n    fun toPairs(d: Any?): Any? = items(d)\n\n    @Suppress("UNCHECKED_CAST")\n    fun reverse(xs: Any?): Any? {\n        (xs as MutableList<Any?>).reverse()\n        return xs\n    }\n\n    fun minOf(xs: Any?): Any? {\n        val l = xs as List<*>\n        if (l.isEmpty()) throw RuntimeException("min_of() on an empty list")\n        var best: Any? = l[0]\n        for (item in l) if (compareValues(item, best) < 0) best = item\n        return best\n    }\n\n    fun maxOf(xs: Any?): Any? {\n        val l = xs as List<*>\n        if (l.isEmpty()) throw RuntimeException("max_of() on an empty list")\n        var best: Any? = l[0]\n        for (item in l) if (compareValues(item, best) > 0) best = item\n        return best\n    }\n\n    fun sum(xs: Any?): Any? {\n        var totalDouble = 0.0\n        var totalLong = 0L\n        var isDouble = false\n        for (item in xs as List<*>) {\n            if (item is Double) isDouble = true\n            totalDouble += num(item)\n            totalLong += long(item)\n        }\n        return if (isDouble) totalDouble else totalLong\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun sort(xs: Any?): Long {\n        val l = xs as MutableList<Any?>\n        l.sortWith { a, b -> compareValues(a, b) }\n        return 1L\n    }\n\n    private fun compareValues(a: Any?, b: Any?): Int {\n        if (a is Number && b is Number) return num(a).compareTo(num(b))\n        return text(a).compareTo(text(b))\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun add(s: Any?, v: Any?): Long {\n        (s as MutableSet<Any?>).add(v)\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun discard(s: Any?, v: Any?): Long {\n        (s as MutableSet<Any?>).remove(v)\n        return 1L\n    }\n\n    fun union(a: Any?, b: Any?): LinkedHashSet<Any?> {\n        val out = LinkedHashSet<Any?>()\n        out.addAll(a as Set<*>)\n        out.addAll(b as Set<*>)\n        return out\n    }\n\n    fun intersect(a: Any?, b: Any?): LinkedHashSet<Any?> {\n        val out = LinkedHashSet<Any?>()\n        val bs = b as Set<*>\n        for (item in a as Set<*>) if (bs.contains(item)) out.add(item)\n        return out\n    }\n\n    fun diff(a: Any?, b: Any?): LinkedHashSet<Any?> {\n        val out = LinkedHashSet<Any?>()\n        val bs = b as Set<*>\n        for (item in a as Set<*>) if (!bs.contains(item)) out.add(item)\n        return out\n    }\n\n    fun toList(v: Any?): MutableList<Any?> = when (v) {\n        is List<*> -> @Suppress("UNCHECKED_CAST") (v as MutableList<Any?>).toMutableList()\n        is Set<*> -> v.toMutableList()\n        is Map<*, *> -> items(v)\n        is String -> v.map { it.toString() as Any? }.toMutableList()\n        else -> mutableListOf(v)\n    }\n\n    fun map(xs: Any?, f: (Any?) -> Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        for (item in iter(xs)) out.add(f(item))\n        return out\n    }\n\n    fun filter(xs: Any?, f: (Any?) -> Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        for (item in iter(xs)) if (truthy(f(item))) out.add(item)\n        return out\n    }\n\n    fun reduce(xs: Any?, f: (Any?, Any?) -> Any?, init: Any?): Any? {\n        var acc = init\n        for (item in iter(xs)) acc = f(acc, item)\n        return acc\n    }\n\n    fun any(xs: Any?, f: (Any?) -> Any?): Boolean {\n        for (item in iter(xs)) if (truthy(f(item))) return true\n        return false\n    }\n\n    fun all(xs: Any?, f: (Any?) -> Any?): Boolean {\n        for (item in iter(xs)) if (!truthy(f(item))) return false\n        return true\n    }\n\n    fun sortBy(xs: Any?, f: (Any?) -> Any?): Long {\n        @Suppress("UNCHECKED_CAST")\n        (xs as MutableList<Any?>).sortWith { a, b -> compareValues(f(a), f(b)) }\n        return 1L\n    }\n\n    fun groupBy(xs: Any?, f: (Any?) -> Any?): Any? {\n        val out = linkedMapOf<String, Any?>()\n        for (item in iter(xs)) {\n            val k = text(f(item))\n            @Suppress("UNCHECKED_CAST")\n            val bucket = out.getOrPut(k) { mutableListOf<Any?>() } as MutableList<Any?>\n            bucket.add(item)\n        }\n        return out\n    }\n\n    fun zip(a: Any?, b: Any?): MutableList<Any?> {\n        val la = toList(a)\n        val lb = toList(b)\n        val out = mutableListOf<Any?>()\n        val n = minOf(la.size, lb.size)\n        for (i in 0 until n) out.add(mutableListOf<Any?>(la[i], lb[i]))\n        return out\n    }\n\n    fun enumerate(xs: Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        var i = 0L\n        for (item in iter(xs)) {\n            out.add(mutableListOf<Any?>(i, item))\n            i++\n        }\n        return out\n    }\n\n    fun first(v: Any?): Any? = at(v, 0L)\n    fun second(v: Any?): Any? {\n        if (v is Number) {\n            val t = Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault())\n            return t.second.toLong()\n        }\n        return at(v, 1L)\n    }\n    fun third(v: Any?): Any? = at(v, 2L)\n\n    fun pair(a: Any?, b: Any?): MutableList<Any?> = mutableListOf(a, b)\n    fun triple(a: Any?, b: Any?, c: Any?): MutableList<Any?> = mutableListOf(a, b, c)\n    fun toTuple(v: Any?): Any? = toList(v)\n\n    // -- text -----------------------------------------------------------\n    fun upper(s: Any?): String = text(s).uppercase()\n    fun lower(s: Any?): String = text(s).lowercase()\n    fun strip(s: Any?): String = text(s).trim()\n    fun trimStart(s: Any?): String = text(s).trimStart()\n    fun trimEnd(s: Any?): String = text(s).trimEnd()\n    fun contains(s: Any?, sub: Any?): Boolean = text(s).contains(text(sub))\n    fun startsWith(s: Any?, sub: Any?): Boolean = text(s).startsWith(text(sub))\n    fun endsWith(s: Any?, sub: Any?): Boolean = text(s).endsWith(text(sub))\n    fun find(s: Any?, sub: Any?): Long = text(s).indexOf(text(sub)).toLong()\n    fun lastIndexOf(s: Any?, sub: Any?): Long = text(s).lastIndexOf(text(sub)).toLong()\n    fun replace(s: Any?, from: Any?, to: Any?): String = text(s).replace(text(from), text(to))\n    fun replaceAll(s: Any?, from: Any?, to: Any?): String = text(s).replace(text(from), text(to))\n    fun substr(s: Any?, start: Any?, length: Any?): String {\n        val t = text(s)\n        val a = long(start).toInt().coerceIn(0, t.length)\n        val b = (a + long(length).toInt()).coerceIn(0, t.length)\n        return if (b <= a) "" else t.substring(a, b)\n    }\n    fun charAt(s: Any?, i: Any?): String {\n        val t = text(s)\n        val idx = long(i).toInt()\n        if (idx < 0 || idx >= t.length) throw RuntimeException("char_at() index out of range")\n        return t[idx].toString()\n    }\n    fun lines(s: Any?): MutableList<Any?> = text(s).split("\\n").map { it as Any? }.toMutableList()\n    fun chars(s: Any?): MutableList<Any?> = text(s).map { it.toString() as Any? }.toMutableList()\n    fun padLeft(s: Any?, n: Any?): String = text(s).padStart(long(n).toInt())\n    fun padRight(s: Any?, n: Any?): String = text(s).padEnd(long(n).toInt())\n    fun countSub(s: Any?, sub: Any?): Long {\n        val t = text(s)\n        val needle = text(sub)\n        if (needle.isEmpty()) return 0L\n        var count = 0L\n        var idx = t.indexOf(needle)\n        while (idx >= 0) { count++; idx = t.indexOf(needle, idx + needle.length) }\n        return count\n    }\n    fun isDigit(s: Any?): Boolean = text(s).all { it.isDigit() } && text(s).isNotEmpty()\n    fun isAlpha(s: Any?): Boolean = text(s).all { it.isLetter() } && text(s).isNotEmpty()\n    fun isSpace(s: Any?): Boolean = text(s).all { it.isWhitespace() } && text(s).isNotEmpty()\n    fun toUpperFirst(s: Any?): String {\n        val t = text(s)\n        if (t.isEmpty()) return t\n        return t[0].uppercaseChar() + t.substring(1)\n    }\n    fun strRepeat(s: Any?, n: Any?): String = text(s).repeat(long(n).toInt().coerceAtLeast(0))\n    fun split(s: Any?, sep: Any?): MutableList<Any?> = text(s).split(text(sep)).map { it as Any? }.toMutableList()\n    fun join(xs: Any?, sep: Any?): String = (xs as List<*>).joinToString(text(sep)) { text(it) }\n    fun box(v: Any?): Any? = v\n\n    // -- conversions ------------------------------------------------------\n    fun toText(v: Any?): String = text(v)\n    fun toInt(v: Any?): Long = when (v) {\n        is Number -> v.toLong()\n        is String -> v.trim().toLongOrNull() ?: throw IllegalStateException("that text is not a whole number, so to_int() cannot use it. Check the text first with is_number(text), and use your own spare value when it is not a number")\n        is Boolean -> if (v) 1L else 0L\n        else -> 0L\n    }\n    fun toFloat(v: Any?): Double = num(v)\n    fun asText(v: Any?): String = text(v)\n    fun asInt(v: Any?): Long = long(v)\n    fun asFloat(v: Any?): Double = num(v)\n    fun asBool(v: Any?): Boolean = truthy(v)\n    fun kindOf(v: Any?): String = when (v) {\n        null -> "nothing"\n        is Boolean -> "bool"\n        is Double -> "float"\n        is Number -> "int"\n        is String -> "str"\n        is List<*> -> "list"\n        is Set<*> -> "set"\n        is Map<*, *> -> "dict"\n        else -> "val"\n    }\n    fun same(a: Any?, b: Any?): Boolean = eq(a, b)\n\n    // -- formatting -------------------------------------------------------\n    private fun groupDigits(intPart: String, indian: Boolean): String {\n        if (intPart.length <= 3) return intPart\n        if (!indian) {\n            val out = StringBuilder()\n            var i = intPart.length\n            var first = true\n            while (i > 0) {\n                val start = maxOf(0, i - 3)\n                if (!first) out.insert(0, ",")\n                out.insert(0, intPart.substring(start, i))\n                first = false\n                i = start\n            }\n            return out.toString()\n        }\n        val last3 = intPart.substring(intPart.length - 3)\n        var rest = intPart.substring(0, intPart.length - 3)\n        val groups = mutableListOf<String>()\n        while (rest.length > 2) {\n            groups.add(0, rest.substring(rest.length - 2))\n            rest = rest.substring(0, rest.length - 2)\n        }\n        if (rest.isNotEmpty()) groups.add(0, rest)\n        groups.add(last3)\n        return groups.joinToString(",")\n    }\n\n    fun format(v: Any?, pat: Any?): String {\n        val p = text(pat)\n        val n = num(v)\n        var dec = -1\n        val dotAt = p.indexOf(".")\n        if (dotAt >= 0) {\n            dec = p.substring(dotAt + 1).toIntOrNull() ?: 10\n            if (dec > 10) dec = 10\n        }\n        if (p.contains("percent")) {\n            if (dec < 0) dec = 0\n            return String.format("%.${dec}f", n * 100) + "%"\n        }\n        if (p.contains("money") || p.contains("rupees")) {\n            val indian = p.contains("rupees")\n            val sym = if (indian) "₹" else "$"\n            if (dec < 0) dec = 2\n            val fixed = String.format("%.${dec}f", kotlin.math.abs(n))\n            val parts = fixed.split(".")\n            val sign = if (n < 0) "-" else ""\n            var out = sign + sym + groupDigits(parts[0], indian)\n            if (dec > 0) out += "." + parts[1]\n            return out\n        }\n        if (p.contains("commas")) {\n            val parts = text(v).split(".")\n            val sign = if (parts[0].startsWith("-")) "-" else ""\n            val intPart = parts[0].removePrefix("-")\n            var out = sign + groupDigits(intPart, false)\n            if (parts.size > 1) out += "." + parts[1]\n            return out\n        }\n        if (p == "date") return Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault()).toLocalDate().toString()\n        if (p == "time") return Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss"))\n        if (p == "datetime") return Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))\n        val m = Regex("^(\\\\d+) decimals$").matchEntire(p)\n        if (m != null) return String.format("%.${m.groupValues[1].toInt()}f", n)\n        if (dec >= 0) return String.format("%.${dec}f", n)\n        return text(v)\n    }\n\n    // -- JSON ---------------------------------------------------------------\n    private fun jsonToValue(j: Any?): Any? = when (j) {\n        JSONObject.NULL -> null\n        is JSONObject -> {\n            val out = linkedMapOf<String, Any?>()\n            val keys = j.keys()\n            while (keys.hasNext()) {\n                val k = keys.next()\n                out[k] = jsonToValue(j.get(k))\n            }\n            out\n        }\n        is JSONArray -> {\n            val out = mutableListOf<Any?>()\n            for (i in 0 until j.length()) out.add(jsonToValue(j.get(i)))\n            out\n        }\n        is Number -> if (j is Double || j is Float) j.toDouble() else j.toLong()\n        is Boolean -> j\n        is String -> j\n        else -> j.toString()\n    }\n\n    fun jsonParse(s: Any?): Any? {\n        val t = text(s).trim()\n        return try {\n            if (t.startsWith("{")) jsonToValue(JSONObject(t)) else if (t.startsWith("[")) jsonToValue(JSONArray(t)) else throw RuntimeException("not JSON")\n        } catch (e: Exception) {\n            throw RuntimeException("invalid JSON")\n        }\n    }\n\n    fun jsonText(v: Any?): String = render(v, true)\n    fun jsonOk(s: Any?): Boolean = try {\n        jsonParse(s)\n        true\n    } catch (e: Exception) {\n        false\n    }\n\n    fun jsonPretty(v: Any?): String {\n        val t = text(v).trim()\n        return try {\n            if (t.startsWith("{")) JSONObject(t).toString(2) else if (t.startsWith("[")) JSONArray(t).toString(2) else render(v, true)\n        } catch (e: Exception) {\n            render(v, true)\n        }\n    }\n\n    // -- errors, attempts and checks --------------------------------------\n    fun fail(msg: Any?): Nothing = throw RuntimeException(text(msg))\n\n    fun attempt(f: () -> Any?): Any? {\n        return try {\n            val out = linkedMapOf<String, Any?>()\n            out["ok"] = true\n            out["value"] = f()\n            out["error"] = ""\n            out\n        } catch (e: Exception) {\n            val out = linkedMapOf<String, Any?>()\n            out["ok"] = false\n            out["value"] = null\n            out["error"] = e.message ?: "failed"\n            out\n        }\n    }\n\n    private var checks = 0L\n    private var failures = 0L\n\n    fun check(cond: Any?, label: Any?): Long {\n        if (!truthy(cond)) {\n            Log.e("Roy", "FAIL: " + text(label))\n            failures++\n        } else {\n            checks++\n        }\n        return 1L\n    }\n\n    fun assertEq(a: Any?, b: Any?, label: Any?): Long = check(eq(a, b), label)\n    fun assertTrue(c: Any?, label: Any?): Long = check(truthy(c), label)\n    fun assertThrows(f: () -> Any?, label: Any?): Long {\n        return try {\n            f()\n            check(false, label)\n        } catch (e: Exception) {\n            check(true, label)\n        }\n    }\n\n    fun testSummary(): String = "$checks passed, $failures failed"\n\n    // -- time and arguments -----------------------------------------------\n    fun now(): Long = System.currentTimeMillis() / 1000L\n    fun monotonic(): Double = System.nanoTime() / 1_000_000_000.0\n    fun dateToday(): String = LocalDate.now().toString()\n    fun iso(t: Any?): String = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)\n    fun year(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).year.toLong()\n    fun month(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).monthValue.toLong()\n    fun day(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).dayOfMonth.toLong()\n    fun hour(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).hour.toLong()\n    fun minute(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).minute.toLong()\n    fun weekday(t: Any?): Long = (Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).dayOfWeek.value % 7).toLong()\n    fun timeParts(t: Any?): Any? {\n        val z = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault())\n        val out = linkedMapOf<String, Any?>()\n        out["year"] = z.year.toLong()\n        out["month"] = z.monthValue.toLong()\n        out["day"] = z.dayOfMonth.toLong()\n        out["hour"] = z.hour.toLong()\n        out["minute"] = z.minute.toLong()\n        out["second"] = z.second.toLong()\n        out["weekday"] = (z.dayOfWeek.value % 7).toLong()\n        return out\n    }\n    fun addSeconds(t: Any?, n: Any?): Long = long(t) + long(n)\n    fun diffSeconds(a: Any?, b: Any?): Long = long(a) - long(b)\n    fun fromIso(s: Any?): Long = Instant.parse(text(s)).epochSecond\n    fun formatTime(t: Any?, fmt: Any?): String = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(text(fmt)))\n    fun parseTime(s: Any?, fmt: Any?): Long {\n        return try {\n            LocalDate.parse(text(s), DateTimeFormatter.ofPattern(text(fmt))).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()\n        } catch (e: Exception) {\n            0L\n        }\n    }\n\n    // -- random -------------------------------------------------------------\n    private var rng = Random(System.nanoTime())\n    fun seed(n: Any?): Long {\n        rng = Random(long(n))\n        return 1L\n    }\n    fun randFloat(): Double = rng.nextDouble()\n    fun randInt(lo: Any?, hi: Any?): Long {\n        val a = long(lo)\n        val b = long(hi)\n        if (b <= a) return a\n        return a + rng.nextLong(b - a)\n    }\n    fun randBool(): Boolean = rng.nextBoolean()\n    fun choice(xs: Any?): Any? {\n        val l = toList(xs)\n        if (l.isEmpty()) throw RuntimeException("choice() on an empty list")\n        return l[rng.nextInt(l.size)]\n    }\n    @Suppress("UNCHECKED_CAST")\n    fun shuffle(xs: Any?): Long {\n        (xs as MutableList<Any?>).shuffle(rng)\n        return 1L\n    }\n    fun sample(xs: Any?, n: Any?): MutableList<Any?> {\n        val l = toList(xs).toMutableList()\n        l.shuffle(rng)\n        return l.take(long(n).toInt().coerceIn(0, l.size)).toMutableList()\n    }\n    fun uuid(): String = UUID.randomUUID().toString()\n\n    // -- digests and password hashing -------------------------------------\n    // SHA-256, HMAC-SHA256 and PBKDF2-HMAC-SHA256 from the Java standard\n    // library. The answers match the C version exactly, including the\n    // stored form pbkdf2-sha256$100000$<salt>$<key>. PBKDF2 is built\n    // from Mac directly, so it works on every API level the app runs on,\n    // not only on API 26 and newer, where the PBKDF2 factory arrived.\n    fun sha256Hex(s: Any?): String {\n        val digest = java.security.MessageDigest.getInstance("SHA-256")\n        return hexEncode(digest.digest(text(s).toByteArray(Charsets.UTF_8)))\n    }\n    fun hmacSha256Hex(key: Any?, msg: Any?): String {\n        return hexEncode(hmacBytes(text(key).toByteArray(Charsets.UTF_8), text(msg).toByteArray(Charsets.UTF_8)))\n    }\n    fun passwordHash(pw: Any?): String {\n        val salt = ByteArray(16)\n        java.security.SecureRandom().nextBytes(salt)\n        val dk = pbkdf2(text(pw), salt, 100000)\n        return "pbkdf2-sha256\\$100000\\$" + hexEncode(salt) + "\\$" + hexEncode(dk)\n    }\n    fun passwordCheck(pw: Any?, stored: Any?): Boolean {\n        val parts = text(stored).split("$")\n        if (parts.size != 4 || parts[0] != "pbkdf2-sha256") return false\n        val iters = parts[1].toIntOrNull() ?: return false\n        if (iters < 1 || iters > 10000000) return false\n        if (parts[2].length != 32 || parts[3].length != 64) return false\n        val salt = try { hexDecode(parts[2]) } catch (e: Exception) { return false }\n        val want = try { hexDecode(parts[3]) } catch (e: Exception) { return false }\n        val got = pbkdf2(text(pw), salt, iters)\n        return java.security.MessageDigest.isEqual(got, want)\n    }\n\n    // -- SHA-512 and Ed25519 -------------------------------------------------\n    // SHA-512 and the field arithmetic come from the Java standard library\n    // (MessageDigest and BigInteger), so the answers match the C and\n    // JavaScript versions exactly. All values cross as lower case hex\n    // text, never as raw bytes. A malformed input gives back "" for a\n    // text result and false for verify, never a panic.\n    fun sha512Hex(s: Any?): String {\n        val digest = java.security.MessageDigest.getInstance("SHA-512")\n        return hexEncode(digest.digest(text(s).toByteArray(Charsets.UTF_8)))\n    }\n    fun sha256FileHex(path: Any?): String {\n        // The SHA-256 of a file\'s raw bytes, or "" when it cannot be read.\n        return try {\n            val digest = java.security.MessageDigest.getInstance("SHA-256")\n            hexEncode(digest.digest(java.io.File(text(path)).readBytes()))\n        } catch (e: Exception) {\n            ""\n        }\n    }\n    private fun edHexDecodeStrict(s: String): ByteArray? {\n        if (s.length % 2 != 0 || !s.matches(Regex("[0-9a-fA-F]*"))) return null\n        val out = ByteArray(s.length / 2)\n        for (i in out.indices) out[i] = s.substring(2 * i, 2 * i + 2).toInt(16).toByte()\n        return out\n    }\n    private fun edLeBytes(n: java.math.BigInteger, len: Int): ByteArray {\n        val be = n.toByteArray()\n        val stripped = if (be.size > 1 && be[0] == 0.toByte()) be.copyOfRange(1, be.size) else be\n        val out = ByteArray(len)\n        for (i in stripped.indices) out[i] = stripped[stripped.size - 1 - i]\n        return out\n    }\n    private fun edIntFromLE(b: ByteArray): java.math.BigInteger =\n        java.math.BigInteger(1, b.reversedArray())\n    private fun edConcat(vararg parts: ByteArray): ByteArray {\n        val out = ByteArray(parts.sumOf { it.size })\n        var o = 0\n        for (p in parts) { p.copyInto(out, o); o += p.size }\n        return out\n    }\n    private fun edSha512(b: ByteArray): ByteArray =\n        java.security.MessageDigest.getInstance("SHA-512").digest(b)\n    private fun edSha256(b: ByteArray): ByteArray =\n        java.security.MessageDigest.getInstance("SHA-256").digest(b)\n    // ---- Ed25519, extended coordinates (X:Y:T:Z), a = -1 -------------------\n    private val edQ = java.math.BigInteger.ONE.shiftLeft(255)\n        .subtract(java.math.BigInteger.valueOf(19))\n    private val edL = java.math.BigInteger.ONE.shiftLeft(252)\n        .add(java.math.BigInteger("27742317777372353535851937790883648493"))\n    private val edD = java.math.BigInteger.valueOf(-121665)\n        .multiply(java.math.BigInteger.valueOf(121666).modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)).mod(edQ)\n    private val edI = java.math.BigInteger.TWO\n        .modPow(edQ.subtract(java.math.BigInteger.ONE).divide(java.math.BigInteger.valueOf(4)), edQ)\n    private data class EdPoint(val X: java.math.BigInteger, val Y: java.math.BigInteger,\n        val T: java.math.BigInteger, val Z: java.math.BigInteger)\n    private fun edXrecover(y: java.math.BigInteger): java.math.BigInteger? {\n        val xx = y.multiply(y).subtract(java.math.BigInteger.ONE).multiply(\n            edD.multiply(y).multiply(y).add(java.math.BigInteger.ONE)\n                .modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)).mod(edQ)\n        var x = xx.modPow(edQ.add(java.math.BigInteger.valueOf(3)).divide(java.math.BigInteger.valueOf(8)), edQ)\n        if (x.multiply(x).mod(edQ) != xx) x = x.multiply(edI).mod(edQ)\n        if (x.multiply(x).mod(edQ) != xx) return null\n        if (x.testBit(0)) x = edQ.subtract(x)\n        return x\n    }\n    private val edBy = java.math.BigInteger.valueOf(4)\n        .multiply(java.math.BigInteger.valueOf(5).modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)).mod(edQ)\n    private val edBx = edXrecover(edBy)!!\n    private val edB = EdPoint(edBx, edBy, edBx.multiply(edBy).mod(edQ), java.math.BigInteger.ONE)\n    private fun edGeAdd(p: EdPoint, q: EdPoint): EdPoint {\n        val A = p.X.multiply(q.X).mod(edQ)\n        val Bb = p.Y.multiply(q.Y).mod(edQ)\n        val C = p.T.multiply(edD).mod(edQ).multiply(q.T).mod(edQ)\n        val Dd = p.Z.multiply(q.Z).mod(edQ)\n        val E = p.X.add(p.Y).mod(edQ).multiply(q.X.add(q.Y).mod(edQ)).mod(edQ).subtract(A).subtract(Bb).mod(edQ)\n        val F = Dd.subtract(C).mod(edQ)\n        val G = Dd.add(C).mod(edQ)\n        val H = Bb.add(A).mod(edQ)\n        return EdPoint(E.multiply(F).mod(edQ), G.multiply(H).mod(edQ),\n            E.multiply(H).mod(edQ), F.multiply(G).mod(edQ))\n    }\n    private fun edGeDouble(p: EdPoint): EdPoint {\n        val A = p.X.multiply(p.X).mod(edQ)\n        val Bb = p.Y.multiply(p.Y).mod(edQ)\n        val C = java.math.BigInteger.TWO.multiply(p.Z.multiply(p.Z).mod(edQ)).mod(edQ)\n        val Dd = edQ.subtract(A).mod(edQ)\n        val E = p.X.add(p.Y).mod(edQ).multiply(p.X.add(p.Y).mod(edQ)).mod(edQ).subtract(A).subtract(Bb).mod(edQ)\n        val G = Dd.add(Bb).mod(edQ)\n        val F = G.subtract(C).mod(edQ)\n        val H = Dd.subtract(Bb).mod(edQ)\n        return EdPoint(E.multiply(F).mod(edQ), G.multiply(H).mod(edQ),\n            E.multiply(H).mod(edQ), F.multiply(G).mod(edQ))\n    }\n    private fun edGeScalarmult(p: EdPoint, scalar: ByteArray): EdPoint {\n        var q = EdPoint(java.math.BigInteger.ZERO, java.math.BigInteger.ONE,\n            java.math.BigInteger.ZERO, java.math.BigInteger.ONE)\n        for (i in 254 downTo 0) {\n            q = edGeDouble(q)\n            if ((scalar[i / 8].toInt() shr (i % 8)) and 1 == 1) q = edGeAdd(q, p)\n        }\n        return q\n    }\n    private fun edGeAffine(p: EdPoint): Pair<java.math.BigInteger, java.math.BigInteger> {\n        val inv = p.Z.modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)\n        return Pair(p.X.multiply(inv).mod(edQ), p.Y.multiply(inv).mod(edQ))\n    }\n    private fun edGeEncode(p: EdPoint): ByteArray {\n        val (x, y) = edGeAffine(p)\n        val out = edLeBytes(y, 32)\n        if (x.testBit(0)) out[31] = (out[31].toInt() or 0x80).toByte()\n        return out\n    }\n    private fun edGeDecode(bytes: ByteArray): EdPoint? {\n        val b = bytes.copyOf()\n        val sign = (b[31].toInt() shr 7) and 1\n        b[31] = (b[31].toInt() and 0x7f).toByte()\n        val y = edIntFromLE(b)\n        if (y >= edQ) return null\n        var x = edXrecover(y) ?: return null\n        if ((if (x.testBit(0)) 1 else 0) != sign) x = edQ.subtract(x)\n        val lhs = edQ.subtract(x.multiply(x)).add(y.multiply(y)).subtract(java.math.BigInteger.ONE)\n            .subtract(edD.multiply(x).multiply(x).multiply(y).multiply(y)).mod(edQ)\n        if (lhs != java.math.BigInteger.ZERO) return null\n        return EdPoint(x, y, x.multiply(y).mod(edQ), java.math.BigInteger.ONE)\n    }\n    private fun edClamp(h32: ByteArray): ByteArray {\n        val a = h32.copyOf()\n        a[0] = (a[0].toInt() and 248).toByte()\n        a[31] = (a[31].toInt() and 127).toByte()\n        a[31] = (a[31].toInt() or 64).toByte()\n        return a\n    }\n    fun ed25519NewSeed(): String {\n        // Fresh operating system entropy, never the seeded generator.\n        val b = ByteArray(32)\n        java.security.SecureRandom().nextBytes(b)\n        return hexEncode(b)\n    }\n    fun ed25519Publickey(seed: Any?): String {\n        val sd = edHexDecodeStrict(text(seed)) ?: return ""\n        if (sd.size != 32) return ""\n        val h = edSha512(sd)\n        val a = edClamp(h.copyOfRange(0, 32))\n        return hexEncode(edGeEncode(edGeScalarmult(edB, a)))\n    }\n    fun ed25519Sign(seed: Any?, msg: Any?): String {\n        val sd = edHexDecodeStrict(text(seed)) ?: return ""\n        if (sd.size != 32) return ""\n        val h = edSha512(sd)\n        val a = edClamp(h.copyOfRange(0, 32))\n        val pk = edGeEncode(edGeScalarmult(edB, a))\n        val mb = text(msg).toByteArray(Charsets.UTF_8)\n        val r = edIntFromLE(edSha512(edConcat(h.copyOfRange(32, 64), mb))).mod(edL)\n        val renc = edGeEncode(edGeScalarmult(edB, edLeBytes(r, 32)))\n        val k = edIntFromLE(edSha512(edConcat(renc, pk, mb))).mod(edL)\n        val s = r.add(k.multiply(edIntFromLE(a))).mod(edL)\n        return hexEncode(edConcat(renc, edLeBytes(s, 32)))\n    }\n    fun ed25519Verify(pk: Any?, msg: Any?, sig: Any?): Boolean {\n        val pkB = edHexDecodeStrict(text(pk)) ?: return false\n        val sigB = edHexDecodeStrict(text(sig)) ?: return false\n        if (pkB.size != 32 || sigB.size != 64) return false\n        val R = edGeDecode(sigB.copyOfRange(0, 32)) ?: return false\n        val A = edGeDecode(pkB) ?: return false\n        val s = edIntFromLE(sigB.copyOfRange(32, 64))\n        if (s >= edL) return false\n        val mb = text(msg).toByteArray(Charsets.UTF_8)\n        val k = edIntFromLE(edSha512(edConcat(sigB.copyOfRange(0, 32), pkB, mb))).mod(edL)\n        val sb = edGeScalarmult(edB, sigB.copyOfRange(32, 64))\n        val ha = edGeScalarmult(A, edLeBytes(k, 32))\n        return edGeAffine(sb) == edGeAffine(edGeAdd(R, ha))\n    }\n    fun ed25519Fingerprint(pk: Any?): String {\n        val pkB = edHexDecodeStrict(text(pk)) ?: return ""\n        if (pkB.size != 32) return ""\n        return hexEncode(edSha256(pkB)).substring(0, 12)\n    }\n\n    // -- ChaCha20-Poly1305 encryption --------------------------------------\n    // ChaCha20-Poly1305 (RFC 8439) with empty AAD, written in pure Kotlin\n    // so it works on every API level, not only on API 28 and newer, where\n    // the platform ChaCha20 cipher arrived. The answers match the C and\n    // JavaScript versions exactly, including the one line shape\n    // chacha20-poly1305$<nonce>$<ciphertext>$<tag>. Poly1305 uses 26 bit\n    // limbs, like the C version, so every product fits in a Long.\n    private fun le32(b: ByteArray, off: Int): Int {\n        return (b[off].toInt() and 0xff) or ((b[off + 1].toInt() and 0xff) shl 8) or\n            ((b[off + 2].toInt() and 0xff) shl 16) or ((b[off + 3].toInt() and 0xff) shl 24)\n    }\n    private fun chachaBlock(key: ByteArray, counter: Int, nonce: ByteArray): ByteArray {\n        val st = IntArray(16)\n        st[0] = 0x61707865; st[1] = 0x3320646e; st[2] = 0x79622d32; st[3] = 0x6b206574\n        for (i in 0 until 8) st[4 + i] = le32(key, i * 4)\n        st[12] = counter\n        for (i in 0 until 3) st[13 + i] = le32(nonce, i * 4)\n        val w = st.copyOf()\n        fun qr(a: Int, b: Int, c: Int, d: Int) {\n            w[a] = w[a] + w[b]; w[d] = (w[d] xor w[a]).rotateLeft(16)\n            w[c] = w[c] + w[d]; w[b] = (w[b] xor w[c]).rotateLeft(12)\n            w[a] = w[a] + w[b]; w[d] = (w[d] xor w[a]).rotateLeft(8)\n            w[c] = w[c] + w[d]; w[b] = (w[b] xor w[c]).rotateLeft(7)\n        }\n        repeat(10) {\n            qr(0, 4, 8, 12); qr(1, 5, 9, 13); qr(2, 6, 10, 14); qr(3, 7, 11, 15)\n            qr(0, 5, 10, 15); qr(1, 6, 11, 12); qr(2, 7, 8, 13); qr(3, 4, 9, 14)\n        }\n        val out = ByteArray(64)\n        for (i in 0 until 16) {\n            val v = w[i] + st[i]\n            out[i * 4] = v.toByte(); out[i * 4 + 1] = (v shr 8).toByte()\n            out[i * 4 + 2] = (v shr 16).toByte(); out[i * 4 + 3] = (v shr 24).toByte()\n        }\n        return out\n    }\n    private fun chachaXor(key: ByteArray, nonce: ByteArray, counter: Int, data: ByteArray): ByteArray {\n        val out = ByteArray(data.size)\n        var off = 0\n        var ctr = counter\n        while (off < data.size) {\n            val block = chachaBlock(key, ctr, nonce)\n            ctr += 1\n            val n = minOf(64, data.size - off)\n            for (i in 0 until n) out[off + i] = (data[off + i].toInt() xor block[i].toInt()).toByte()\n            off += n\n        }\n        return out\n    }\n    private fun poly1305Mac(key: ByteArray, msg: ByteArray): ByteArray {\n        val t0 = le32(key, 0).toLong() and 0xffffffffL\n        val t1 = le32(key, 4).toLong() and 0xffffffffL\n        val t2 = le32(key, 8).toLong() and 0xffffffffL\n        val t3 = le32(key, 12).toLong() and 0xffffffffL\n        val r0 = t0 and 0x3ffffffL\n        val r1 = ((t0 shr 26) or (t1 shl 6)) and 0x3ffff03L\n        val r2 = ((t1 shr 20) or (t2 shl 12)) and 0x3ffc0ffL\n        val r3 = ((t2 shr 14) or (t3 shl 18)) and 0x3f03fffL\n        val r4 = (t3 shr 8) and 0x00fffffL\n        val s1 = r1 * 5; val s2 = r2 * 5; val s3 = r3 * 5; val s4 = r4 * 5\n        var h0 = 0L; var h1 = 0L; var h2 = 0L; var h3 = 0L; var h4 = 0L\n        var off = 0\n        while (off < msg.size) {\n            val len = minOf(16, msg.size - off)\n            val block = ByteArray(16)\n            msg.copyInto(block, 0, off, off + len)\n            if (len < 16) block[len] = 1\n            val b0 = le32(block, 0).toLong() and 0xffffffffL\n            val b1 = le32(block, 4).toLong() and 0xffffffffL\n            val b2 = le32(block, 8).toLong() and 0xffffffffL\n            val b3 = le32(block, 12).toLong() and 0xffffffffL\n            h0 += b0 and 0x3ffffffL\n            h1 += ((b0 shr 26) or (b1 shl 6)) and 0x3ffffffL\n            h2 += ((b1 shr 20) or (b2 shl 12)) and 0x3ffffffL\n            h3 += ((b2 shr 14) or (b3 shl 18)) and 0x3ffffffL\n            h4 += (b3 shr 8) and 0x3ffffffL\n            if (len == 16) h4 += 1L shl 24\n            val d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1\n            val d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2\n            val d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3\n            val d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4\n            val d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0\n            var c = d0 shr 26; h0 = d0 and 0x3ffffffL\n            val e1 = d1 + c; c = e1 shr 26; h1 = e1 and 0x3ffffffL\n            val e2 = d2 + c; c = e2 shr 26; h2 = e2 and 0x3ffffffL\n            val e3 = d3 + c; c = e3 shr 26; h3 = e3 and 0x3ffffffL\n            val e4 = d4 + c; c = e4 shr 26; h4 = e4 and 0x3ffffffL\n            h0 += c * 5; c = h0 shr 26; h0 = h0 and 0x3ffffffL; h1 += c\n            off += len\n        }\n        var c = h1 shr 26; h1 = h1 and 0x3ffffffL; h2 += c\n        c = h2 shr 26; h2 = h2 and 0x3ffffffL; h3 += c\n        c = h3 shr 26; h3 = h3 and 0x3ffffffL; h4 += c\n        c = h4 shr 26; h4 = h4 and 0x3ffffffL; h0 += c * 5\n        c = h0 shr 26; h0 = h0 and 0x3ffffffL; h1 += c\n        val g0v = h0 + 5; c = g0v shr 26; val g0 = g0v and 0x3ffffffL\n        val g1v = h1 + c; c = g1v shr 26; val g1 = g1v and 0x3ffffffL\n        val g2v = h2 + c; c = g2v shr 26; val g2 = g2v and 0x3ffffffL\n        val g3v = h3 + c; c = g3v shr 26; val g3 = g3v and 0x3ffffffL\n        val g4 = h4 + c - (1L shl 26)\n        val mask = if ((g4 shr 63) != 0L) 0L else -1L\n        h0 = (h0 and mask.inv()) or (g0 and mask)\n        h1 = (h1 and mask.inv()) or (g1 and mask)\n        h2 = (h2 and mask.inv()) or (g2 and mask)\n        h3 = (h3 and mask.inv()) or (g3 and mask)\n        h4 = (h4 and mask.inv()) or (g4 and mask)\n        val w0 = ((h0 or (h1 shl 26)) and 0xffffffffL).toInt()\n        val w1 = (((h1 shr 6) or (h2 shl 20)) and 0xffffffffL).toInt()\n        val w2 = (((h2 shr 12) or (h3 shl 14)) and 0xffffffffL).toInt()\n        val w3 = (((h3 shr 18) or (h4 shl 8)) and 0xffffffffL).toInt()\n        val p0 = le32(key, 16); val p1 = le32(key, 20); val p2 = le32(key, 24); val p3 = le32(key, 28)\n        var s = (w0.toLong() and 0xffffffffL) + (p0.toLong() and 0xffffffffL)\n        val o0 = s.toInt(); var carry = s shr 32\n        s = (w1.toLong() and 0xffffffffL) + (p1.toLong() and 0xffffffffL) + carry\n        val o1 = s.toInt(); carry = s shr 32\n        s = (w2.toLong() and 0xffffffffL) + (p2.toLong() and 0xffffffffL) + carry\n        val o2 = s.toInt(); carry = s shr 32\n        s = (w3.toLong() and 0xffffffffL) + (p3.toLong() and 0xffffffffL) + carry\n        val o3 = s.toInt()\n        val out = ByteArray(16)\n        for (i in 0 until 4) {\n            val w = when (i) { 0 -> o0; 1 -> o1; 2 -> o2; else -> o3 }\n            out[i * 4] = w.toByte(); out[i * 4 + 1] = (w shr 8).toByte()\n            out[i * 4 + 2] = (w shr 16).toByte(); out[i * 4 + 3] = (w shr 24).toByte()\n        }\n        return out\n    }\n    private fun chachaPolyEncrypt(key: ByteArray, nonce: ByteArray, pt: ByteArray): Pair<ByteArray, ByteArray> {\n        val block0 = chachaBlock(key, 0, nonce)\n        val polyKey = block0.copyOfRange(0, 32)\n        val ct = chachaXor(key, nonce, 1, pt)\n        val padded = ((ct.size + 15) / 16) * 16\n        val msg = ByteArray(padded + 16)\n        ct.copyInto(msg)\n        var n = ct.size.toLong()\n        for (i in 0 until 8) { msg[padded + 8 + i] = (n and 0xff).toByte(); n = n shr 8 }\n        return Pair(ct, poly1305Mac(polyKey, msg))\n    }\n    private fun chachaPolyDecrypt(key: ByteArray, nonce: ByteArray, ct: ByteArray, tag: ByteArray): ByteArray? {\n        val block0 = chachaBlock(key, 0, nonce)\n        val polyKey = block0.copyOfRange(0, 32)\n        val padded = ((ct.size + 15) / 16) * 16\n        val msg = ByteArray(padded + 16)\n        ct.copyInto(msg)\n        var n = ct.size.toLong()\n        for (i in 0 until 8) { msg[padded + 8 + i] = (n and 0xff).toByte(); n = n shr 8 }\n        val expect = poly1305Mac(polyKey, msg)\n        if (!java.security.MessageDigest.isEqual(expect, tag)) return null\n        return chachaXor(key, nonce, 1, ct)\n    }\n    private fun parseHexKey(s: String): ByteArray? {\n        if (s.length != 64 || !s.all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return null\n        return try { hexDecode(s) } catch (e: Exception) { null }\n    }\n    fun chachaKey(): String {\n        val key = ByteArray(32)\n        java.security.SecureRandom().nextBytes(key)\n        return hexEncode(key)\n    }\n    fun chachaEncrypt(keyHex: Any?, text: Any?): String {\n        val key = parseHexKey(text(keyHex)) ?: return ""\n        val nonce = ByteArray(12)\n        java.security.SecureRandom().nextBytes(nonce)\n        val pt = text(text).toByteArray(Charsets.UTF_8)\n        val (ct, tag) = chachaPolyEncrypt(key, nonce, pt)\n        return "chacha20-poly1305$" + hexEncode(nonce) + "$" + hexEncode(ct) + "$" + hexEncode(tag)\n    }\n    fun chachaDecrypt(keyHex: Any?, data: Any?): String {\n        val key = parseHexKey(text(keyHex)) ?: return ""\n        val parts = text(data).split("$")\n        if (parts.size != 4 || parts[0] != "chacha20-poly1305") return ""\n        if (parts[1].length != 24 || parts[3].length != 32 || parts[2].length % 2 != 0) return ""\n        if (!parts[1].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return ""\n        if (!parts[2].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return ""\n        if (!parts[3].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return ""\n        val nonce = try { hexDecode(parts[1]) } catch (e: Exception) { return "" }\n        val ct = try { hexDecode(parts[2]) } catch (e: Exception) { return "" }\n        val tag = try { hexDecode(parts[3]) } catch (e: Exception) { return "" }\n        val pt = chachaPolyDecrypt(key, nonce, ct, tag) ?: return ""\n        return String(pt, Charsets.UTF_8)\n    }\n    fun passwordKey(pw: Any?, salt: Any?): String {\n        return hexEncode(pbkdf2(text(pw), text(salt).toByteArray(Charsets.UTF_8), 100000))\n    }\n\n    // -- a small in-memory store ------------------------------------------\n    // store() keeps a value under a name for the life of the program, and\n    // recall() reads it back, or nothing when nothing was stored. A ui_\n    // app keeps its state here, because a button handler cannot see a\n    // top level name.\n    private val storeMap = mutableMapOf<String, Any?>()\n    fun store(key: Any?, value: Any?): Long {\n        storeMap[text(key)] = value\n        return 1L\n    }\n    fun recall(key: Any?): Any? = storeMap[text(key)]\n\n    // -- signed tokens ------------------------------------------------------\n    // A token is one line, v1$<seconds>$<subject>$<hmac>, signed with\n    // HMAC-SHA256 over "<kind>:<subject>:<seconds>". The kind is "csrf"\n    // or "session", so one kind can never be replayed as the other.\n    private fun authEscape(s: String): String {\n        val out = StringBuilder(s.length * 3)\n        for (c in s) {\n            if (c == \'%\') out.append("%25")\n            else if (c == \'$\') out.append("%24")\n            else out.append(c)\n        }\n        return out.toString()\n    }\n    private fun authUnescape(s: String): String? {\n        val out = StringBuilder(s.length)\n        var i = 0\n        while (i < s.length) {\n            if (s[i] == \'%\') {\n                if (i + 2 >= s.length) return null\n                if (s[i + 1] == \'2\' && s[i + 2] == \'5\') { out.append(\'%\'); i += 3 }\n                else if (s[i + 1] == \'2\' && s[i + 2] == \'4\') { out.append(\'$\'); i += 3 }\n                else return null\n            } else {\n                out.append(s[i])\n                i += 1\n            }\n        }\n        return out.toString()\n    }\n    private fun authMake(kind: String, secret: Any?, subject: Any?): String {\n        val ts = now()\n        val mac = hmacSha256Hex(secret, kind + ":" + text(subject) + ":" + ts)\n        return "v1$" + ts + "$" + authEscape(text(subject)) + "$" + mac\n    }\n    private fun authSubject(token: Any?, kind: String, secret: Any?, expect: String, maxAge: Any?): String? {\n        val t = text(token)\n        val parts = t.split("$")\n        if (parts.size != 4 || parts[0] != "v1") return null\n        val tsStr = parts[1]\n        if (tsStr.isEmpty() || !tsStr.all { it in \'0\'..\'9\' }) return null\n        val ts = tsStr.toLongOrNull() ?: return null\n        if (parts[3].length != 64 || !parts[3].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' }) return null\n        val age = (maxAge as? Number)?.toLong() ?: text(maxAge).toLongOrNull() ?: return null\n        if (age < 0) return null\n        val cur = now()\n        if (ts > cur || cur - ts > age) return null\n        val subject = authUnescape(parts[2]) ?: return null\n        if (expect.isNotEmpty() && expect != subject) return null\n        val mac = hmacSha256Hex(secret, kind + ":" + subject + ":" + tsStr)\n        if (!java.security.MessageDigest.isEqual(mac.toByteArray(Charsets.UTF_8), parts[3].toByteArray(Charsets.UTF_8))) return null\n        return subject\n    }\n    fun csrfToken(secret: Any?, session: Any?): String = authMake("csrf", secret, session)\n    fun csrfCheck(token: Any?, secret: Any?, session: Any?, maxAge: Any?): Boolean {\n        if (text(session).isEmpty()) return false\n        return authSubject(token, "csrf", secret, text(session), maxAge) != null\n    }\n    fun sessionNew(secret: Any?, user: Any?): String = authMake("session", secret, user)\n    fun sessionUser(token: Any?, secret: Any?, maxAge: Any?): String {\n        return authSubject(token, "session", secret, "", maxAge) ?: ""\n    }\n    fun sessionValid(token: Any?, secret: Any?, maxAge: Any?): Boolean {\n        return authSubject(token, "session", secret, "", maxAge) != null\n    }\n    private fun hexEncode(bytes: ByteArray): String {\n        val out = StringBuilder(bytes.size * 2)\n        for (b in bytes) out.append(String.format("%02x", b.toInt() and 0xff))\n        return out.toString()\n    }\n    private fun hexDecode(hex: String): ByteArray {\n        require(hex.length % 2 == 0) { "hex text must have an even length" }\n        val out = ByteArray(hex.length / 2)\n        for (i in out.indices) out[i] = hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()\n        return out\n    }\n    private fun hmacBytes(keyBytes: ByteArray, msg: ByteArray): ByteArray {\n        val mac = javax.crypto.Mac.getInstance("HmacSHA256")\n        mac.init(javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"))\n        return mac.doFinal(msg)\n    }\n    private fun pbkdf2(pw: String, salt: ByteArray, iters: Int): ByteArray {\n        val keyBytes = pw.toByteArray(Charsets.UTF_8)\n        val msg = salt + byteArrayOf(0, 0, 0, 1)\n        var u = hmacBytes(keyBytes, msg)\n        val t = u.copyOf()\n        for (j in 1 until iters) {\n            u = hmacBytes(keyBytes, u)\n            for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte()\n        }\n        return t\n    }\n\n    // -- misc ---------------------------------------------------------------\n    fun copy(v: Any?): Any? = when (v) {\n        is List<*> -> v.map { copy(it) }.toMutableList()\n        is Map<*, *> -> {\n            val out = linkedMapOf<String, Any?>()\n            for ((k, item) in v) out[k.toString()] = copy(item)\n            out\n        }\n        is Set<*> -> v.map { copy(it) }.toCollection(LinkedHashSet())\n        else -> v\n    }\n    fun memoryUsed(): Long = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()\n    fun platform(): String = "android"\n    fun envVar(k: Any?): String = System.getenv(text(k)) ?: ""\n    fun runCommand(cmd: Any?): Any? {\n        // A shell command, run and waited for. Gives back a record\n        // with code, out and err, like the C version. Each stream\n        // is read on its own thread, so a command that writes a\n        // lot to both cannot deadlock.\n        return try {\n            val proc = ProcessBuilder("/bin/sh", "-c", text(cmd)).start()\n            var out = ""\n            var err = ""\n            val tOut = Thread { out = proc.inputStream.readBytes().toString(Charsets.UTF_8) }\n            val tErr = Thread { err = proc.errorStream.readBytes().toString(Charsets.UTF_8) }\n            tOut.start()\n            tErr.start()\n            val code = proc.waitFor()\n            tOut.join()\n            tErr.join()\n            linkedMapOf("code" to code.toLong(), "out" to out, "err" to err)\n        } catch (e: Exception) {\n            linkedMapOf("code" to -1L, "out" to "", "err" to (e.message ?: "could not run that command"))\n        }\n    }\n    fun sleep(n: Any?): Long {\n        Thread.sleep(long(n) * 1000L)\n        return 1L\n    }\n    fun parseInt(s: Any?): Long = toInt(s)\n    fun parseFloat(s: Any?): Double = toFloat(s)\n    fun isNumber(s: Any?): Boolean = text(s).trim().toDoubleOrNull() != null\n    fun urlEncode(s: Any?): String = java.net.URLEncoder.encode(text(s), "UTF-8")\n    fun urlDecode(s: Any?): String = java.net.URLDecoder.decode(text(s).replace("+", "%2B"), "UTF-8")\n}\n\n// The screen itself. Every ui_ builtin in Roy is a call on this\n// object. Views are built as the program runs, on the main thread,\n// with plain Android views, no WebView anywhere. Fields are kept by\n// name, because a Roy recipe cannot see a top level name: a button\n// handler reads the form with ui_value("name"), not with a variable\n// it cannot reach.\nobject RoyUI {\n    private var activity: Activity? = null\n    private var root: LinearLayout? = null\n    private val fields = LinkedHashMap<String, View>()\n    private val teal = Color.parseColor("#0F766E")\n    private val ink = Color.parseColor("#1F2937")\n    private val paper = Color.parseColor("#F7F7F5")\n\n    fun init(a: Activity) {\n        activity = a\n        val scroll = ScrollView(a)\n        val layout = LinearLayout(a)\n        layout.orientation = LinearLayout.VERTICAL\n        layout.setBackgroundColor(paper)\n        val pad = dp(16)\n        layout.setPadding(pad, pad, pad, pad)\n        scroll.addView(layout, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))\n        root = layout\n        a.setContentView(scroll)\n    }\n\n    private fun dp(v: Int): Int {\n        val d = activity?.resources?.displayMetrics?.density ?: 1f\n        return (v * d).toInt()\n    }\n\n    private fun addView(v: View) {\n        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        params.bottomMargin = dp(12)\n        root?.addView(v, params)\n    }\n\n    private fun rounded(color: Int, radiusDp: Int): GradientDrawable {\n        val d = GradientDrawable()\n        d.setColor(color)\n        d.cornerRadius = dp(radiusDp).toFloat()\n        return d\n    }\n\n    fun screen(title: Any?): Long {\n        root?.removeAllViews()\n        fields.clear()\n        activity?.title = Roy.text(title)\n        return 1L\n    }\n\n    fun text(s: Any?): Long {\n        val tv = TextView(activity)\n        tv.text = Roy.text(s)\n        tv.textSize = 16f\n        tv.setTextColor(ink)\n        addView(tv)\n        return 1L\n    }\n\n    fun heading(s: Any?): Long {\n        val tv = TextView(activity)\n        tv.text = Roy.text(s)\n        tv.textSize = 24f\n        tv.setTypeface(Typeface.DEFAULT_BOLD)\n        tv.setTextColor(teal)\n        addView(tv)\n        return 1L\n    }\n\n    fun button(label: Any?, onClick: () -> Unit): Long {\n        val b = Button(activity)\n        b.text = Roy.text(label)\n        b.textSize = 16f\n        b.setTextColor(Color.WHITE)\n        b.background = rounded(teal, 8)\n        b.setPadding(dp(16), dp(12), dp(16), dp(12))\n        b.setOnClickListener { onClick() }\n        addView(b)\n        return 1L\n    }\n\n    fun input(name: Any?, hint: Any?): Long {\n        val et = EditText(activity)\n        et.hint = Roy.text(hint)\n        et.textSize = 16f\n        et.setTextColor(ink)\n        et.setHintTextColor(Color.parseColor("#9CA3AF"))\n        val bg = rounded(Color.WHITE, 8)\n        bg.setStroke(dp(1), Color.parseColor("#D1D5DB"))\n        et.background = bg\n        et.setPadding(dp(12), dp(12), dp(12), dp(12))\n        fields[Roy.text(name)] = et\n        addView(et)\n        return 1L\n    }\n\n    fun choice(name: Any?, items: Any?): Long {\n        val sp = Spinner(activity)\n        val labels = Roy.toList(items).map { Roy.text(it) }\n        val adapter = ArrayAdapter(activity!!, android.R.layout.simple_spinner_item, labels)\n        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)\n        sp.adapter = adapter\n        fields[Roy.text(name)] = sp\n        addView(sp)\n        return 1L\n    }\n\n    fun value(name: Any?): String {\n        val v = fields[Roy.text(name)] ?: return ""\n        return when (v) {\n            is EditText -> v.text.toString()\n            is Spinner -> v.selectedItem?.toString() ?: ""\n            else -> ""\n        }\n    }\n\n    fun card(title: Any?, body: Any?, price: Any?): Long {\n        val card = LinearLayout(activity)\n        card.orientation = LinearLayout.VERTICAL\n        card.background = rounded(Color.WHITE, 12)\n        card.setPadding(dp(16), dp(16), dp(16), dp(16))\n        val t = TextView(activity)\n        t.text = Roy.text(title)\n        t.textSize = 18f\n        t.setTypeface(Typeface.DEFAULT_BOLD)\n        t.setTextColor(teal)\n        card.addView(t)\n        val b = TextView(activity)\n        b.text = Roy.text(body)\n        b.textSize = 16f\n        b.setTextColor(ink)\n        val bp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        bp.topMargin = dp(8)\n        card.addView(b, bp)\n        val p = TextView(activity)\n        p.text = Roy.text(price)\n        p.textSize = 16f\n        p.setTypeface(Typeface.DEFAULT_BOLD)\n        p.setTextColor(teal)\n        val pp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        pp.topMargin = dp(8)\n        card.addView(p, pp)\n        addView(card)\n        return 1L\n    }\n\n    fun image(name: Any?): Long {\n        val a = activity ?: return 1L\n        val resId = a.resources.getIdentifier(Roy.text(name), "drawable", a.packageName)\n        if (resId == 0) return 1L\n        val iv = ImageView(a)\n        iv.setImageResource(resId)\n        iv.adjustViewBounds = true\n        iv.scaleType = ImageView.ScaleType.FIT_CENTER\n        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        params.bottomMargin = dp(12)\n        root?.addView(iv, params)\n        return 1L\n    }\n\n    fun toast(msg: Any?): Long {\n        val a = activity ?: return 1L\n        Toast.makeText(a, Roy.text(msg), Toast.LENGTH_SHORT).show()\n        return 1L\n    }\n\n    fun open(url: Any?): Long {\n        val a = activity ?: return 1L\n        return try {\n            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(Roy.text(url)))\n            a.startActivity(intent)\n            1L\n        } catch (e: Exception) {\n            toast("No browser found for that link.")\n            1L\n        }\n    }\n\n    fun show(): Long = 1L\n}\n'
+KT_RUNTIME = 'package __PACKAGE__\n\nimport android.app.Activity\nimport android.content.Intent\nimport android.graphics.Color\nimport android.graphics.Typeface\nimport android.graphics.drawable.GradientDrawable\nimport android.net.Uri\nimport android.os.Bundle\nimport android.util.Log\nimport android.view.View\nimport android.view.ViewGroup\nimport android.widget.ArrayAdapter\nimport android.widget.Button\nimport android.widget.EditText\nimport android.widget.ImageView\nimport android.widget.LinearLayout\nimport android.widget.ScrollView\nimport android.widget.Spinner\nimport android.widget.TextView\nimport android.widget.Toast\nimport org.json.JSONArray\nimport org.json.JSONObject\nimport java.time.Instant\nimport java.time.LocalDate\nimport java.time.ZoneId\nimport java.time.format.DateTimeFormatter\nimport java.util.UUID\nimport kotlin.random.Random\n\n// Roy values in Kotlin: int is Long, num is Double, str is String,\n// bool is Boolean, nothing is null, list is MutableList<Any?>,\n// dict is LinkedHashMap<String, Any?>, set is LinkedHashSet<Any?>.\n// A [int] array is a MutableList<Long>, same shape as a list.\n// Only the builtins the Kotlin target knows are here; anything else\n// is a compile error from the generator, never a missing method.\nobject Roy {\n    // -- values and printing ------------------------------------------\n    fun render(v: Any?, asJson: Boolean): String {\n        if (v == null) return if (asJson) "null" else "nothing"\n        if (v is Boolean) return v.toString()\n        if (v is Double) {\n            if (asJson) return v.toString()\n            if (!v.isInfinite() && !v.isNaN() && v == kotlin.math.floor(v)) return v.toLong().toString()\n            return v.toString()\n        }\n        if (v is Number) return v.toString()\n        if (v is String) return if (asJson) JSONObject.quote(v) else v\n        if (v is List<*>) return "[" + v.joinToString(",") { render(it, true) } + "]"\n        if (v is Set<*>) return "[" + v.joinToString(",") { render(it, true) } + "]"\n        if (v is Map<*, *>) {\n            val inner = v.entries.joinToString(",") { JSONObject.quote(it.key.toString()) + ":" + render(it.value, true) }\n            return "{$inner}"\n        }\n        return v.toString()\n    }\n\n    fun text(v: Any?): String = render(v, false)\n\n    fun describe(v: Any?): String {\n        if (v == null) return "nothing"\n        if (v is Boolean) return v.toString()\n        if (v is Number) return "the number " + render(v, false)\n        if (v is String) return "the text \\"$v\\""\n        if (v is List<*>) {\n            var s = "a list with " + v.size + if (v.size == 1) " item" else " items"\n            if (v.isNotEmpty()) s += ": " + v.take(3).joinToString(", ") { describe(it) }\n            if (v.size > 3) s += ", and more"\n            return s\n        }\n        if (v is Set<*>) {\n            val arr = v.toList()\n            var s = "a set with " + arr.size + if (arr.size == 1) " member" else " members"\n            if (arr.isNotEmpty()) s += ": " + arr.take(3).joinToString(", ") { describe(it) }\n            if (arr.size > 3) s += ", and more"\n            return s\n        }\n        if (v is Map<*, *>) {\n            var s = "a record with " + v.size + if (v.size == 1) " key" else " keys"\n            if (v.isNotEmpty()) s += ": " + v.keys.take(3).joinToString(", ")\n            if (v.size > 3) s += ", and more"\n            return s\n        }\n        return "nothing"\n    }\n\n    fun print(vararg args: Any?): Long {\n        Log.d("Roy", args.joinToString(" ") { text(it) })\n        return 1L\n    }\n\n    fun say(vararg args: Any?): Long = print(*args)\n\n    fun warn(msg: Any?): Long {\n        Log.w("Roy", text(msg))\n        return 1L\n    }\n\n    // -- numbers --------------------------------------------------------\n    fun num(v: Any?): Double = when (v) {\n        is Number -> v.toDouble()\n        is String -> v.toDoubleOrNull() ?: 0.0\n        is Boolean -> if (v) 1.0 else 0.0\n        else -> 0.0\n    }\n\n    fun long(v: Any?): Long = when (v) {\n        is Number -> v.toLong()\n        is String -> v.toLongOrNull() ?: 0L\n        is Boolean -> if (v) 1L else 0L\n        else -> 0L\n    }\n\n    fun plus(a: Any?, b: Any?): Any? {\n        if (a is String || b is String) return text(a) + text(b)\n        if (a is Double || b is Double) return num(a) + num(b)\n        return long(a) + long(b)\n    }\n\n    fun minus(a: Any?, b: Any?): Any? = if (a is Double || b is Double) num(a) - num(b) else long(a) - long(b)\n    fun times(a: Any?, b: Any?): Any? = if (a is Double || b is Double) num(a) * num(b) else long(a) * long(b)\n\n    fun div(a: Any?, b: Any?): Any? {\n        val d = num(b)\n        if (d == 0.0) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n        return num(a) / d\n    }\n\n    fun idiv(a: Any?, b: Any?): Any? {\n        val d = long(b)\n        if (d == 0L) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n        return long(a) / d\n    }\n\n    fun mod(a: Any?, b: Any?): Any? {\n        if (a is Double || b is Double) {\n            val d = num(b)\n            if (d == 0.0) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n            return num(a) % d\n        }\n        val d = long(b)\n        if (d == 0L) throw RuntimeException("division by zero\\n  fix: check that the number you divide by is not 0 first")\n        return long(a) % d\n    }\n\n    fun neg(v: Any?): Any? = if (v is Double) -v else -long(v)\n\n    fun eq(a: Any?, b: Any?): Boolean {\n        if (a == null || b == null) return a == b\n        if (a is Number && b is Number) return num(a) == num(b)\n        return a == b\n    }\n\n    fun lt(a: Any?, b: Any?): Boolean = num(a) < num(b)\n    fun gt(a: Any?, b: Any?): Boolean = num(a) > num(b)\n    fun le(a: Any?, b: Any?): Boolean = num(a) <= num(b)\n    fun ge(a: Any?, b: Any?): Boolean = num(a) >= num(b)\n\n    fun truthy(v: Any?): Boolean = when (v) {\n        null -> false\n        is Boolean -> v\n        is Number -> v.toDouble() != 0.0\n        is String -> v.isNotEmpty()\n        is Collection<*> -> v.isNotEmpty()\n        is Map<*, *> -> v.isNotEmpty()\n        else -> true\n    }\n\n    fun abs(v: Any?): Any? = if (v is Double) kotlin.math.abs(v) else kotlin.math.abs(long(v))\n    fun sqrt(v: Any?): Double = kotlin.math.sqrt(num(v))\n    fun floor(v: Any?): Double = kotlin.math.floor(num(v))\n    fun ceil(v: Any?): Double = kotlin.math.ceil(num(v))\n    fun round(v: Any?): Double = kotlin.math.round(num(v))\n    fun pow(a: Any?, b: Any?): Double = Math.pow(num(a), num(b))\n    fun sin(v: Any?): Double = kotlin.math.sin(num(v))\n    fun cos(v: Any?): Double = kotlin.math.cos(num(v))\n    fun tan(v: Any?): Double = kotlin.math.tan(num(v))\n    fun asin(v: Any?): Double = kotlin.math.asin(num(v))\n    fun acos(v: Any?): Double = kotlin.math.acos(num(v))\n    fun atan(v: Any?): Double = kotlin.math.atan(num(v))\n    fun atan2(a: Any?, b: Any?): Double = kotlin.math.atan2(num(a), num(b))\n    fun sinh(v: Any?): Double = kotlin.math.sinh(num(v))\n    fun cosh(v: Any?): Double = kotlin.math.cosh(num(v))\n    fun tanh(v: Any?): Double = kotlin.math.tanh(num(v))\n    fun log(v: Any?): Double = kotlin.math.ln(num(v))\n    fun log2(v: Any?): Double = kotlin.math.log2(num(v))\n    fun exp(v: Any?): Double = kotlin.math.exp(num(v))\n    fun cbrt(v: Any?): Double = kotlin.math.cbrt(num(v))\n    fun hypot(a: Any?, b: Any?): Double = kotlin.math.hypot(num(a), num(b))\n    fun min(a: Any?, b: Any?): Any? = if (a is Double || b is Double) minOf(num(a), num(b)) else minOf(long(a), long(b))\n    fun max(a: Any?, b: Any?): Any? = if (a is Double || b is Double) maxOf(num(a), num(b)) else maxOf(long(a), long(b))\n    fun sign(v: Any?): Long = if (num(v) > 0) 1L else if (num(v) < 0) -1L else 0L\n    fun isNan(v: Any?): Boolean = (v as? Double)?.isNaN() ?: false\n    fun isInf(v: Any?): Boolean = (v as? Double)?.isInfinite() ?: false\n    fun gcd(a: Any?, b: Any?): Long {\n        var x = kotlin.math.abs(long(a))\n        var y = kotlin.math.abs(long(b))\n        while (y != 0L) { val t = x % y; x = y; y = t }\n        return x\n    }\n    fun lcm(a: Any?, b: Any?): Long {\n        val g = gcd(a, b)\n        if (g == 0L) return 0L\n        return kotlin.math.abs(long(a) / g * long(b))\n    }\n    fun clamp(v: Any?, lo: Any?, hi: Any?): Any? {\n        if (v is Double || lo is Double || hi is Double) return num(v).coerceIn(num(lo), num(hi))\n        return long(v).coerceIn(long(lo), long(hi))\n    }\n    fun pi(): Double = kotlin.math.PI\n    fun e(): Double = kotlin.math.E\n\n    // -- lists, dicts, sets ---------------------------------------------\n    fun list(): MutableList<Any?> = mutableListOf()\n    fun dict(): LinkedHashMap<String, Any?> = linkedMapOf()\n    fun ints(n: Any?): MutableList<Long> = MutableList(long(n).toInt().coerceAtLeast(0)) { 0L }\n    fun floats(n: Any?): MutableList<Double> = MutableList(long(n).toInt().coerceAtLeast(0)) { 0.0 }\n    fun strs(n: Any?): MutableList<String> = MutableList(long(n).toInt().coerceAtLeast(0)) { "" }\n    fun bools(n: Any?): MutableList<Boolean> = MutableList(long(n).toInt().coerceAtLeast(0)) { false }\n    fun set(): LinkedHashSet<Any?> = linkedSetOf()\n\n    fun len(v: Any?): Long = when (v) {\n        is String -> v.length.toLong()\n        is Collection<*> -> v.size.toLong()\n        is Map<*, *> -> v.size.toLong()\n        null -> 0L\n        else -> throw RuntimeException("len() needs text, a list or a record")\n    }\n\n    fun at(v: Any?, i: Any?): Any? = when (v) {\n        is String -> {\n            val idx = long(i).toInt()\n            if (idx < 0 || idx >= v.length) throw RuntimeException("index out of range")\n            v[idx].toString()\n        }\n        is List<*> -> {\n            val idx = long(i).toInt()\n            if (idx < 0 || idx >= v.size) throw RuntimeException("index out of range")\n            v[idx]\n        }\n        is Map<*, *> -> {\n            val k = text(i)\n            if (!v.containsKey(k)) throw RuntimeException("no key $k")\n            v[k]\n        }\n        else -> throw RuntimeException("cannot index that value")\n    }\n\n    fun setAt(v: Any?, i: Any?, value: Any?) {\n        when (v) {\n            is MutableList<*> -> {\n                @Suppress("UNCHECKED_CAST")\n                (v as MutableList<Any?>)[long(i).toInt()] = value\n            }\n            is MutableMap<*, *> -> {\n                @Suppress("UNCHECKED_CAST")\n                (v as MutableMap<String, Any?>)[text(i)] = value\n            }\n            else -> throw RuntimeException("cannot store into that value")\n        }\n    }\n\n    fun iter(v: Any?): Iterable<Any?> = when (v) {\n        is Iterable<*> -> @Suppress("UNCHECKED_CAST") (v as Iterable<Any?>)\n        is Map<*, *> -> @Suppress("UNCHECKED_CAST") (v.keys as Iterable<Any?>)\n        is String -> v.map { it.toString() }\n        else -> throw RuntimeException("cannot walk that value")\n    }\n\n    fun range(a: Any?, b: Any? = null, c: Any? = null): List<Long> {\n        val start: Long\n        val end: Long\n        val step: Long\n        if (b == null) { start = 0L; end = long(a); step = 1L } else if (c == null) { start = long(a); end = long(b); step = 1L } else { start = long(a); end = long(b); step = long(c) }\n        if (step == 0L) throw RuntimeException("range() step cannot be zero")\n        val out = mutableListOf<Long>()\n        var i = start\n        if (step > 0) while (i < end) { out.add(i); i += step } else while (i > end) { out.add(i); i += step }\n        return out\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun push(xs: Any?, v: Any?): Long {\n        (xs as MutableList<Any?>).add(v)\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun pop(xs: Any?): Any? {\n        val l = xs as MutableList<Any?>\n        if (l.isEmpty()) throw RuntimeException("pop() on an empty list")\n        return l.removeAt(l.size - 1)\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun insert(xs: Any?, i: Any?, v: Any?): Long {\n        (xs as MutableList<Any?>).add(long(i).toInt(), v)\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun remove(xs: Any?, i: Any?): Any? = (xs as MutableList<Any?>).removeAt(long(i).toInt())\n\n    @Suppress("UNCHECKED_CAST")\n    fun clear(xs: Any?): Long {\n        (xs as MutableList<Any?>).clear()\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun slice(xs: Any?, lo: Any?, hi: Any?): MutableList<Any?> {\n        val l = xs as List<Any?>\n        val a = long(lo).toInt().coerceIn(0, l.size)\n        val b = long(hi).toInt().coerceIn(0, l.size)\n        return if (b <= a) mutableListOf() else l.subList(a, b).toMutableList()\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun concat(a: Any?, b: Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        out.addAll(a as List<Any?>)\n        out.addAll(b as List<Any?>)\n        return out\n    }\n\n    fun indexOf(xs: Any?, v: Any?): Long {\n        if (xs is String) return xs.indexOf(text(v)).toLong()\n        if (xs is List<*>) {\n            var idx = 0\n            for (item in xs) {\n                if (eq(item, v)) return idx.toLong()\n                idx++\n            }\n            return -1L\n        }\n        throw RuntimeException("index_of() needs a list or text")\n    }\n\n    fun containsItem(xs: Any?, v: Any?): Boolean = when (xs) {\n        is String -> xs.contains(text(v))\n        is List<*> -> xs.any { eq(it, v) }\n        is Set<*> -> xs.any { eq(it, v) }\n        else -> false\n    }\n\n    fun has(d: Any?, k: Any?): Boolean = (d as? Map<*, *>)?.containsKey(text(k)) ?: false\n\n    fun get(d: Any?, k: Any?, spare: Any?): Any? {\n        val m = d as? Map<*, *> ?: throw RuntimeException("get() needs a record")\n        return m[text(k)] ?: spare\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun delKey(d: Any?, k: Any?): Long {\n        (d as MutableMap<String, Any?>).remove(text(k))\n        return 1L\n    }\n\n    fun keys(d: Any?): MutableList<Any?> = (d as Map<*, *>).keys.map { it as Any? }.toMutableList()\n    fun keyAt(d: Any?, i: Any?): Any? = keys(d)[long(i).toInt()]\n    fun values(d: Any?): MutableList<Any?> = (d as Map<*, *>).values.map { it as Any? }.toMutableList()\n\n    fun items(d: Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        for ((k, v) in d as Map<*, *>) {\n            val pair = mutableListOf<Any?>(k, v)\n            out.add(pair)\n        }\n        return out\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun merge(a: Any?, b: Any?): Any? {\n        val m = a as MutableMap<String, Any?>\n        for ((k, v) in b as Map<*, *>) m[k.toString()] = v\n        return a\n    }\n\n    fun fromPairs(pairs: Any?): Any? {\n        val out = linkedMapOf<String, Any?>()\n        for (p in pairs as List<*>) {\n            val kv = p as List<*>\n            out[text(kv[0])] = kv[1]\n        }\n        return out\n    }\n\n    fun toPairs(d: Any?): Any? = items(d)\n\n    @Suppress("UNCHECKED_CAST")\n    fun reverse(xs: Any?): Any? {\n        (xs as MutableList<Any?>).reverse()\n        return xs\n    }\n\n    fun minOf(xs: Any?): Any? {\n        val l = xs as List<*>\n        if (l.isEmpty()) throw RuntimeException("min_of() on an empty list")\n        var best: Any? = l[0]\n        for (item in l) if (compareValues(item, best) < 0) best = item\n        return best\n    }\n\n    fun maxOf(xs: Any?): Any? {\n        val l = xs as List<*>\n        if (l.isEmpty()) throw RuntimeException("max_of() on an empty list")\n        var best: Any? = l[0]\n        for (item in l) if (compareValues(item, best) > 0) best = item\n        return best\n    }\n\n    fun sum(xs: Any?): Any? {\n        var totalDouble = 0.0\n        var totalLong = 0L\n        var isDouble = false\n        for (item in xs as List<*>) {\n            if (item is Double) isDouble = true\n            totalDouble += num(item)\n            totalLong += long(item)\n        }\n        return if (isDouble) totalDouble else totalLong\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun sort(xs: Any?): Long {\n        val l = xs as MutableList<Any?>\n        l.sortWith { a, b -> compareValues(a, b) }\n        return 1L\n    }\n\n    private fun compareValues(a: Any?, b: Any?): Int {\n        if (a is Number && b is Number) return num(a).compareTo(num(b))\n        return text(a).compareTo(text(b))\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun add(s: Any?, v: Any?): Long {\n        (s as MutableSet<Any?>).add(v)\n        return 1L\n    }\n\n    @Suppress("UNCHECKED_CAST")\n    fun discard(s: Any?, v: Any?): Long {\n        (s as MutableSet<Any?>).remove(v)\n        return 1L\n    }\n\n    fun union(a: Any?, b: Any?): LinkedHashSet<Any?> {\n        val out = LinkedHashSet<Any?>()\n        out.addAll(a as Set<*>)\n        out.addAll(b as Set<*>)\n        return out\n    }\n\n    fun intersect(a: Any?, b: Any?): LinkedHashSet<Any?> {\n        val out = LinkedHashSet<Any?>()\n        val bs = b as Set<*>\n        for (item in a as Set<*>) if (bs.contains(item)) out.add(item)\n        return out\n    }\n\n    fun diff(a: Any?, b: Any?): LinkedHashSet<Any?> {\n        val out = LinkedHashSet<Any?>()\n        val bs = b as Set<*>\n        for (item in a as Set<*>) if (!bs.contains(item)) out.add(item)\n        return out\n    }\n\n    fun toList(v: Any?): MutableList<Any?> = when (v) {\n        is List<*> -> @Suppress("UNCHECKED_CAST") (v as MutableList<Any?>).toMutableList()\n        is Set<*> -> v.toMutableList()\n        is Map<*, *> -> items(v)\n        is String -> v.map { it.toString() as Any? }.toMutableList()\n        else -> mutableListOf(v)\n    }\n\n    fun map(xs: Any?, f: (Any?) -> Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        for (item in iter(xs)) out.add(f(item))\n        return out\n    }\n\n    fun filter(xs: Any?, f: (Any?) -> Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        for (item in iter(xs)) if (truthy(f(item))) out.add(item)\n        return out\n    }\n\n    fun reduce(xs: Any?, f: (Any?, Any?) -> Any?, init: Any?): Any? {\n        var acc = init\n        for (item in iter(xs)) acc = f(acc, item)\n        return acc\n    }\n\n    fun any(xs: Any?, f: (Any?) -> Any?): Boolean {\n        for (item in iter(xs)) if (truthy(f(item))) return true\n        return false\n    }\n\n    fun all(xs: Any?, f: (Any?) -> Any?): Boolean {\n        for (item in iter(xs)) if (!truthy(f(item))) return false\n        return true\n    }\n\n    fun sortBy(xs: Any?, f: (Any?) -> Any?): Long {\n        @Suppress("UNCHECKED_CAST")\n        (xs as MutableList<Any?>).sortWith { a, b -> compareValues(f(a), f(b)) }\n        return 1L\n    }\n\n    fun groupBy(xs: Any?, f: (Any?) -> Any?): Any? {\n        val out = linkedMapOf<String, Any?>()\n        for (item in iter(xs)) {\n            val k = text(f(item))\n            @Suppress("UNCHECKED_CAST")\n            val bucket = out.getOrPut(k) { mutableListOf<Any?>() } as MutableList<Any?>\n            bucket.add(item)\n        }\n        return out\n    }\n\n    fun zip(a: Any?, b: Any?): MutableList<Any?> {\n        val la = toList(a)\n        val lb = toList(b)\n        val out = mutableListOf<Any?>()\n        val n = minOf(la.size, lb.size)\n        for (i in 0 until n) out.add(mutableListOf<Any?>(la[i], lb[i]))\n        return out\n    }\n\n    fun enumerate(xs: Any?): MutableList<Any?> {\n        val out = mutableListOf<Any?>()\n        var i = 0L\n        for (item in iter(xs)) {\n            out.add(mutableListOf<Any?>(i, item))\n            i++\n        }\n        return out\n    }\n\n    fun first(v: Any?): Any? = at(v, 0L)\n    fun second(v: Any?): Any? {\n        if (v is Number) {\n            val t = Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault())\n            return t.second.toLong()\n        }\n        return at(v, 1L)\n    }\n    fun third(v: Any?): Any? = at(v, 2L)\n\n    fun pair(a: Any?, b: Any?): MutableList<Any?> = mutableListOf(a, b)\n    fun triple(a: Any?, b: Any?, c: Any?): MutableList<Any?> = mutableListOf(a, b, c)\n    fun toTuple(v: Any?): Any? = toList(v)\n\n    // -- text -----------------------------------------------------------\n    fun upper(s: Any?): String = text(s).uppercase()\n    fun lower(s: Any?): String = text(s).lowercase()\n    fun strip(s: Any?): String = text(s).trim()\n    fun trimStart(s: Any?): String = text(s).trimStart()\n    fun trimEnd(s: Any?): String = text(s).trimEnd()\n    fun contains(s: Any?, sub: Any?): Boolean = text(s).contains(text(sub))\n    fun startsWith(s: Any?, sub: Any?): Boolean = text(s).startsWith(text(sub))\n    fun endsWith(s: Any?, sub: Any?): Boolean = text(s).endsWith(text(sub))\n    fun find(s: Any?, sub: Any?): Long = text(s).indexOf(text(sub)).toLong()\n    fun lastIndexOf(s: Any?, sub: Any?): Long = text(s).lastIndexOf(text(sub)).toLong()\n    fun replace(s: Any?, from: Any?, to: Any?): String = text(s).replace(text(from), text(to))\n    fun replaceAll(s: Any?, from: Any?, to: Any?): String = text(s).replace(text(from), text(to))\n    fun substr(s: Any?, start: Any?, length: Any?): String {\n        val t = text(s)\n        val a = long(start).toInt().coerceIn(0, t.length)\n        val b = (a + long(length).toInt()).coerceIn(0, t.length)\n        return if (b <= a) "" else t.substring(a, b)\n    }\n    fun charAt(s: Any?, i: Any?): String {\n        val t = text(s)\n        val idx = long(i).toInt()\n        if (idx < 0 || idx >= t.length) throw RuntimeException("char_at() index out of range")\n        return t[idx].toString()\n    }\n    fun lines(s: Any?): MutableList<Any?> = text(s).split("\\n").map { it as Any? }.toMutableList()\n    fun chars(s: Any?): MutableList<Any?> = text(s).map { it.toString() as Any? }.toMutableList()\n    fun padLeft(s: Any?, n: Any?): String = text(s).padStart(long(n).toInt())\n    fun padRight(s: Any?, n: Any?): String = text(s).padEnd(long(n).toInt())\n    fun countSub(s: Any?, sub: Any?): Long {\n        val t = text(s)\n        val needle = text(sub)\n        if (needle.isEmpty()) return 0L\n        var count = 0L\n        var idx = t.indexOf(needle)\n        while (idx >= 0) { count++; idx = t.indexOf(needle, idx + needle.length) }\n        return count\n    }\n    fun isDigit(s: Any?): Boolean = text(s).all { it.isDigit() } && text(s).isNotEmpty()\n    fun isAlpha(s: Any?): Boolean = text(s).all { it.isLetter() } && text(s).isNotEmpty()\n    fun isSpace(s: Any?): Boolean = text(s).all { it.isWhitespace() } && text(s).isNotEmpty()\n    fun toUpperFirst(s: Any?): String {\n        val t = text(s)\n        if (t.isEmpty()) return t\n        return t[0].uppercaseChar() + t.substring(1)\n    }\n    fun strRepeat(s: Any?, n: Any?): String = text(s).repeat(long(n).toInt().coerceAtLeast(0))\n    fun split(s: Any?, sep: Any?): MutableList<Any?> = text(s).split(text(sep)).map { it as Any? }.toMutableList()\n    fun join(xs: Any?, sep: Any?): String = (xs as List<*>).joinToString(text(sep)) { text(it) }\n    fun box(v: Any?): Any? = v\n\n    // -- conversions ------------------------------------------------------\n    fun toText(v: Any?): String = text(v)\n    fun toInt(v: Any?): Long = when (v) {\n        is Number -> v.toLong()\n        is String -> v.trim().toLongOrNull() ?: throw IllegalStateException("that text is not a whole number, so to_int() cannot use it. Check the text first with is_number(text), and use your own spare value when it is not a number")\n        is Boolean -> if (v) 1L else 0L\n        else -> 0L\n    }\n    fun toFloat(v: Any?): Double = num(v)\n    fun asText(v: Any?): String = text(v)\n    fun asInt(v: Any?): Long = long(v)\n    fun asFloat(v: Any?): Double = num(v)\n    fun asBool(v: Any?): Boolean = truthy(v)\n    fun kindOf(v: Any?): String = when (v) {\n        null -> "nothing"\n        is Boolean -> "bool"\n        is Double -> "float"\n        is Number -> "int"\n        is String -> "str"\n        is List<*> -> "list"\n        is Set<*> -> "set"\n        is Map<*, *> -> "dict"\n        else -> "val"\n    }\n    fun same(a: Any?, b: Any?): Boolean = eq(a, b)\n\n    // -- formatting -------------------------------------------------------\n    private fun groupDigits(intPart: String, indian: Boolean): String {\n        if (intPart.length <= 3) return intPart\n        if (!indian) {\n            val out = StringBuilder()\n            var i = intPart.length\n            var first = true\n            while (i > 0) {\n                val start = maxOf(0, i - 3)\n                if (!first) out.insert(0, ",")\n                out.insert(0, intPart.substring(start, i))\n                first = false\n                i = start\n            }\n            return out.toString()\n        }\n        val last3 = intPart.substring(intPart.length - 3)\n        var rest = intPart.substring(0, intPart.length - 3)\n        val groups = mutableListOf<String>()\n        while (rest.length > 2) {\n            groups.add(0, rest.substring(rest.length - 2))\n            rest = rest.substring(0, rest.length - 2)\n        }\n        if (rest.isNotEmpty()) groups.add(0, rest)\n        groups.add(last3)\n        return groups.joinToString(",")\n    }\n\n    fun format(v: Any?, pat: Any?): String {\n        val p = text(pat)\n        val n = num(v)\n        var dec = -1\n        val dotAt = p.indexOf(".")\n        if (dotAt >= 0) {\n            dec = p.substring(dotAt + 1).toIntOrNull() ?: 10\n            if (dec > 10) dec = 10\n        }\n        if (p.contains("percent")) {\n            if (dec < 0) dec = 0\n            return String.format("%.${dec}f", n * 100) + "%"\n        }\n        if (p.contains("money") || p.contains("rupees")) {\n            val indian = p.contains("rupees")\n            val sym = if (indian) "₹" else "$"\n            if (dec < 0) dec = 2\n            val fixed = String.format("%.${dec}f", kotlin.math.abs(n))\n            val parts = fixed.split(".")\n            val sign = if (n < 0) "-" else ""\n            var out = sign + sym + groupDigits(parts[0], indian)\n            if (dec > 0) out += "." + parts[1]\n            return out\n        }\n        if (p.contains("commas")) {\n            val parts = text(v).split(".")\n            val sign = if (parts[0].startsWith("-")) "-" else ""\n            val intPart = parts[0].removePrefix("-")\n            var out = sign + groupDigits(intPart, false)\n            if (parts.size > 1) out += "." + parts[1]\n            return out\n        }\n        if (p == "date") return Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault()).toLocalDate().toString()\n        if (p == "time") return Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss"))\n        if (p == "datetime") return Instant.ofEpochSecond(long(v)).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))\n        val m = Regex("^(\\\\d+) decimals$").matchEntire(p)\n        if (m != null) return String.format("%.${m.groupValues[1].toInt()}f", n)\n        if (dec >= 0) return String.format("%.${dec}f", n)\n        return text(v)\n    }\n\n    // -- JSON ---------------------------------------------------------------\n    private fun jsonToValue(j: Any?): Any? = when (j) {\n        JSONObject.NULL -> null\n        is JSONObject -> {\n            val out = linkedMapOf<String, Any?>()\n            val keys = j.keys()\n            while (keys.hasNext()) {\n                val k = keys.next()\n                out[k] = jsonToValue(j.get(k))\n            }\n            out\n        }\n        is JSONArray -> {\n            val out = mutableListOf<Any?>()\n            for (i in 0 until j.length()) out.add(jsonToValue(j.get(i)))\n            out\n        }\n        is Number -> if (j is Double || j is Float) j.toDouble() else j.toLong()\n        is Boolean -> j\n        is String -> j\n        else -> j.toString()\n    }\n\n    fun jsonParse(s: Any?): Any? {\n        val t = text(s).trim()\n        return try {\n            if (t.startsWith("{")) jsonToValue(JSONObject(t)) else if (t.startsWith("[")) jsonToValue(JSONArray(t)) else throw RuntimeException("not JSON")\n        } catch (e: Exception) {\n            throw RuntimeException("invalid JSON")\n        }\n    }\n\n    fun jsonText(v: Any?): String = render(v, true)\n    fun jsonOk(s: Any?): Boolean = try {\n        jsonParse(s)\n        true\n    } catch (e: Exception) {\n        false\n    }\n\n    fun jsonPretty(v: Any?): String {\n        val t = text(v).trim()\n        return try {\n            if (t.startsWith("{")) JSONObject(t).toString(2) else if (t.startsWith("[")) JSONArray(t).toString(2) else render(v, true)\n        } catch (e: Exception) {\n            render(v, true)\n        }\n    }\n\n    // -- errors, attempts and checks --------------------------------------\n    fun fail(msg: Any?): Nothing = throw RuntimeException(text(msg))\n\n    fun attempt(f: () -> Any?): Any? {\n        return try {\n            val out = linkedMapOf<String, Any?>()\n            out["ok"] = true\n            out["value"] = f()\n            out["error"] = ""\n            out\n        } catch (e: Exception) {\n            val out = linkedMapOf<String, Any?>()\n            out["ok"] = false\n            out["value"] = null\n            out["error"] = e.message ?: "failed"\n            out\n        }\n    }\n\n    private var checks = 0L\n    private var failures = 0L\n\n    fun check(cond: Any?, label: Any?): Long {\n        if (!truthy(cond)) {\n            Log.e("Roy", "FAIL: " + text(label))\n            failures++\n        } else {\n            checks++\n        }\n        return 1L\n    }\n\n    fun assertEq(a: Any?, b: Any?, label: Any?): Long = check(eq(a, b), label)\n    fun assertTrue(c: Any?, label: Any?): Long = check(truthy(c), label)\n    fun assertThrows(f: () -> Any?, label: Any?): Long {\n        return try {\n            f()\n            check(false, label)\n        } catch (e: Exception) {\n            check(true, label)\n        }\n    }\n\n    fun testSummary(): String = "$checks passed, $failures failed"\n\n    // -- time and arguments -----------------------------------------------\n    fun now(): Long = System.currentTimeMillis() / 1000L\n    fun monotonic(): Double = System.nanoTime() / 1_000_000_000.0\n    fun dateToday(): String = LocalDate.now().toString()\n    fun iso(t: Any?): String = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)\n    fun year(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).year.toLong()\n    fun month(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).monthValue.toLong()\n    fun day(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).dayOfMonth.toLong()\n    fun hour(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).hour.toLong()\n    fun minute(t: Any?): Long = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).minute.toLong()\n    fun weekday(t: Any?): Long = (Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).dayOfWeek.value % 7).toLong()\n    fun timeParts(t: Any?): Any? {\n        val z = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault())\n        val out = linkedMapOf<String, Any?>()\n        out["year"] = z.year.toLong()\n        out["month"] = z.monthValue.toLong()\n        out["day"] = z.dayOfMonth.toLong()\n        out["hour"] = z.hour.toLong()\n        out["minute"] = z.minute.toLong()\n        out["second"] = z.second.toLong()\n        out["weekday"] = (z.dayOfWeek.value % 7).toLong()\n        return out\n    }\n    fun addSeconds(t: Any?, n: Any?): Long = long(t) + long(n)\n    fun diffSeconds(a: Any?, b: Any?): Long = long(a) - long(b)\n    fun fromIso(s: Any?): Long = Instant.parse(text(s)).epochSecond\n    fun formatTime(t: Any?, fmt: Any?): String = Instant.ofEpochSecond(long(t)).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(text(fmt)))\n    fun parseTime(s: Any?, fmt: Any?): Long {\n        return try {\n            LocalDate.parse(text(s), DateTimeFormatter.ofPattern(text(fmt))).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()\n        } catch (e: Exception) {\n            0L\n        }\n    }\n\n    // -- random -------------------------------------------------------------\n    private var rng = Random(System.nanoTime())\n    fun seed(n: Any?): Long {\n        rng = Random(long(n))\n        return 1L\n    }\n    fun randFloat(): Double = rng.nextDouble()\n    fun randInt(lo: Any?, hi: Any?): Long {\n        val a = long(lo)\n        val b = long(hi)\n        if (b <= a) return a\n        return a + rng.nextLong(b - a)\n    }\n    fun randBool(): Boolean = rng.nextBoolean()\n    fun choice(xs: Any?): Any? {\n        val l = toList(xs)\n        if (l.isEmpty()) throw RuntimeException("choice() on an empty list")\n        return l[rng.nextInt(l.size)]\n    }\n    @Suppress("UNCHECKED_CAST")\n    fun shuffle(xs: Any?): Long {\n        (xs as MutableList<Any?>).shuffle(rng)\n        return 1L\n    }\n    fun sample(xs: Any?, n: Any?): MutableList<Any?> {\n        val l = toList(xs).toMutableList()\n        l.shuffle(rng)\n        return l.take(long(n).toInt().coerceIn(0, l.size)).toMutableList()\n    }\n    fun uuid(): String = UUID.randomUUID().toString()\n\n    // -- digests and password hashing -------------------------------------\n    // SHA-256, HMAC-SHA256 and PBKDF2-HMAC-SHA256 from the Java standard\n    // library. The answers match the C version exactly, including the\n    // stored form pbkdf2-sha256$100000$<salt>$<key>. PBKDF2 is built\n    // from Mac directly, so it works on every API level the app runs on,\n    // not only on API 26 and newer, where the PBKDF2 factory arrived.\n    fun sha256Hex(s: Any?): String {\n        val digest = java.security.MessageDigest.getInstance("SHA-256")\n        return hexEncode(digest.digest(text(s).toByteArray(Charsets.UTF_8)))\n    }\n    fun hmacSha256Hex(key: Any?, msg: Any?): String {\n        return hexEncode(hmacBytes(text(key).toByteArray(Charsets.UTF_8), text(msg).toByteArray(Charsets.UTF_8)))\n    }\n    fun passwordHash(pw: Any?): String {\n        val salt = ByteArray(16)\n        java.security.SecureRandom().nextBytes(salt)\n        val dk = pbkdf2(text(pw), salt, 100000)\n        return "pbkdf2-sha256\\$100000\\$" + hexEncode(salt) + "\\$" + hexEncode(dk)\n    }\n    fun passwordCheck(pw: Any?, stored: Any?): Boolean {\n        val parts = text(stored).split("$")\n        if (parts.size != 4 || parts[0] != "pbkdf2-sha256") return false\n        val iters = parts[1].toIntOrNull() ?: return false\n        if (iters < 1 || iters > 10000000) return false\n        if (parts[2].length != 32 || parts[3].length != 64) return false\n        val salt = try { hexDecode(parts[2]) } catch (e: Exception) { return false }\n        val want = try { hexDecode(parts[3]) } catch (e: Exception) { return false }\n        val got = pbkdf2(text(pw), salt, iters)\n        return java.security.MessageDigest.isEqual(got, want)\n    }\n\n    // -- SHA-512 and Ed25519 -------------------------------------------------\n    // SHA-512 and the field arithmetic come from the Java standard library\n    // (MessageDigest and BigInteger), so the answers match the C and\n    // JavaScript versions exactly. All values cross as lower case hex\n    // text, never as raw bytes. A malformed input gives back "" for a\n    // text result and false for verify, never a panic.\n    fun sha512Hex(s: Any?): String {\n        val digest = java.security.MessageDigest.getInstance("SHA-512")\n        return hexEncode(digest.digest(text(s).toByteArray(Charsets.UTF_8)))\n    }\n    fun sha256FileHex(path: Any?): String {\n        // The SHA-256 of a file\'s raw bytes, or "" when it cannot be read.\n        return try {\n            val digest = java.security.MessageDigest.getInstance("SHA-256")\n            hexEncode(digest.digest(java.io.File(text(path)).readBytes()))\n        } catch (e: Exception) {\n            ""\n        }\n    }\n    private fun edHexDecodeStrict(s: String): ByteArray? {\n        if (s.length % 2 != 0 || !s.matches(Regex("[0-9a-fA-F]*"))) return null\n        val out = ByteArray(s.length / 2)\n        for (i in out.indices) out[i] = s.substring(2 * i, 2 * i + 2).toInt(16).toByte()\n        return out\n    }\n    private fun edLeBytes(n: java.math.BigInteger, len: Int): ByteArray {\n        val be = n.toByteArray()\n        val stripped = if (be.size > 1 && be[0] == 0.toByte()) be.copyOfRange(1, be.size) else be\n        val out = ByteArray(len)\n        for (i in stripped.indices) out[i] = stripped[stripped.size - 1 - i]\n        return out\n    }\n    private fun edIntFromLE(b: ByteArray): java.math.BigInteger =\n        java.math.BigInteger(1, b.reversedArray())\n    private fun edConcat(vararg parts: ByteArray): ByteArray {\n        val out = ByteArray(parts.sumOf { it.size })\n        var o = 0\n        for (p in parts) { p.copyInto(out, o); o += p.size }\n        return out\n    }\n    private fun edSha512(b: ByteArray): ByteArray =\n        java.security.MessageDigest.getInstance("SHA-512").digest(b)\n    private fun edSha256(b: ByteArray): ByteArray =\n        java.security.MessageDigest.getInstance("SHA-256").digest(b)\n    // ---- Ed25519, extended coordinates (X:Y:T:Z), a = -1 -------------------\n    private val edQ = java.math.BigInteger.ONE.shiftLeft(255)\n        .subtract(java.math.BigInteger.valueOf(19))\n    private val edL = java.math.BigInteger.ONE.shiftLeft(252)\n        .add(java.math.BigInteger("27742317777372353535851937790883648493"))\n    private val edD = java.math.BigInteger.valueOf(-121665)\n        .multiply(java.math.BigInteger.valueOf(121666).modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)).mod(edQ)\n    private val edI = java.math.BigInteger.TWO\n        .modPow(edQ.subtract(java.math.BigInteger.ONE).divide(java.math.BigInteger.valueOf(4)), edQ)\n    private data class EdPoint(val X: java.math.BigInteger, val Y: java.math.BigInteger,\n        val T: java.math.BigInteger, val Z: java.math.BigInteger)\n    private fun edXrecover(y: java.math.BigInteger): java.math.BigInteger? {\n        val xx = y.multiply(y).subtract(java.math.BigInteger.ONE).multiply(\n            edD.multiply(y).multiply(y).add(java.math.BigInteger.ONE)\n                .modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)).mod(edQ)\n        var x = xx.modPow(edQ.add(java.math.BigInteger.valueOf(3)).divide(java.math.BigInteger.valueOf(8)), edQ)\n        if (x.multiply(x).mod(edQ) != xx) x = x.multiply(edI).mod(edQ)\n        if (x.multiply(x).mod(edQ) != xx) return null\n        if (x.testBit(0)) x = edQ.subtract(x)\n        return x\n    }\n    private val edBy = java.math.BigInteger.valueOf(4)\n        .multiply(java.math.BigInteger.valueOf(5).modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)).mod(edQ)\n    private val edBx = edXrecover(edBy)!!\n    private val edB = EdPoint(edBx, edBy, edBx.multiply(edBy).mod(edQ), java.math.BigInteger.ONE)\n    private fun edGeAdd(p: EdPoint, q: EdPoint): EdPoint {\n        val A = p.X.multiply(q.X).mod(edQ)\n        val Bb = p.Y.multiply(q.Y).mod(edQ)\n        val C = p.T.multiply(edD).mod(edQ).multiply(q.T).mod(edQ)\n        val Dd = p.Z.multiply(q.Z).mod(edQ)\n        val E = p.X.add(p.Y).mod(edQ).multiply(q.X.add(q.Y).mod(edQ)).mod(edQ).subtract(A).subtract(Bb).mod(edQ)\n        val F = Dd.subtract(C).mod(edQ)\n        val G = Dd.add(C).mod(edQ)\n        val H = Bb.add(A).mod(edQ)\n        return EdPoint(E.multiply(F).mod(edQ), G.multiply(H).mod(edQ),\n            E.multiply(H).mod(edQ), F.multiply(G).mod(edQ))\n    }\n    private fun edGeDouble(p: EdPoint): EdPoint {\n        val A = p.X.multiply(p.X).mod(edQ)\n        val Bb = p.Y.multiply(p.Y).mod(edQ)\n        val C = java.math.BigInteger.TWO.multiply(p.Z.multiply(p.Z).mod(edQ)).mod(edQ)\n        val Dd = edQ.subtract(A).mod(edQ)\n        val E = p.X.add(p.Y).mod(edQ).multiply(p.X.add(p.Y).mod(edQ)).mod(edQ).subtract(A).subtract(Bb).mod(edQ)\n        val G = Dd.add(Bb).mod(edQ)\n        val F = G.subtract(C).mod(edQ)\n        val H = Dd.subtract(Bb).mod(edQ)\n        return EdPoint(E.multiply(F).mod(edQ), G.multiply(H).mod(edQ),\n            E.multiply(H).mod(edQ), F.multiply(G).mod(edQ))\n    }\n    private fun edGeScalarmult(p: EdPoint, scalar: ByteArray): EdPoint {\n        var q = EdPoint(java.math.BigInteger.ZERO, java.math.BigInteger.ONE,\n            java.math.BigInteger.ZERO, java.math.BigInteger.ONE)\n        for (i in 254 downTo 0) {\n            q = edGeDouble(q)\n            if ((scalar[i / 8].toInt() shr (i % 8)) and 1 == 1) q = edGeAdd(q, p)\n        }\n        return q\n    }\n    private fun edGeAffine(p: EdPoint): Pair<java.math.BigInteger, java.math.BigInteger> {\n        val inv = p.Z.modPow(edQ.subtract(java.math.BigInteger.TWO), edQ)\n        return Pair(p.X.multiply(inv).mod(edQ), p.Y.multiply(inv).mod(edQ))\n    }\n    private fun edGeEncode(p: EdPoint): ByteArray {\n        val (x, y) = edGeAffine(p)\n        val out = edLeBytes(y, 32)\n        if (x.testBit(0)) out[31] = (out[31].toInt() or 0x80).toByte()\n        return out\n    }\n    private fun edGeDecode(bytes: ByteArray): EdPoint? {\n        val b = bytes.copyOf()\n        val sign = (b[31].toInt() shr 7) and 1\n        b[31] = (b[31].toInt() and 0x7f).toByte()\n        val y = edIntFromLE(b)\n        if (y >= edQ) return null\n        var x = edXrecover(y) ?: return null\n        if ((if (x.testBit(0)) 1 else 0) != sign) x = edQ.subtract(x)\n        val lhs = edQ.subtract(x.multiply(x)).add(y.multiply(y)).subtract(java.math.BigInteger.ONE)\n            .subtract(edD.multiply(x).multiply(x).multiply(y).multiply(y)).mod(edQ)\n        if (lhs != java.math.BigInteger.ZERO) return null\n        return EdPoint(x, y, x.multiply(y).mod(edQ), java.math.BigInteger.ONE)\n    }\n    private fun edClamp(h32: ByteArray): ByteArray {\n        val a = h32.copyOf()\n        a[0] = (a[0].toInt() and 248).toByte()\n        a[31] = (a[31].toInt() and 127).toByte()\n        a[31] = (a[31].toInt() or 64).toByte()\n        return a\n    }\n    fun ed25519NewSeed(): String {\n        // Fresh operating system entropy, never the seeded generator.\n        val b = ByteArray(32)\n        java.security.SecureRandom().nextBytes(b)\n        return hexEncode(b)\n    }\n    fun ed25519Publickey(seed: Any?): String {\n        val sd = edHexDecodeStrict(text(seed)) ?: return ""\n        if (sd.size != 32) return ""\n        val h = edSha512(sd)\n        val a = edClamp(h.copyOfRange(0, 32))\n        return hexEncode(edGeEncode(edGeScalarmult(edB, a)))\n    }\n    fun ed25519Sign(seed: Any?, msg: Any?): String {\n        val sd = edHexDecodeStrict(text(seed)) ?: return ""\n        if (sd.size != 32) return ""\n        val h = edSha512(sd)\n        val a = edClamp(h.copyOfRange(0, 32))\n        val pk = edGeEncode(edGeScalarmult(edB, a))\n        val mb = text(msg).toByteArray(Charsets.UTF_8)\n        val r = edIntFromLE(edSha512(edConcat(h.copyOfRange(32, 64), mb))).mod(edL)\n        val renc = edGeEncode(edGeScalarmult(edB, edLeBytes(r, 32)))\n        val k = edIntFromLE(edSha512(edConcat(renc, pk, mb))).mod(edL)\n        val s = r.add(k.multiply(edIntFromLE(a))).mod(edL)\n        return hexEncode(edConcat(renc, edLeBytes(s, 32)))\n    }\n    fun ed25519Verify(pk: Any?, msg: Any?, sig: Any?): Boolean {\n        val pkB = edHexDecodeStrict(text(pk)) ?: return false\n        val sigB = edHexDecodeStrict(text(sig)) ?: return false\n        if (pkB.size != 32 || sigB.size != 64) return false\n        val R = edGeDecode(sigB.copyOfRange(0, 32)) ?: return false\n        val A = edGeDecode(pkB) ?: return false\n        val s = edIntFromLE(sigB.copyOfRange(32, 64))\n        if (s >= edL) return false\n        val mb = text(msg).toByteArray(Charsets.UTF_8)\n        val k = edIntFromLE(edSha512(edConcat(sigB.copyOfRange(0, 32), pkB, mb))).mod(edL)\n        val sb = edGeScalarmult(edB, sigB.copyOfRange(32, 64))\n        val ha = edGeScalarmult(A, edLeBytes(k, 32))\n        return edGeAffine(sb) == edGeAffine(edGeAdd(R, ha))\n    }\n    fun ed25519Fingerprint(pk: Any?): String {\n        val pkB = edHexDecodeStrict(text(pk)) ?: return ""\n        if (pkB.size != 32) return ""\n        return hexEncode(edSha256(pkB)).substring(0, 12)\n    }\n\n    // -- ChaCha20-Poly1305 encryption --------------------------------------\n    // ChaCha20-Poly1305 (RFC 8439) with empty AAD, written in pure Kotlin\n    // so it works on every API level, not only on API 28 and newer, where\n    // the platform ChaCha20 cipher arrived. The answers match the C and\n    // JavaScript versions exactly, including the one line shape\n    // chacha20-poly1305$<nonce>$<ciphertext>$<tag>. Poly1305 uses 26 bit\n    // limbs, like the C version, so every product fits in a Long.\n    private fun le32(b: ByteArray, off: Int): Int {\n        return (b[off].toInt() and 0xff) or ((b[off + 1].toInt() and 0xff) shl 8) or\n            ((b[off + 2].toInt() and 0xff) shl 16) or ((b[off + 3].toInt() and 0xff) shl 24)\n    }\n    private fun chachaBlock(key: ByteArray, counter: Int, nonce: ByteArray): ByteArray {\n        val st = IntArray(16)\n        st[0] = 0x61707865; st[1] = 0x3320646e; st[2] = 0x79622d32; st[3] = 0x6b206574\n        for (i in 0 until 8) st[4 + i] = le32(key, i * 4)\n        st[12] = counter\n        for (i in 0 until 3) st[13 + i] = le32(nonce, i * 4)\n        val w = st.copyOf()\n        fun qr(a: Int, b: Int, c: Int, d: Int) {\n            w[a] = w[a] + w[b]; w[d] = (w[d] xor w[a]).rotateLeft(16)\n            w[c] = w[c] + w[d]; w[b] = (w[b] xor w[c]).rotateLeft(12)\n            w[a] = w[a] + w[b]; w[d] = (w[d] xor w[a]).rotateLeft(8)\n            w[c] = w[c] + w[d]; w[b] = (w[b] xor w[c]).rotateLeft(7)\n        }\n        repeat(10) {\n            qr(0, 4, 8, 12); qr(1, 5, 9, 13); qr(2, 6, 10, 14); qr(3, 7, 11, 15)\n            qr(0, 5, 10, 15); qr(1, 6, 11, 12); qr(2, 7, 8, 13); qr(3, 4, 9, 14)\n        }\n        val out = ByteArray(64)\n        for (i in 0 until 16) {\n            val v = w[i] + st[i]\n            out[i * 4] = v.toByte(); out[i * 4 + 1] = (v shr 8).toByte()\n            out[i * 4 + 2] = (v shr 16).toByte(); out[i * 4 + 3] = (v shr 24).toByte()\n        }\n        return out\n    }\n    private fun chachaXor(key: ByteArray, nonce: ByteArray, counter: Int, data: ByteArray): ByteArray {\n        val out = ByteArray(data.size)\n        var off = 0\n        var ctr = counter\n        while (off < data.size) {\n            val block = chachaBlock(key, ctr, nonce)\n            ctr += 1\n            val n = minOf(64, data.size - off)\n            for (i in 0 until n) out[off + i] = (data[off + i].toInt() xor block[i].toInt()).toByte()\n            off += n\n        }\n        return out\n    }\n    private fun poly1305Mac(key: ByteArray, msg: ByteArray): ByteArray {\n        val t0 = le32(key, 0).toLong() and 0xffffffffL\n        val t1 = le32(key, 4).toLong() and 0xffffffffL\n        val t2 = le32(key, 8).toLong() and 0xffffffffL\n        val t3 = le32(key, 12).toLong() and 0xffffffffL\n        val r0 = t0 and 0x3ffffffL\n        val r1 = ((t0 shr 26) or (t1 shl 6)) and 0x3ffff03L\n        val r2 = ((t1 shr 20) or (t2 shl 12)) and 0x3ffc0ffL\n        val r3 = ((t2 shr 14) or (t3 shl 18)) and 0x3f03fffL\n        val r4 = (t3 shr 8) and 0x00fffffL\n        val s1 = r1 * 5; val s2 = r2 * 5; val s3 = r3 * 5; val s4 = r4 * 5\n        var h0 = 0L; var h1 = 0L; var h2 = 0L; var h3 = 0L; var h4 = 0L\n        var off = 0\n        while (off < msg.size) {\n            val len = minOf(16, msg.size - off)\n            val block = ByteArray(16)\n            msg.copyInto(block, 0, off, off + len)\n            if (len < 16) block[len] = 1\n            val b0 = le32(block, 0).toLong() and 0xffffffffL\n            val b1 = le32(block, 4).toLong() and 0xffffffffL\n            val b2 = le32(block, 8).toLong() and 0xffffffffL\n            val b3 = le32(block, 12).toLong() and 0xffffffffL\n            h0 += b0 and 0x3ffffffL\n            h1 += ((b0 shr 26) or (b1 shl 6)) and 0x3ffffffL\n            h2 += ((b1 shr 20) or (b2 shl 12)) and 0x3ffffffL\n            h3 += ((b2 shr 14) or (b3 shl 18)) and 0x3ffffffL\n            h4 += (b3 shr 8) and 0x3ffffffL\n            if (len == 16) h4 += 1L shl 24\n            val d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1\n            val d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2\n            val d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3\n            val d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4\n            val d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0\n            var c = d0 shr 26; h0 = d0 and 0x3ffffffL\n            val e1 = d1 + c; c = e1 shr 26; h1 = e1 and 0x3ffffffL\n            val e2 = d2 + c; c = e2 shr 26; h2 = e2 and 0x3ffffffL\n            val e3 = d3 + c; c = e3 shr 26; h3 = e3 and 0x3ffffffL\n            val e4 = d4 + c; c = e4 shr 26; h4 = e4 and 0x3ffffffL\n            h0 += c * 5; c = h0 shr 26; h0 = h0 and 0x3ffffffL; h1 += c\n            off += len\n        }\n        var c = h1 shr 26; h1 = h1 and 0x3ffffffL; h2 += c\n        c = h2 shr 26; h2 = h2 and 0x3ffffffL; h3 += c\n        c = h3 shr 26; h3 = h3 and 0x3ffffffL; h4 += c\n        c = h4 shr 26; h4 = h4 and 0x3ffffffL; h0 += c * 5\n        c = h0 shr 26; h0 = h0 and 0x3ffffffL; h1 += c\n        val g0v = h0 + 5; c = g0v shr 26; val g0 = g0v and 0x3ffffffL\n        val g1v = h1 + c; c = g1v shr 26; val g1 = g1v and 0x3ffffffL\n        val g2v = h2 + c; c = g2v shr 26; val g2 = g2v and 0x3ffffffL\n        val g3v = h3 + c; c = g3v shr 26; val g3 = g3v and 0x3ffffffL\n        val g4 = h4 + c - (1L shl 26)\n        val mask = if ((g4 shr 63) != 0L) 0L else -1L\n        h0 = (h0 and mask.inv()) or (g0 and mask)\n        h1 = (h1 and mask.inv()) or (g1 and mask)\n        h2 = (h2 and mask.inv()) or (g2 and mask)\n        h3 = (h3 and mask.inv()) or (g3 and mask)\n        h4 = (h4 and mask.inv()) or (g4 and mask)\n        val w0 = ((h0 or (h1 shl 26)) and 0xffffffffL).toInt()\n        val w1 = (((h1 shr 6) or (h2 shl 20)) and 0xffffffffL).toInt()\n        val w2 = (((h2 shr 12) or (h3 shl 14)) and 0xffffffffL).toInt()\n        val w3 = (((h3 shr 18) or (h4 shl 8)) and 0xffffffffL).toInt()\n        val p0 = le32(key, 16); val p1 = le32(key, 20); val p2 = le32(key, 24); val p3 = le32(key, 28)\n        var s = (w0.toLong() and 0xffffffffL) + (p0.toLong() and 0xffffffffL)\n        val o0 = s.toInt(); var carry = s shr 32\n        s = (w1.toLong() and 0xffffffffL) + (p1.toLong() and 0xffffffffL) + carry\n        val o1 = s.toInt(); carry = s shr 32\n        s = (w2.toLong() and 0xffffffffL) + (p2.toLong() and 0xffffffffL) + carry\n        val o2 = s.toInt(); carry = s shr 32\n        s = (w3.toLong() and 0xffffffffL) + (p3.toLong() and 0xffffffffL) + carry\n        val o3 = s.toInt()\n        val out = ByteArray(16)\n        for (i in 0 until 4) {\n            val w = when (i) { 0 -> o0; 1 -> o1; 2 -> o2; else -> o3 }\n            out[i * 4] = w.toByte(); out[i * 4 + 1] = (w shr 8).toByte()\n            out[i * 4 + 2] = (w shr 16).toByte(); out[i * 4 + 3] = (w shr 24).toByte()\n        }\n        return out\n    }\n    private fun chachaPolyEncrypt(key: ByteArray, nonce: ByteArray, pt: ByteArray): Pair<ByteArray, ByteArray> {\n        val block0 = chachaBlock(key, 0, nonce)\n        val polyKey = block0.copyOfRange(0, 32)\n        val ct = chachaXor(key, nonce, 1, pt)\n        val padded = ((ct.size + 15) / 16) * 16\n        val msg = ByteArray(padded + 16)\n        ct.copyInto(msg)\n        var n = ct.size.toLong()\n        for (i in 0 until 8) { msg[padded + 8 + i] = (n and 0xff).toByte(); n = n shr 8 }\n        return Pair(ct, poly1305Mac(polyKey, msg))\n    }\n    private fun chachaPolyDecrypt(key: ByteArray, nonce: ByteArray, ct: ByteArray, tag: ByteArray): ByteArray? {\n        val block0 = chachaBlock(key, 0, nonce)\n        val polyKey = block0.copyOfRange(0, 32)\n        val padded = ((ct.size + 15) / 16) * 16\n        val msg = ByteArray(padded + 16)\n        ct.copyInto(msg)\n        var n = ct.size.toLong()\n        for (i in 0 until 8) { msg[padded + 8 + i] = (n and 0xff).toByte(); n = n shr 8 }\n        val expect = poly1305Mac(polyKey, msg)\n        if (!java.security.MessageDigest.isEqual(expect, tag)) return null\n        return chachaXor(key, nonce, 1, ct)\n    }\n    private fun parseHexKey(s: String): ByteArray? {\n        if (s.length != 64 || !s.all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return null\n        return try { hexDecode(s) } catch (e: Exception) { null }\n    }\n    fun chachaKey(): String {\n        val key = ByteArray(32)\n        java.security.SecureRandom().nextBytes(key)\n        return hexEncode(key)\n    }\n    fun chachaEncrypt(keyHex: Any?, text: Any?): String {\n        val key = parseHexKey(text(keyHex)) ?: return ""\n        val nonce = ByteArray(12)\n        java.security.SecureRandom().nextBytes(nonce)\n        val pt = text(text).toByteArray(Charsets.UTF_8)\n        val (ct, tag) = chachaPolyEncrypt(key, nonce, pt)\n        return "chacha20-poly1305$" + hexEncode(nonce) + "$" + hexEncode(ct) + "$" + hexEncode(tag)\n    }\n    fun chachaDecrypt(keyHex: Any?, data: Any?): String {\n        val key = parseHexKey(text(keyHex)) ?: return ""\n        val parts = text(data).split("$")\n        if (parts.size != 4 || parts[0] != "chacha20-poly1305") return ""\n        if (parts[1].length != 24 || parts[3].length != 32 || parts[2].length % 2 != 0) return ""\n        if (!parts[1].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return ""\n        if (!parts[2].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return ""\n        if (!parts[3].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' || it in \'A\'..\'F\' }) return ""\n        val nonce = try { hexDecode(parts[1]) } catch (e: Exception) { return "" }\n        val ct = try { hexDecode(parts[2]) } catch (e: Exception) { return "" }\n        val tag = try { hexDecode(parts[3]) } catch (e: Exception) { return "" }\n        val pt = chachaPolyDecrypt(key, nonce, ct, tag) ?: return ""\n        return String(pt, Charsets.UTF_8)\n    }\n    fun passwordKey(pw: Any?, salt: Any?): String {\n        return hexEncode(pbkdf2(text(pw), text(salt).toByteArray(Charsets.UTF_8), 100000))\n    }\n\n    // -- a small in-memory store ------------------------------------------\n    // store() keeps a value under a name for the life of the program, and\n    // recall() reads it back, or nothing when nothing was stored. A ui_\n    // app keeps its state here, because a button handler cannot see a\n    // top level name.\n    private val storeMap = mutableMapOf<String, Any?>()\n    fun store(key: Any?, value: Any?): Long {\n        storeMap[text(key)] = value\n        return 1L\n    }\n    fun recall(key: Any?): Any? = storeMap[text(key)]\n\n    // -- signed tokens ------------------------------------------------------\n    // A token is one line, v1$<seconds>$<subject>$<hmac>, signed with\n    // HMAC-SHA256 over "<kind>:<subject>:<seconds>". The kind is "csrf"\n    // or "session", so one kind can never be replayed as the other.\n    private fun authEscape(s: String): String {\n        val out = StringBuilder(s.length * 3)\n        for (c in s) {\n            if (c == \'%\') out.append("%25")\n            else if (c == \'$\') out.append("%24")\n            else out.append(c)\n        }\n        return out.toString()\n    }\n    private fun authUnescape(s: String): String? {\n        val out = StringBuilder(s.length)\n        var i = 0\n        while (i < s.length) {\n            if (s[i] == \'%\') {\n                if (i + 2 >= s.length) return null\n                if (s[i + 1] == \'2\' && s[i + 2] == \'5\') { out.append(\'%\'); i += 3 }\n                else if (s[i + 1] == \'2\' && s[i + 2] == \'4\') { out.append(\'$\'); i += 3 }\n                else return null\n            } else {\n                out.append(s[i])\n                i += 1\n            }\n        }\n        return out.toString()\n    }\n    private fun authMake(kind: String, secret: Any?, subject: Any?): String {\n        val ts = now()\n        val mac = hmacSha256Hex(secret, kind + ":" + text(subject) + ":" + ts)\n        return "v1$" + ts + "$" + authEscape(text(subject)) + "$" + mac\n    }\n    private fun authSubject(token: Any?, kind: String, secret: Any?, expect: String, maxAge: Any?): String? {\n        val t = text(token)\n        val parts = t.split("$")\n        if (parts.size != 4 || parts[0] != "v1") return null\n        val tsStr = parts[1]\n        if (tsStr.isEmpty() || !tsStr.all { it in \'0\'..\'9\' }) return null\n        val ts = tsStr.toLongOrNull() ?: return null\n        if (parts[3].length != 64 || !parts[3].all { it in \'0\'..\'9\' || it in \'a\'..\'f\' }) return null\n        val age = (maxAge as? Number)?.toLong() ?: text(maxAge).toLongOrNull() ?: return null\n        if (age < 0) return null\n        val cur = now()\n        if (ts > cur || cur - ts > age) return null\n        val subject = authUnescape(parts[2]) ?: return null\n        if (expect.isNotEmpty() && expect != subject) return null\n        val mac = hmacSha256Hex(secret, kind + ":" + subject + ":" + tsStr)\n        if (!java.security.MessageDigest.isEqual(mac.toByteArray(Charsets.UTF_8), parts[3].toByteArray(Charsets.UTF_8))) return null\n        return subject\n    }\n    fun csrfToken(secret: Any?, session: Any?): String = authMake("csrf", secret, session)\n    fun csrfCheck(token: Any?, secret: Any?, session: Any?, maxAge: Any?): Boolean {\n        if (text(session).isEmpty()) return false\n        return authSubject(token, "csrf", secret, text(session), maxAge) != null\n    }\n    fun sessionNew(secret: Any?, user: Any?): String = authMake("session", secret, user)\n    fun sessionUser(token: Any?, secret: Any?, maxAge: Any?): String {\n        return authSubject(token, "session", secret, "", maxAge) ?: ""\n    }\n    fun sessionValid(token: Any?, secret: Any?, maxAge: Any?): Boolean {\n        return authSubject(token, "session", secret, "", maxAge) != null\n    }\n    private fun hexEncode(bytes: ByteArray): String {\n        val out = StringBuilder(bytes.size * 2)\n        for (b in bytes) out.append(String.format("%02x", b.toInt() and 0xff))\n        return out.toString()\n    }\n    private fun hexDecode(hex: String): ByteArray {\n        require(hex.length % 2 == 0) { "hex text must have an even length" }\n        val out = ByteArray(hex.length / 2)\n        for (i in out.indices) out[i] = hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()\n        return out\n    }\n    private fun hmacBytes(keyBytes: ByteArray, msg: ByteArray): ByteArray {\n        val mac = javax.crypto.Mac.getInstance("HmacSHA256")\n        mac.init(javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"))\n        return mac.doFinal(msg)\n    }\n    private fun pbkdf2(pw: String, salt: ByteArray, iters: Int): ByteArray {\n        val keyBytes = pw.toByteArray(Charsets.UTF_8)\n        val msg = salt + byteArrayOf(0, 0, 0, 1)\n        var u = hmacBytes(keyBytes, msg)\n        val t = u.copyOf()\n        for (j in 1 until iters) {\n            u = hmacBytes(keyBytes, u)\n            for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte()\n        }\n        return t\n    }\n\n    // -- misc ---------------------------------------------------------------\n    fun copy(v: Any?): Any? = when (v) {\n        is List<*> -> v.map { copy(it) }.toMutableList()\n        is Map<*, *> -> {\n            val out = linkedMapOf<String, Any?>()\n            for ((k, item) in v) out[k.toString()] = copy(item)\n            out\n        }\n        is Set<*> -> v.map { copy(it) }.toCollection(LinkedHashSet())\n        else -> v\n    }\n    fun memoryUsed(): Long = Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()\n    fun platform(): String = "android"\n    fun envVar(k: Any?): String = System.getenv(text(k)) ?: ""\n    fun runCommand(cmd: Any?): Any? {\n        // A shell command, run and waited for. Gives back a record\n        // with code, out and err, like the C version. Each stream\n        // is read on its own thread, so a command that writes a\n        // lot to both cannot deadlock.\n        return try {\n            val proc = ProcessBuilder("/bin/sh", "-c", text(cmd)).start()\n            var out = ""\n            var err = ""\n            val tOut = Thread { out = proc.inputStream.readBytes().toString(Charsets.UTF_8) }\n            val tErr = Thread { err = proc.errorStream.readBytes().toString(Charsets.UTF_8) }\n            tOut.start()\n            tErr.start()\n            val code = proc.waitFor()\n            tOut.join()\n            tErr.join()\n            linkedMapOf("code" to code.toLong(), "out" to out, "err" to err)\n        } catch (e: Exception) {\n            linkedMapOf("code" to -1L, "out" to "", "err" to (e.message ?: "could not run that command"))\n        }\n    }\n    fun sleep(n: Any?): Long {\n        Thread.sleep(long(n) * 1000L)\n        return 1L\n    }\n    fun parseInt(s: Any?): Long = toInt(s)\n    fun parseFloat(s: Any?): Double = toFloat(s)\n    fun isNumber(s: Any?): Boolean = text(s).trim().toDoubleOrNull() != null\n    fun urlEncode(s: Any?): String = java.net.URLEncoder.encode(text(s), "UTF-8")\n    fun urlDecode(s: Any?): String = java.net.URLDecoder.decode(text(s).replace("+", "%2B"), "UTF-8")\n}\n\n// The screen itself. Every ui_ builtin in Roy is a call on this\n// object. Views are built as the program runs, on the main thread,\n// with plain Android views, no WebView anywhere. Fields are kept by\n// name, because a Roy recipe cannot see a top level name: a button\n// handler reads the form with ui_value("name"), not with a variable\n// it cannot reach.\nobject RoyUI {\n    private var activity: Activity? = null\n    private var root: LinearLayout? = null\n    private val fields = LinkedHashMap<String, View>()\n    private val teal = Color.parseColor("#0F766E")\n    private val ink = Color.parseColor("#1F2937")\n    private val paper = Color.parseColor("#F7F7F5")\n\n    fun init(a: Activity) {\n        activity = a\n        val scroll = ScrollView(a)\n        val layout = LinearLayout(a)\n        layout.orientation = LinearLayout.VERTICAL\n        layout.setBackgroundColor(paper)\n        val pad = dp(16)\n        layout.setPadding(pad, pad, pad, pad)\n        scroll.addView(layout, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))\n        root = layout\n        a.setContentView(scroll)\n    }\n\n    private fun dp(v: Int): Int {\n        val d = activity?.resources?.displayMetrics?.density ?: 1f\n        return (v * d).toInt()\n    }\n\n    private fun addView(v: View) {\n        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        params.bottomMargin = dp(12)\n        root?.addView(v, params)\n    }\n\n    private fun rounded(color: Int, radiusDp: Int): GradientDrawable {\n        val d = GradientDrawable()\n        d.setColor(color)\n        d.cornerRadius = dp(radiusDp).toFloat()\n        return d\n    }\n\n    fun screen(title: Any?): Long {\n        root?.removeAllViews()\n        fields.clear()\n        activity?.title = Roy.text(title)\n        return 1L\n    }\n\n    fun text(s: Any?): Long {\n        val tv = TextView(activity)\n        tv.text = Roy.text(s)\n        tv.textSize = 16f\n        tv.setTextColor(ink)\n        addView(tv)\n        return 1L\n    }\n\n    fun heading(s: Any?): Long {\n        val tv = TextView(activity)\n        tv.text = Roy.text(s)\n        tv.textSize = 24f\n        tv.setTypeface(Typeface.DEFAULT_BOLD)\n        tv.setTextColor(teal)\n        addView(tv)\n        return 1L\n    }\n\n    fun button(label: Any?, onClick: () -> Unit): Long {\n        val b = Button(activity)\n        b.text = Roy.text(label)\n        b.textSize = 16f\n        b.setTextColor(Color.WHITE)\n        b.background = rounded(teal, 8)\n        b.setPadding(dp(16), dp(12), dp(16), dp(12))\n        b.setOnClickListener { onClick() }\n        addView(b)\n        return 1L\n    }\n\n    fun input(name: Any?, hint: Any?): Long {\n        val et = EditText(activity)\n        et.hint = Roy.text(hint)\n        et.textSize = 16f\n        et.setTextColor(ink)\n        et.setHintTextColor(Color.parseColor("#9CA3AF"))\n        val bg = rounded(Color.WHITE, 8)\n        bg.setStroke(dp(1), Color.parseColor("#D1D5DB"))\n        et.background = bg\n        et.setPadding(dp(12), dp(12), dp(12), dp(12))\n        fields[Roy.text(name)] = et\n        addView(et)\n        return 1L\n    }\n\n    fun choice(name: Any?, items: Any?): Long {\n        val sp = Spinner(activity)\n        val labels = Roy.toList(items).map { Roy.text(it) }\n        val adapter = ArrayAdapter(activity!!, android.R.layout.simple_spinner_item, labels)\n        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)\n        sp.adapter = adapter\n        fields[Roy.text(name)] = sp\n        addView(sp)\n        return 1L\n    }\n\n    fun value(name: Any?): String {\n        val v = fields[Roy.text(name)] ?: return ""\n        return when (v) {\n            is EditText -> v.text.toString()\n            is Spinner -> v.selectedItem?.toString() ?: ""\n            else -> ""\n        }\n    }\n\n    fun card(title: Any?, body: Any?, price: Any?): Long {\n        val card = LinearLayout(activity)\n        card.orientation = LinearLayout.VERTICAL\n        card.background = rounded(Color.WHITE, 12)\n        card.setPadding(dp(16), dp(16), dp(16), dp(16))\n        val t = TextView(activity)\n        t.text = Roy.text(title)\n        t.textSize = 18f\n        t.setTypeface(Typeface.DEFAULT_BOLD)\n        t.setTextColor(teal)\n        card.addView(t)\n        val b = TextView(activity)\n        b.text = Roy.text(body)\n        b.textSize = 16f\n        b.setTextColor(ink)\n        val bp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        bp.topMargin = dp(8)\n        card.addView(b, bp)\n        val p = TextView(activity)\n        p.text = Roy.text(price)\n        p.textSize = 16f\n        p.setTypeface(Typeface.DEFAULT_BOLD)\n        p.setTextColor(teal)\n        val pp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        pp.topMargin = dp(8)\n        card.addView(p, pp)\n        addView(card)\n        return 1L\n    }\n\n    fun image(name: Any?): Long {\n        val a = activity ?: return 1L\n        val resId = a.resources.getIdentifier(Roy.text(name), "drawable", a.packageName)\n        if (resId == 0) return 1L\n        val iv = ImageView(a)\n        iv.setImageResource(resId)\n        iv.adjustViewBounds = true\n        iv.scaleType = ImageView.ScaleType.FIT_CENTER\n        val params = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)\n        params.bottomMargin = dp(12)\n        root?.addView(iv, params)\n        return 1L\n    }\n\n    fun toast(msg: Any?): Long {\n        val a = activity ?: return 1L\n        Toast.makeText(a, Roy.text(msg), Toast.LENGTH_SHORT).show()\n        return 1L\n    }\n\n    fun open(url: Any?): Long {\n        val a = activity ?: return 1L\n        return try {\n            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(Roy.text(url)))\n            a.startActivity(intent)\n            1L\n        } catch (e: Exception) {\n            toast("No browser found for that link.")\n            1L\n        }\n    }\n\n    fun show(): Long = 1L\n}\n'
 
 
 BUILTIN_KT = {
@@ -9416,13 +9855,11 @@ class Gen:
                 return env[e[1]]
             if e[1] in self.globals:
                 return self.globals[e[1]]
-            hint = foreign_hint(e[1]) or dot_hint(e[1])
-            if hint is None and getattr(self, "in_print", False):
-                hint = (f'to print the word, use quotes: '
-                        f'say "{e[1]}"')
             raise RoyError(
                 f"unknown variable {e[1]!r}",
-                hint or var_hint(e[1], env, self.in_func))
+                unknown_hint(e[1], env, self.in_func,
+                             getattr(self, "funcs", None),
+                             getattr(self, "in_print", False)))
         if k == "list":
             for x in e[1]:
                 self.infer(x, env)
@@ -9729,8 +10166,6 @@ class Gen:
         """What `a op b` means when one side came out of a record or JSON."""
         other = tr if tl in VALISH else tl
         if op in ("==", "!=", "<", "<=", ">", ">="):
-            if other in TEXTISH and op not in ("==", "!="):
-                raise RoyError(f"cannot order text with {op}")
             return "bool"
         if op == "+" and (tl in TEXTISH or tr in TEXTISH):
             return "str"
@@ -9762,7 +10197,7 @@ class Gen:
                         f"then a recipe can change it")
                 want = self.globals.get(s[1], env.get(s[1]))
                 t = self.infer(s[2], env)
-                if t != want:
+                if t != want and not (want == "float" and t == "int"):
                     raise RoyError(
                         f"variable {s[1]!r} is {want}, cannot change "
                         f"it to {t}",
@@ -9775,7 +10210,7 @@ class Gen:
                         "cannot assign the result of a void call",
                         "print, check and exit do not give back a value")
                 if s[1] in env:
-                    if env[s[1]] != t:
+                    if env[s[1]] != t and not (env[s[1]] == "float" and t == "int"):
                         if env[s[1]] in VALISH and s[2][0] == "bin" \
                                 and s[2][1] == "+" \
                                 and s[2][2] == ("name", s[1]):
@@ -9809,7 +10244,8 @@ class Gen:
                 elem = {"[int]": "int", "[float]": "float",
                         "[str]": "str", "[bool]": "bool"}[bt]
                 got = self.infer(s[3], env)
-                if got != elem and not (bt == "[bool]" and got == "int"):
+                if got != elem and not (bt == "[bool]" and got == "int") \
+                        and not (elem == "float" and got == "int"):
                     raise RoyError(f"cannot store {got} in {bt}",
                                     f"store a {elem} value in that slot")
             elif k == "if":
@@ -10454,6 +10890,9 @@ class Gen:
             return ((f"(!({same}))" if op == "!=" else f"(({same}) ? 1 : 0)"),
                     "bool")
         if op in ("<", "<=", ">", ">="):
+            if other in TEXTISH:
+                return (f"(roy_nv_cmp({self.val_of(l, lt)}, "
+                        f"{self.val_of(r, rt)}) {op} 0)", "bool")
             if other == "float":
                 return (f"(({self.real(l, lt)}) {op} ({self.real(r, rt)}))",
                         "bool")
@@ -10511,13 +10950,11 @@ class Gen:
                 return self.mangle(e[1]), env[e[1]]
             if e[1] in self.globals:
                 return f"g_{e[1]}", self.globals[e[1]]
-            hint = foreign_hint(e[1]) or dot_hint(e[1])
-            if hint is None and getattr(self, "in_print", False):
-                hint = (f'to print the word, use quotes: '
-                        f'say "{e[1]}"')
             raise RoyError(
                 f"unknown variable {e[1]!r}",
-                hint or var_hint(e[1], env, self.in_func))
+                unknown_hint(e[1], env, self.in_func,
+                             getattr(self, "funcs", None),
+                             getattr(self, "in_print", False)))
         if k == "index":
             b, bt = self.expr(e[1], env)
             i, it = self.expr(e[2], env)
@@ -10760,7 +11197,12 @@ class Gen:
         if name in ("upper", "lower", "strip"):
             a, t = self.expr(args[0], env)
             if t != "str":
-                raise RoyError(f"{name}() expects text")
+                raise RoyError(
+                    f"{name}() expects text",
+                    f'{name} works on words in quotes, like '
+                    f'{name}("abc"); turn a number into text first '
+                    "with to_text(5), or read a stored value as text "
+                    "with as_text(v)")
             return f"roy_{name}({a})", "str"
         if name in ("contains", "starts_with", "ends_with"):
             fn = {"contains": "roy_contains", "starts_with": "roy_starts",
@@ -11068,6 +11510,26 @@ class Gen:
             return f"roy_nv_index_of({c}, {v})", "int"
         if name == "contains_item":
             c, ct = self.expr(args[0], env)
+            if ct in TEXTISH:
+                v, vt = self.expr(args[1], env)
+                if vt not in TEXTISH:
+                    raise RoyError(
+                        "looking in text needs text to look for",
+                        'write `"ell" in "hello"` or '
+                        'contains("hello", "ell")')
+                return f"roy_contains({c}, {v})", "bool"
+            if ct == "dict":
+                raise RoyError(
+                    "a record is checked by its keys",
+                    'write `"name" in person` as has(person, "name")')
+            if ct == "set":
+                raise RoyError(
+                    "a set is checked with has",
+                    "write has(s, value) to ask if a set holds a value")
+            if ct == "tuple":
+                raise RoyError(
+                    "a tuple cannot be searched as it is",
+                    "turn it into a list with to_list(t), then search it")
             if ct == "[int]":
                 v, _ = self.expr(args[1], env)
                 return f"(roy_iarr_index({c}, {v}) >= 0)", "bool"
@@ -11081,8 +11543,10 @@ class Gen:
                 v, _ = self.expr(args[1], env)
                 return f"(roy_iarr_index({c}, {v}) >= 0)", "bool"
             if ct not in VALISH or ct == "dict":
-                raise RoyError("contains_item() searches a list",
-                                "start with `xs = list()`")
+                raise RoyError(
+                    "contains_item() searches a list or text",
+                    "start with `xs = list()`, or search text with "
+                    'contains("hello", "ell")')
             v = self.val_of(*self.expr(args[1], env))
             return f"roy_nv_contains_item({c}, {v})", "bool"
         if name == "reverse":
@@ -12159,10 +12623,15 @@ class Gen:
         codes = []
         for (pn, pt), a in zip(f.params, args):
             c, at = self.expr(a, env)
-            if at != pt and pt != "val":
-                raise RoyError(f"{name}(): arg {pn} expects {pt}, got {at}")
+            if at != pt and pt != "val" and not (pt == "float" and at == "int"):
+                raise RoyError(
+                    f"{name}(): arg {pn} expects {pt}, got {at}",
+                    f"say what {pn} is in the recipe line, like "
+                    f"def {name}({pn}: {at}):, or pass the right kind of value")
             if pt == "val":
                 c = self.val_of(c, at)
+            if pt == "float" and at == "int":
+                c = f"((double)({c}))"
             codes.append(c)
         return f"{self.mangle(name)}({', '.join(codes)})", f.ret
 
@@ -12188,10 +12657,7 @@ class Gen:
                     "compare values of the same kind: "
                     "`to_text(n) == \"3\"` or `n == to_int(\"3\")`")
             if lt in TEXTISH or rt in TEXTISH:
-                if op not in ("==", "!="):
-                    raise RoyError(f"cannot order text with {op}")
-                cmp = "==" if op == "==" else "!="
-                return f"(roy_str_cmp({l}, {r}) {cmp} 0)", "bool"
+                return f"(roy_str_cmp({l}, {r}) {op} 0)", "bool"
             return f"(({l}) {op} ({r}))", "bool"
 
         if op == "+" and (lt in TEXTISH or rt in TEXTISH):
@@ -14219,6 +14685,9 @@ class GenLLVM(Gen):
         if k == "assign":
             code, t = self.expr(s[2], env)
             slot, _st = self.ll_slots[s[1]]
+            if _st == "float" and t == "int":
+                code = self.real(code, t)
+                t = "float"
             self.ll_emit(f"store {LLVM_TYPE[t]} {code}, ptr {slot}")
             # Constant map: remember a name whose value is a known
             # literal, so cbrt(n) can fold the way gcc folds it;
@@ -14260,6 +14729,8 @@ class GenLLVM(Gen):
                 elem = {"[int]": "i64", "[bool]": "i64",
                         "[float]": "double", "[str]": "ptr"}[bt]
                 ptr = self._arr_elem_ptr(b, self.whole(i, it), elem, what)
+                if elem == "double" and vt == "int":
+                    v = self.real(v, vt)
                 self.ll_emit(f"store {elem} {v}, ptr {ptr}")
         elif k == "expr":
             e = s[1]
@@ -14414,6 +14885,8 @@ class GenLLVM(Gen):
         if self.defer_ret == "val" and ct not in VALISH:
             code = self.val_of(code, ct)
         code = self.unbox(code, ct, self.defer_ret)
+        if self.ll_ret == "double" and ct == "int":
+            code = self.real(code, ct)
         if getattr(self, "defer_active", False) and self.defer_ret != "void":
             mark = self.ll_tmp_name()
             self.ll_emit(f"{mark} = load i64, ptr {self.ll_defer_slot}")
@@ -14687,7 +15160,7 @@ class GenLLVM(Gen):
                 raise RoyError(
                     f"unknown variable {e[1]!r}",
                     foreign_hint(e[1]) or dot_hint(e[1]) or
-                    var_hint(e[1], env, self.in_func))
+                    var_hint(e[1], env, self.in_func, getattr(self, "funcs", None)))
             slot, t = self.ll_slots[e[1]]
             tmp = self.ll_tmp_name()
             self.ll_emit(f"{tmp} = load {LLVM_TYPE[t]}, ptr {slot}")
@@ -14817,6 +15290,13 @@ class GenLLVM(Gen):
                 return self._icmp_bool("ne", "i64", same, "0"), "bool"
             return self._icmp_bool("eq", "i64", same, "0"), "bool"
         if op in ("<", "<=", ">", ">="):
+            if other in TEXTISH:
+                cmp = self.ll_call("roy_nv_cmp",
+                                   [("ptr", self.val_of(l, lt)),
+                                    ("ptr", self.val_of(r, rt))])
+                pred = {"<": "slt", "<=": "sle", ">": "sgt",
+                        ">=": "sge"}[op]
+                return self._icmp_bool(pred, "i32", cmp, "0"), "bool"
             if other == "float":
                 pred = {"<": "olt", "<=": "ole", ">": "ogt",
                         ">=": "oge"}[op]
@@ -14904,13 +15384,11 @@ class GenLLVM(Gen):
                     "compare values of the same kind: "
                     "`to_text(n) == \"3\"` or `n == to_int(\"3\")`")
             if lt in TEXTISH or rt in TEXTISH:
-                if op not in ("==", "!="):
-                    raise RoyError(f"cannot order text with {op}")
                 cmp = self.ll_call("roy_str_cmp",
                                    [("ptr", l), ("ptr", r)])
-                if op == "==":
-                    return self._icmp_bool("eq", "i32", cmp, "0"), "bool"
-                return self._icmp_bool("ne", "i32", cmp, "0"), "bool"
+                pred = {"==": "eq", "!=": "ne", "<": "slt",
+                        "<=": "sle", ">": "sgt", ">=": "sge"}[op]
+                return self._icmp_bool(pred, "i32", cmp, "0"), "bool"
             if "float" in (lt, rt):
                 pred = {"==": "oeq", "!=": "one", "<": "olt",
                         "<=": "ole", ">": "ogt", ">=": "oge"}[op]
@@ -15137,7 +15615,12 @@ class GenLLVM(Gen):
         if name in ("upper", "lower", "strip"):
             a, t = self.expr(args[0], env)
             if t != "str":
-                raise RoyError(f"{name}() expects text")
+                raise RoyError(
+                    f"{name}() expects text",
+                    f'{name} works on words in quotes, like '
+                    f'{name}("abc"); turn a number into text first '
+                    "with to_text(5), or read a stored value as text "
+                    "with as_text(v)")
             return self.ll_call("roy_" + name, [("ptr", a)]), "str"
         if name in ("contains", "starts_with", "ends_with"):
             fn = {"contains": "roy_contains", "starts_with": "roy_starts",
@@ -15422,6 +15905,26 @@ class GenLLVM(Gen):
         if name == "contains_item":
             c, ct = self.expr(args[0], env)
             v, vt = self.expr(args[1], env)
+            if ct in TEXTISH:
+                if vt not in TEXTISH:
+                    raise RoyError(
+                        "looking in text needs text to look for",
+                        'write `"ell" in "hello"` or '
+                        'contains("hello", "ell")')
+                return self.ll_call("roy_contains",
+                                    [("ptr", c), ("ptr", v)]), "bool"
+            if ct == "dict":
+                raise RoyError(
+                    "a record is checked by its keys",
+                    'write `"name" in person` as has(person, "name")')
+            if ct == "set":
+                raise RoyError(
+                    "a set is checked with has",
+                    "write has(s, value) to ask if a set holds a value")
+            if ct == "tuple":
+                raise RoyError(
+                    "a tuple cannot be searched as it is",
+                    "turn it into a list with to_list(t), then search it")
             if ct == "[int]":
                 idx = self.ll_call("roy_iarr_index",
                                    [("ptr", c),
@@ -15437,8 +15940,10 @@ class GenLLVM(Gen):
                                    [("ptr", c), ("ptr", v)])
                 return self._icmp_bool("sge", "i64", idx, "0"), "bool"
             if ct not in VALISH:
-                raise RoyError("contains_item() needs a list or an array",
-                                "start with `xs = list()`")
+                raise RoyError(
+                    "contains_item() needs a list, an array or text",
+                    "start with `xs = list()`, or search text with "
+                    'contains("hello", "ell")')
             return self.ll_call("roy_nv_contains_item",
                                 [("ptr", c),
                                  ("ptr", self.val_of(v, vt))]), "bool"
@@ -16305,10 +16810,15 @@ class GenLLVM(Gen):
         codes = []
         for (pn, pt), a in zip(f.params, args):
             c, at = self.expr(a, env)
-            if at != pt and pt != "val":
-                raise RoyError(f"{name}(): arg {pn} expects {pt}, got {at}")
+            if at != pt and pt != "val" and not (pt == "float" and at == "int"):
+                raise RoyError(
+                    f"{name}(): arg {pn} expects {pt}, got {at}",
+                    f"say what {pn} is in the recipe line, like "
+                    f"def {name}({pn}: {at}):, or pass the right kind of value")
             if pt == "val":
                 c = self.val_of(c, at)
+            if pt == "float" and at == "int":
+                c = self.real(c, at)
             codes.append((LLVM_TYPE[pt], c))
         ret_t = LLVM_TYPE[f.ret]
         argtxt = ", ".join(f"{t} {v}" for t, v in codes)
@@ -16401,8 +16911,16 @@ def website_html(model):
                 cls = " ".join(el["styles"])
                 attr = f' class="{cls}"' if cls else ""
                 out.append(f"<h1{attr}>{website_escape(el['text'])}</h1>")
+            elif el["kind"] == "subheading":
+                out.append(f"<h2>{website_escape(el['text'])}</h2>")
             elif el["kind"] == "paragraph":
                 out.append(f"<p>{website_escape(el['text'])}</p>")
+            elif el["kind"] == "video":
+                out.append(f'<video controls src="{website_escape(el["src"])}"></video>')
+            elif el["kind"] == "footer":
+                out.append(f"<footer>{website_escape(el['text'])}</footer>")
+            elif el["kind"] == "divider":
+                out.append("<hr>")
             elif el["kind"] == "photo":
                 out.append(f'<img class="photo" src="{website_escape(el["src"])}" '
                            f'alt="{website_escape(el["alt"])}">')
@@ -16481,6 +16999,15 @@ def website_css(model):
                    "grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); "
                    "gap: 0.75rem; margin: 0 0 1rem; }")
         out.append(".gallery img { width: 100%; border-radius: 12px; }")
+    if "video" in kinds:
+        out.append("video { max-width: 100%; border-radius: 12px; }")
+    if "footer" in kinds:
+        out.append("footer { margin-top: 2rem; color: #6b7280; }")
+    if "divider" in kinds:
+        out.append("hr { border: 0; border-top: 1px solid #d1d5db; "
+                   "margin: 1.5rem 0; }")
+    if "subheading" in kinds:
+        out.append("h2 { font-size: 1.4rem; margin: 1.5rem 0 0.75rem; }")
     if "form" in kinds:
         out.append("form.contact label { display: block; margin: 0 0 0.75rem; }")
         out.append("form.contact input, form.contact textarea "
@@ -16499,6 +17026,19 @@ def website_css(model):
                    + Parser.WS_COLOURS[model["text_colour"]] + "; }")
     if model.get("align"):
         out.append(".page { text-align: " + model["align"] + "; }")
+    if model.get("button_colour"):
+        out.append("button { background: "
+                   + Parser.WS_COLOURS[model["button_colour"]]
+                   + "; color: #ffffff; border-color: "
+                   + Parser.WS_COLOURS[model["button_colour"]] + "; }")
+    if model.get("heading_size") == "big":
+        out.append("h1 { font-size: 3rem; }")
+    if model.get("heading_size") == "small":
+        out.append("h1 { font-size: 1.5rem; }")
+    if model.get("text_size") == "big":
+        out.append("body { font-size: 1.25rem; }")
+    if model.get("text_size") == "small":
+        out.append("body { font-size: 0.9rem; }")
     if model["responsive"]:
         out.append("@media (max-width: 600px) {")
         out.append("  body { padding: 1rem; }")
@@ -16570,6 +17110,14 @@ def website_explain(model):
                 out.append(f"add a contact form to {where}")
             elif el["kind"] == "button":
                 out.append(f"add a button that says {el['label']!r}")
+            elif el["kind"] == "subheading":
+                out.append(f"add a subheading that says {el['text']!r}")
+            elif el["kind"] == "video":
+                out.append(f"add a video from {el['src']!r}")
+            elif el["kind"] == "footer":
+                out.append(f"add a footer that says {el['text']!r}")
+            elif el["kind"] == "divider":
+                out.append("add a line")
     if model.get("background"):
         out.append(f"make the background {model['background']}")
     if model.get("text_colour"):
@@ -16893,7 +17441,7 @@ THE ONE OFFICIAL STYLE
         say "grown up"
     repeat 3 times:
         say "hip"
-    for i in 1..5:
+    for i in 1..5:               # 1, 2, 3, 4, 5, both ends included
         say i
     while age is less than 100:
         increase age by 1
@@ -16927,6 +17475,8 @@ OTHER FORMS STILL WORK
     for i in range(n):   for x in xs:   for each i from 1 to n by 2:
     add 5 to x      subtract 2 from x      multiply x by 3
     decrease x by 1     x plus y, x times y, x divided by y
+    half of x, double x, square of x, 50% of x, first of xs, last of xs,
+    count of xs, remove 2 from xs, xs is empty, age is between 12 and 15
     if s contains "good":    s starts with "he":    s ends with "lo":
 
 SYNTAX FROM OTHER LANGUAGES IS ACCEPTED
@@ -16936,6 +17486,9 @@ SYNTAX FROM OTHER LANGUAGES IS ACCEPTED
     say "x";                      # a trailing ; is ignored
     f"text {x}"                    # a Python f-string, braces kept
     `text ${x}`                    # a JavaScript template literal
+    append(xs, v)  input("name? ")  # the same as push(xs, v) and ask
+    2 in [1, 2, 3]  "ell" in "hello"  7 mod 3
+    // a note on its own line      # // between numbers is whole division
     roy fix file.roy              # rewrites all of the above into house Roy
 
 TYPES
@@ -16983,6 +17536,22 @@ WEBSITES IN PLAIN WORDS
     add a card "Shop site", "A small shop that sells online."
     add a gallery "shop.jpg", "cafe.jpg"
     add a contact form to "me@example.com"
+    add title "My Site"          # title, text and subheading also work
+    add text "Words here."
+    add a subheading "About me"
+    add a video "clip.mp4"
+    add a line
+    add my email "me@example.com"
+    add a footer "Made by Asha"
+    add a page called about
+    on contact page              # the word the may be left out
+    make background pink
+    make the heading big
+    make the text big
+    make the buttons green
+    centre the text
+    use a light design
+    use a colourful design
     make the background cream
     make the text navy
     make the text centred
@@ -17044,6 +17613,7 @@ RECORDS, LISTS AND JSON (no imports needed)
     s = set(); add(s, v); discard(s, v); union(a, b); intersect(a, b)
     diff(a, b); to_list(s); has(s, v); kind_of(s) -> set
     split(text, sep), join(xs, sep), box(x)
+    Build long text with pieces and join(pieces, ""), plus in a loop copies the whole story each time. join takes text pieces, convert numbers first with to_text(as_int(x)) or format(x, "%.1f") for 1 decimal.
     map(xs, f), filter(xs, f), reduce(xs, f, start), any(xs, f), all(xs, f),
     sort_by(xs, f): f is a function name or a lambda, e.g. map(xs, double_it)
     or map(xs, x => x * 2)
@@ -17054,7 +17624,7 @@ RECORDS, LISTS AND JSON (no imports needed)
     match day: with case "Monday": and otherwise:, or choose day: with when 1:.
     format(1234.5, "money") -> "$1,234.56"; "rupees", "percent", "commas",
     "2 decimals" and C patterns like "%.2f" also work.
-    rows = csv_parse("a,b\n1,2"); csv_dicts(rows); csv_text(rows); csv_read(path);
+    rows = csv_parse("a,b\\n1,2"); csv_dicts(rows); csv_text(rows); csv_read(path);
     csv_write(path, rows) gives 1 when it worked.
     describe(v) explains any value in plain words.
     Errors are values, not a crash: r = attempt(try_it) gives back a record
@@ -17159,7 +17729,7 @@ RECORDS, LISTS AND JSON (no imports needed)
 SCRIPTS (like a Python .py file)
     roy new tool.roy        creates tool.roy with #!/usr/bin/env roy, chmod +x
     ./tool.roy a b           runs it;  roy tool.roy a b  also works
-    arg_count()  arg(i)     command-line arguments as text
+    arg_count()  arg(i)     command-line arguments as text; after --, flags belong to the program
     read_line()  read_stdin()   one line / all of stdin
     write_append(path, text)    add to the end of a file
     line_count(path)  line_at(path, i)  file_size(path)
@@ -17167,10 +17737,12 @@ SCRIPTS (like a Python .py file)
     exit(code)              stop the script
 
 RULES THAT PREVENT MOST ERRORS
-    1. Top-level variables are NOT visible inside functions: pass arguments.
+    1. A top-level variable is readable inside a recipe. Change it only with change score to score + 10. Pass other values as arguments.
     2. A function must be defined before it is called (or recursively).
     3. No 'else if': use 'elif'. No '&&': use 'and'. No '!': use 'not'.
     4. Type a variable once; convert with to_int / to_float / to_text.
+       A whole number fits where a decimal is expected: square_area(5)
+       and half(5) work, no need to write 5.0.
     5. A block must have at least one statement (use 'pass').
     6. print() is a statement and cannot be used as a value.
     7. A one-line body after ':' is allowed:  if n < 2: return n
@@ -17186,13 +17758,19 @@ RULES THAT PREVENT MOST ERRORS
    14. No dot calls: `xs.append(v)`, `json.loads(t)`, `d.get("k")` are errors
        that answer with the Roy way (`push(xs, v)`, `json_parse(t)`,
        `get(d, "k", spare)`). Roy has no objects, only values and functions.
-   15. `{}` / `[]` literals do not exist: write dict(), list(), ints(n).
+   15. Lists and records are written literally: friends = ["Asha", "Ravi"],
+       person = {"name": "Asha", "age": 12}. [] is an empty list and {}
+       is an empty record, and a trailing comma is fine. dict(), list()
+       and ints(n) still work.
    16. Only double quotes substitute `{value}` inside text. JSON belongs in
        single quotes or a '''...''' block, so its braces stay exactly as typed.
    17. A yes/no answer reads as `true` / `false` everywhere: in `say`, in
        `to_text`, and when joined into text.
    18. f"text {x}" and `text ${x}` are read as Roy text instead of rejected,
        so code carried over from Python or JavaScript works as written.
+   19. To update a name inside a loop, set it again there: set total to 0
+       before the loop, then set total to total + i inside it. Writing
+       add i to total inside the loop means the same thing.
 
 LIBRARY (pure Roy, import by path)
     import "lib/text.roy"          13 text helpers: trim, capitalize, pad_left
@@ -17201,8 +17779,322 @@ LIBRARY (pure Roy, import by path)
     import "lib/stats.roy"          7 statistics: mean, median, stddev, spread
     import "lib/dates.roy"          7 calendar: is_leap, days_in_month, day_of_week
     import "lib/validate.roy"       7 checks: only_digits, is_username, looks_like_email
-    import "lib/collections.roy"   13 list and set helpers: take, drop, unique_list
-    import "lib/tables.roy"         5 table helpers: column, sum_column, filter_by
+    import "lib/collections.roy"   21 list and set helpers: take, drop, unique_list
+    import "lib/tables.roy"         11 table helpers for CSV records
+    import "lib/charts.roy"         8 chart helpers, SVG pictures
+    import "lib/draw.roy"           12 drawing helpers, SVG pictures
+    import "lib/game.roy"           18 game helpers: dice, cards, scores, timer
+    import "lib/money.roy"          16 money and unit helpers: rupees, paise, tax, split bill
+    import "lib/school.roy"         17 school and quiz helpers: marks, grade, attendance, timetable
+    import "lib/story.roy"          16 story helpers: word count, reading time, title, slug, plural, feeling
+    import "lib/health.roy"         16 health and habit helpers: water, sleep, steps, streaks, kind words only
+    import "lib/home.roy"           15 family and home helpers: chores, shopping, budget, reminders
+    import "lib/sport.roy"          21 cricket helpers: runs, wickets, overs, run rate, chase
+    import "lib/travel.roy"         16 travel helpers: distance, time, speed, fuel cost, packing
+    import "lib/music.roy"          22 music helpers: notes, scales, chords, tempo, song parts, plain text only
+    import "lib/weather.roy"        19 weather helpers: temperature, rain chance, wind, India seasons, no live data
+    import "lib/calendar.roy"       23 calendar helpers: leap year, weekday, countdown, fixed festivals
+    import "lib/puzzle.roy"         18 puzzle helpers: secret codes, scramble, anagrams, patterns
+    import "lib/place.roy"          20 place helpers: distance, direction, compass, nearby
+    import "lib/science.roy"        18 science helpers: speed, density, gravity, weight, light
+    import "lib/colour.roy"         29 colour helpers: hex, rgb, mix, lighten, contrast, best text colour
+    import "lib/shape.roy"          20 shape helpers: area, perimeter, circle, triangle, angles
+    import "lib/cook.roy"           18 cooking helpers: recipe scale, cups, grams, oven
+    import "lib/garden.roy"         18 garden helpers: watering, sunlight, seed spacing, growth
+    import "lib/pet.roy"            18 pet helpers: feeding, age, walks, kind care, no vet claims
+    import "lib/space.roy"          18 space helpers: planets, gravity, spin, year, distance, age
+    import "lib/india.roy"          19 India helpers: states, capitals, languages, quiz
+    import "lib/study.roy"          18 study helpers: revision plan, pomodoro, flashcards
+    import "lib/party.roy"          23 party helpers: festival and birthday countdown, guests, budget
+    import "lib/clock.roy"          20 clock helpers: 12 and 24 hour text, add minutes, durations
+    import "lib/safe.roy"           20 safety helpers: password guide, phishing warning words, no storage
+    import "lib/kind.roy"           18 kindness helpers: gratitude, mood words, breathing, kind acts, no therapy claim
+    Games: roll_dice(6) gives 1 to 6, coin_flip() gives heads or
+    tails, deck = shuffled_deck(), card = deal_card(deck) takes one
+    card away, card_value(card) gives 1 to 13, board =
+    new_scoreboard(), add_points(board, "Asha", 10), winner(board)
+    gives the top name, tie, or empty, start = start_timer(),
+    time_left(start, 60.0) and time_up(start, 60.0). seed(42)
+    first for the same random answers every run.
+    Money is whole paise: price = rupees_to_paise(499.0),
+    price_after_discount(price, 20.0), price_with_tax(price, 18.0),
+    money_text(price) gives ₹499.00, split_bill(price, 3) gives
+    back a list of paise shares, so money_text(as_int(shares[0]))
+    prints the first share.
+    School: marks = [72, 85, 64], total_marks(marks) gives 221.0,
+    marks_percentage(marks, 100.0) gives 73.66, grade_for(73.66)
+    gives B, best_subject(subjects, marks) and
+    subject_to_practice(subjects, marks) name subjects,
+    attendance_percent(45, 50) gives 90.0, timetable_text(subjects,
+    9, 0, 40, 5) lists period start times, next_subject(subjects, 1)
+    gives the second subject. Quiz: make_question(question, answer)
+    keeps one question, check_answer(given, answer) ignores case and
+    end spaces, quiz_score(given, correct) counts right answers,
+    quiz_message(score, total) gives kind words.
+    Study: revision_plan_text(subjects, 6) lists one subject a day,
+    topics_per_day(10, 3) gives 4, pomodoro_plan_text(2, 25, 5) lists
+    focus rounds with rests, pomodoro_rounds(60, 25, 5) gives 2,
+    card = make_flashcard(front, answer), flashcard_answer_right(card,
+    given) ignores case and end spaces, mark_flashcard_known(card, true),
+    flashcards_left(cards) counts cards not known yet,
+    next_card = next_flashcard(cards) gives back one card record,
+    so print flashcard_front(next_card) for its question and
+    flashcard_back(next_card) for its answer, never the card itself,
+    exam_countdown_text(days) and study_streak_text(days) give kind
+    words, confidence_message(known, total) encourages in plain words.
+    Party dates are given by you, moving festival dates are never
+    guessed: party_days_until(today_year, today_month, today_day,
+    event_year, event_month, event_day) counts days,
+    festival_countdown_text(name, today_year, today_month, today_day,
+    festival_year, festival_month, festival_day) says the date was
+    given by you, birthday_party_days_left(today_year, today_month,
+    today_day, birth_month, birth_day) counts to the next birthday,
+    age_turning_on_birthday(birth_year, party_year) gives the new
+    age, guests = [make_guest("Asha", "coming")],
+    coming_guest_count(guests) and waiting_guest_count(guests)
+    count them, guest_names_text(guests, "coming") names guests with
+    that status, guest_list_text(guests) lists every guest,
+    party_budget_left(budget_rupees, costs_list) and
+    party_budget_message(budget_rupees, costs_list) take costs as a
+    list like [200, 300], party_cost_per_guest(total_rupees,
+    guest_total), cakes_needed(guest_total, slices_per_cake),
+    party_invite_text(host_name, event_name, date_words, place) and
+    party_plan_text(event_name, days_left, guests, budget_rupees,
+    costs_list) plan the day in plain words.
+    Home: chores = [make_chore("water the plants", "Asha")],
+    finish_chore(chores[0]) marks it done, chores_left(chores)
+    counts what remains, next_chore(chores) names the next job
+    and person, shopping_total([120, 45]) gives 165,
+    shopping_list_text(items) numbers the list,
+    chores_message(chores) counts chores left in plain words,
+    budget_message(1000, 465) gives rupees left in plain words,
+    saving_goal_message(saved, goal) says rupees to reach goal,
+    reminder_text("buy milk", "Saturday") and
+    birthday_message("Asha", 9) give gentle reminder words.
+    Sport: game = new_match("India", "Australia", 20), then
+    add_ball(game, 4, false) adds a legal ball with 4 runs and no
+    wicket, add_runs(game, 1) adds a wide with no ball,
+    match_score_text(game) reads India 4/0 in 0.1 overs. The word
+    match is reserved, so call the record game. run_rate(runs,
+    balls), required_run_rate(target, runs, balls_left),
+    chase_message(target, runs, wickets, balls_left),
+    batting_average(runs, times_out), strike_rate(runs, balls),
+    bowling_average(runs_given, wickets) and economy_rate(runs,
+    balls) give plain numbers, target_from_score(186) gives 187,
+    runs_needed(target, runs) and match_winner(team_a, score_a,
+    team_b, score_b) finish a chase. overs_text(111) gives 18.3.
+    Travel: trip_time_hours(120.0, 60.0) gives 2.0,
+    trip_time_text(2.5) gives 2 hours 30 minutes,
+    distance_text(0.5) gives 500 metres, speed_message(45.0)
+    gives city driving speed, fuel_needed_litres(200.0, 20.0)
+    gives 10.0, fuel_cost_paise(distance, km_per_litre,
+    price_paise_per_litre) and cost_per_person_paise(total,
+    people) keep money in whole paise, trip_cost_text(distance,
+    km_per_litre, price_paise_per_litre, people) joins fuel and
+    share in words, packing_list(days, rainy)
+    gives a list, packing_text(items) numbers it. Checklist:
+    bag = [make_packing_item("ticket")], pack_item(bag[0]),
+    packing_left(bag) and packing_message(bag).
+    Music is plain text and does not play sound: notes_text(
+    major_scale("C")) gives C D E F G A B C, minor_scale("A"),
+    chord_text("C", "major") gives C major: C E G, transpose_note(
+    "C", 4) gives E, beat_seconds(90), bar_seconds(90, 4),
+    song_seconds(8, 90, 4), tempo_word(90) gives steady,
+    count_in_text(4) gives 1 2 3 4, rhythm_text("x-x") gives
+    clap, rest, clap, song = make_song("Morning Song", 90,
+    ["verse", "chorus"]), song_summary(song) reads the plan,
+    song_structure_text(parts) joins parts with then,
+    practice_minutes(minutes_each_day, days) and
+    practice_text(minutes_each_day, days) count practice.
+    Calendar dates are year, month, day: is_leap_year(2024) gives
+    true, month_days(2024, 2) gives 29, valid_date(2026, 2, 29)
+    gives false, weekday_name(2026, 12, 28) gives Monday,
+    date_text(2026, 12, 28) gives Monday, 28 December 2026,
+    days_until_date(2026, 12, 28, 2027, 1, 26) gives 29,
+    countdown_text(29, "Republic Day") gives 29 days until
+    Republic Day, date_after_days gives back a list of year,
+    month, day so read it with as_int(later[0]), age_on_date and
+    birthday_days_left count birthdays,
+    date_after_days_text(year, month, day, days) gives the later
+    date in words, festival_on_date(month, day) names a fixed
+    festival or gives empty text, and
+    next_festival_text cover fixed dates only and never guess
+    moving festivals like Diwali or Eid, month_calendar_text
+    gives a plain month page.
+    Weather explains numbers you give, it never fetches live
+    weather: celsius_to_fahrenheit(35.0) gives 95.0,
+    temperature_message(35.0) gives hot, drink water,
+    rain_message(80.0) gives rain is very likely,
+    umbrella_message(80.0) gives take an umbrella,
+    wind_message(12.0) gives a light breeze,
+    india_season(7) gives monsoon, india_season_message(7)
+    says usually, weather_summary(35.0, 80.0, 12.0) joins
+    temperature, rain and wind in plain words,
+    celsius_to_kelvin(0.0) gives 273.15, clothes_message(celsius,
+    rain_chance) adds umbrella words, average_temperature(list),
+    hottest_temperature(list), coldest_temperature(list),
+    rainy_days(chances) and dry_days(chances) summarise lists.
+    Tables: rows = csv_dicts(csv_parse("name,age\\nAsha,12\\nRavi,14"))
+    Write \\n inside one line of text for a new line, never a real
+    line break inside quotes. column(rows, "age") gives a list,
+    sum_column(rows, "age") and average_column(rows, "age") give
+    decimals, sort_table(rows, "age") gives back a new sorted list,
+    count_by(rows, "city") gives a record of counts, filter_by(rows,
+    "city", box("Patna")) keeps matching rows, read_table(path) and
+    write_table(path, rows) read and write CSV files.
+    Charts take values first, title second: make_bar_chart([72, 85],
+    "Marks") and make_line_chart(values, title) give back SVG text,
+    save_bar_chart(values, title, path) and save_line_chart(values,
+    title, path) save it and give back 1.
+    Drawing: pic = new_drawing(400, 300); draw_background(pic,
+    "cream"); draw_circle(pic, 200, 110, 55, "gold");
+    draw_rectangle(pic, 150, 190, 100, 60, "teal");
+    draw_triangle(pic, 140, 190, 260, 190, 200, 140, "maroon");
+    draw_line(pic, 40, 280, 360, 280, "green");
+    draw_text(pic, 200, 40, "My house", "navy");
+    save_drawing(pic, "house.svg") gives back 1, make_drawing(pic)
+    gives back the SVG text. Shape numbers may be whole or decimal.
+    Colours are plain names like gold, teal, navy, cream, maroon.
+    Puzzle: caesar_encode("hello", 3) gives khoor,
+    caesar_decode("khoor", 3) gives hello back, rot13_text(words)
+    shifts by 13, scramble_word("planet") mixes letters, call
+    seed(42) first for the same scramble, scramble_hint("planet")
+    gives p _ _ _ _ _, is_anagram("listen", "silent") gives true,
+    anagram_text(first, second) says it in words,
+    is_palindrome("racecar") gives true, missing_number([1, 2, 4])
+    gives 3, number_pattern(3, 4, 5) gives 3, 7, 11, 15, 19,
+    square_numbers(5), triangle_numbers(5) and
+    fibonacci_numbers(7) give lists, pattern_text([3, 7, 11])
+    gives add 4 each time.
+    Story: word_count(story) counts words, sentence_count(story)
+    counts sentences, reading_time_text(story) gives about 1 minute
+    to read, title_case("the brave girl") gives The Brave Girl,
+    slug_text("My First Story!") gives my-first-story,
+    plural_word("city") gives cities, count_text(3, "story") gives
+    3 stories, sentiment_text(story) gives mostly happy, mostly sad
+    or mixed or calm from simple happy and sad word lists.
+    Health counts and encourages, never medical advice:
+    bmi(weight_kg, height_m) gives a decimal number,
+    bmi_text(70.0, 1.75) gives BMI 22.9 with kind words,
+    glasses_left(done, goal) and water_message(done, goal) count
+    water, sleep_hours(bed_hour, wake_hour) counts hours across
+    midnight, sleep_message(sleep_hours(22, 6)) gives kind words,
+    steps_to_km(steps) gives about kilometres, steps_message(steps),
+    active_minutes_total(minutes_list), habit_streak(days) counts
+    true days from the end, habit_message(streak),
+    break_message(screen_minutes), breathing_text(rounds),
+    fruit_message(count), walk_message(minutes) and
+    day_summary(steps, glasses, sleep) give plain kind text.
+    Place uses numbers you give, never live maps: home =
+    make_place("Home", 22.72, 75.86), school = make_place("School",
+    22.73, 75.87), distance_km(home, school) gives about 1.5,
+    direction_text(home, school) says School is 1.5 km to the
+    north east, compass_direction(90.0) gives east,
+    nearby_places(home, places, 2.0) gives a list,
+    nearby_text(home, places, 2.0) lists them in words,
+    place_text(home) gives Home at 22.72, 75.86,
+    nearest_place(home, places) gives one place record, read its name with nearest["name"], and
+    journey_minutes(home, school, 5.0) gives walking minutes.
+    Science uses careful constants: kmh_to_ms(36.0) gives 10.0,
+    speed_ms(100.0, 10.0) gives 10.0, density_kg_per_m3(1000.0, 1.0)
+    gives 1000.0, gravity_of("earth") gives 9.80665, moon and mars
+    give rounded school values 1.62 and 3.71, weight_newtons(10.0)
+    gives about 98.1, weight_on_moon_newtons(10.0) gives 16.2,
+    light_travel_seconds(299792.458) gives 1.0,
+    force_newtons(mass, acceleration) and
+    kinetic_energy_joules(mass, speed) give plain numbers, and
+    science_fact("sun") gives a plain careful fact.
+    Space uses rounded school values, not live measurements:
+    planet_names() gives the eight planets in order, is_planet("Pluto") gives false,
+    planet_gravity("Mars") gives 3.7, planet_day_hours("Jupiter")
+    gives 9.9 for one full spin, planet_year_days("Mars") gives
+    687.0, planet_distance_au("Earth") gives 1.0,
+    weight_on_planet_newtons(10.0, "Mars") gives 37.0,
+    age_on_planet(12.0, "Mars") gives about 6.4,
+    planet_summary("Mars") and planet_fact("Saturn") give plain
+    careful words. Day hours means one spin, a solar day can differ.
+    India uses careful school facts, not live data:
+    india_state_names() gives 28 states, india_state_count() gives 28, india_union_territory_names()
+    gives 8 union territories, india_union_territory_count() gives 8, capital_of("Bihar") gives Patna,
+    capital_of("Keralam") gives Thiruvananthapuram, Kerala is accepted
+    as the old name, capital_of("Jammu and Kashmir") names Srinagar in
+    summer and Jammu in winter, capital_note(place) explains seasonal
+    and shared capitals, state_for_capital("Patna") gives Bihar,
+    scheduled_languages() gives 22 languages, scheduled_language_count() gives 22, is_scheduled_language(
+    "Maithili") gives true, india_language_note() says India has no
+    national language and Hindi and English are used for Union work.
+    Colour: name_to_hex("red") gives #dc2626, rgb_text("#ff0000")
+    gives rgb(255, 0, 0), is_colour("navy") gives true,
+    mix_colours(first, second, percent) mixes two hex colours,
+    invert_colour(hex), lighten(hex, percent) and darken(hex,
+    percent) change brightness, best_text_colour(background)
+    gives the readable text hex, contrast_word(first, second)
+    gives words like very easy to read, palette_text(hex_list)
+    joins hex colours with commas, complementary_colour(hex)
+    gives the opposite colour, is_dark_colour(hex) and
+    is_light_colour(hex) give true or false.
+    Shape: square_area(5) gives 25.0, rectangle_area(4, 3)
+    gives 12.0, rectangle_perimeter(4, 3) gives 14.0,
+    triangle_area(10, 4) gives 20.0, circle_area(1) gives
+    about 3.14, circle_circumference(1) gives about 6.28,
+    hypotenuse(3, 4) gives 5.0, is_right_triangle(3, 4, 5)
+    gives true, can_make_triangle(1, 2, 10) gives false,
+    triangle_kind(5, 5, 5) gives equilateral, angle_kind(90)
+    gives right, third_angle(50, 60) gives 70.0,
+    cube_volume(3) gives 27.0, shape_fact("triangle") gives a
+    plain fact, area_text(12) gives 12.00 square units. Sizes
+    may be whole numbers or decimals, 5 and 5.0 both work.
+    Cooking: scale_amount(200, 4, 6) gives 300.0 grams for
+    6 people instead of 4, flour_cups_to_grams(2) gives 240.0,
+    sugar_cups_to_grams, rice_cups_to_grams and
+    butter_cups_to_grams use level cup guides, cups_to_ml(2)
+    gives 480.0, tablespoons_to_ml and teaspoons_to_ml convert
+    spoons, oven_fahrenheit(180) gives 356.0, oven_celsius
+    converts back, gas_mark(180) gives gas mark 4,
+    cook_minutes_text(90) gives 1 hour 30 minutes,
+    ingredient_text("milk", 1.5, "cups") gives 1.5 cups milk,
+    dough_water_percent(350, 500) gives 70.0.
+    Garden explains numbers you give, it does not know your plant,
+    soil or weather: needs_water(3, 3) gives true,
+    watering_message(3, 3) says check the soil, sunlight_message(8.0)
+    gives lots of direct sunlight, seed_count_for_row(100.0, 20.0)
+    gives 6 seeds counting both ends, plants_in_bed(100.0, 60.0,
+    20.0) gives 24, growth_per_day(10.0, 25.0, 5) gives 3.0,
+    rain_water_litres(2.0, 10.0) gives 20.0, harvest_message(40, 60)
+    gives about 20 days of waiting left, and garden_summary(name,
+    days_since_water, water_every_days, sunlight_hours) joins the
+    watering and sunlight words. Always check the real plant too.
+    Pet care explains a plan you give, it is not a vet:
+    pet_summary("Moti", "dog", 30, 1, 2) reads Moti the dog is
+    2 years and 6 months old, 1 planned meal is left today,
+    feeding_message(done, planned), food_message(grams_left,
+    grams_each_day), water_bowl_message(hours_since_fresh),
+    walk_message(minutes_done, minutes_goal), grooming_message(
+    days_since, every_days), vet_reminder_message(days_since,
+    remind_after_days) only reminds, animal_fact("dog") gives a
+    plain fact, care_score_message(done, total) counts care
+    tasks. If a pet looks unwell, ask a vet or a grown up.
+    Safe online: password_score(password) gives a plain guide
+    from 0 to 5, password_words(password) and
+    password_advice(password) explain it, is_common_password(
+    password) catches common choices, passphrase_is_long(words)
+    checks four or more words, looks_like_phishing(message) and
+    phishing_words_found(message) name warning words,
+    message_safety_message(message) and link_safety_message(
+    link_text) give careful plain words, otp_safety_message(),
+    sharing_safety_message(thing), stranger_message_advice()
+    and privacy_checklist_text() teach safe habits. These
+    helpers never store or send a password and cannot prove a
+    message or link is safe.
+    Clock: clock_text_12(15, 30) gives 3:30 pm,
+    clock_text_24(9, 5) gives 09:05, valid_clock(hour, minute)
+    checks a time, add_minutes_text(23, 45, 30) gives 12:15 am,
+    minutes_left_until(9, 0, 9, 45) gives 45,
+    duration_minutes_text(135) gives 2 hours 15 minutes,
+    duration_seconds_text(61) gives 1 minute 1 second,
+    hours_to_minutes(1.5) gives 90, minutes_to_hours(90) gives
+    1.5, clock_part_of_day(18) gives evening and
+    clock_summary(15, 30) gives 3:30 pm in the afternoon.
     roy lib                      list every module (all written in Roy)
     roy lib stats                signatures for one module
     roy project myapp            starter project: main, lib, tests, AGENTS.md
@@ -17213,7 +18105,7 @@ AGENT CHANNEL (prefer this over scraping terminal text)
     {"id":1,"cmd":"check","source":"say 1"}     -> every problem in the file
     {"id":1,"cmd":"run","file":"a.roy","args":[],"stdin":"","timeout":5}
     {"id":1,"cmd":"test","file":"t.roy"}         -> {"failures": ["FAIL: x"]}
-    {"id":1,"cmd":"api"}                        -> the whole surface, 171 names
+    {"id":1,"cmd":"api"}                        -> the whole surface, 935 names
     {"id":1,"cmd":"api","name":"get"}           -> one builtin or lib function
     other cmds: build, emit, explain, fix, lib, prompt, agents, doctor,
     version, help
@@ -17272,8 +18164,8 @@ Ask `roy explain hello.roy` to hear the program read back in plain
 English.'''),
 
 ("Remember things", '''\
-A variable is a name that remembers a value. No types to declare - Roy
-works it out.
+A variable is a name that remembers a value. You do not say its type.
+Roy works it out from the value.
 
     set name to "Ada"
     set age to 14
@@ -17290,15 +18182,19 @@ works it out.
     say "hello", name
 
 Use `ask number` for numbers, `ask decimal` for decimals, and
-`ask yes or no` for yes/no questions (True or False).'''),
+`ask yes or no` for yes or no questions. The answer reads as true
+or false.'''),
 
 ("Decide", '''\
+    set age to 15
     if age is less than 13: say "you are young"
-    otherwise: say "you are a teenager"
+    or if age is less than 20: say "you are a teenager"
+    otherwise: say "you are grown up"
 
 Comparisons:  is  (equal),  is not,  is less than,  is bigger than,
 is at least,  is at most.
-A whole block can go on one line after the colon, or be indented below.'''),
+One short instruction can go on the same line after the colon. More
+than one instruction goes below it, indented 4 spaces.'''),
 
 ("Repeat", '''\
     repeat 3 times: say "hip hip hooray"
@@ -17319,10 +18215,13 @@ A recipe is a named bit of program you can reuse.
 
     say double(21)
 
-    def greet(who):
+    def greet(who: str):
         say "hello,", who
 
     greet("Ada")
+
+A recipe input that holds words says so with : str. A number input
+can be left plain, like double above.
 
 A variable set at the top of the file can be read inside a recipe.
 To change it there, say so plainly:
@@ -17336,17 +18235,27 @@ To change it there, say so plainly:
     say score'''),
 
 ("Lists of numbers", '''\
-    scores = ints(5)      # five slots, all 0
-    scores[0] = 10
-    scores[1] = 7
+A list holds values in order, written between square brackets.
+
+    set scores to [10, 7, 9]
     say scores[0] + scores[1]
 
-There is no automatic length, so pass it along:
+The first item is number 0, so scores[0] is 10 and scores[1] is 7.
+A list can hold words too, and it can grow:
 
-    total(a: [int], n: int) -> int:
-        t = 0
-        for i in range(n): add a[i] to t
-        return t'''),
+    set friends to ["Asha", "Ravi"]
+    push(friends, "Meera")
+    say friends[1], len(friends)
+
+That says Ravi and then 3. len counts the items in the list.
+
+A list of numbers can become a chart picture:
+
+    import "lib/charts.roy"
+    set marks to [72, 85, 64, 91]
+    save_bar_chart(marks, "My marks", "marks.svg")
+
+Open marks.svg in your browser to see your chart.'''),
 
 ("Text tricks", '''\
     s = "Roy"
@@ -17417,10 +18326,11 @@ JSON is text that turns into the same shapes, with nothing to import:
 
     data = json_parse("""{"totals": [4, 9]}""")
     say data["totals"][1]                   # 9
-    say json_ok("nope"), json_text(person)
+    say json_ok("nope"), json_text(data)
 
 Walking a record is the same counting loop used for arrays:
 
+    person = {"name": "Ada", "years": 36}
     i = 0
     while i < len(person):
         key = key_at(person, i)
@@ -17468,12 +18378,14 @@ A struct is a record with a name, so it reads as a kind of thing:
 
 Match reads a value and picks a case, in plain words too:
 
+    day = "Saturday"
     match day:
         case "Saturday", "Sunday":
             say "weekend"
         otherwise:
             say "a work day"
 
+    n = 1
     choose n:
         when 1:
             say "one"
@@ -17482,20 +18394,23 @@ Match reads a value and picks a case, in plain words too:
 
 Numbers are formatted in plain words, and a table is CSV text:
 
-    say format(1234.5, "money")     $1,234.50
-    say format(0.25, "percent")     25%
+    say format(1234.5, "money")     # $1,234.50
+    say format(0.25, "percent")     # 25%
     rows = csv_parse("name,age\\nAda,36")
     say csv_dicts(rows)
 
 And any value can explain itself, for a person reading it:
 
-    say describe(t)                 a tuple with 2 items
+    t = pair(1, "two")
+    say describe(t)                 # a tuple with 2 items
 '''),
 
 ("Errors as values: attempt, fail, defer, honest numbers, files", '''\
 A mistake stops a program, unless you catch it first. attempt runs a
 recipe and gives back a record, so the program carries on:
 
+    def try_it() -> val:
+        return box(10 / 2)
     r = attempt(try_it)
     say r["ok"], r["error"]
 
@@ -17507,13 +18422,16 @@ and attempt catches that too:
 
 Cleanup runs when a recipe returns, and also when an error unwinds it:
 
+    def tidy():
+        say "tidying up"
     defer(tidy)
 
-Numbers are honest now. to_int gives 0 for bad text, so check first, or
-parse and let it stop with a sentence:
+Numbers are honest now. to_int stops with a plain sentence and a fix
+line when the text is not a number, it never quietly gives 0. Check
+first with is_number when the text comes from a person:
 
-    say is_number("42")             true
-    say parse_int("42")             42
+    say is_number("42")             # true
+    say parse_int("42")             # 42
 
 Files are read a line at a time, and folders are walked the same way:
 
@@ -17554,8 +18472,8 @@ A mutex guards one shared piece of work:
 A thread that fails stops the whole program unless it uses attempt()
 inside the thread. http_get gives back a record with status and body,
 and http_post sends text. https works too, with the certificate checked. serve answers
-requests on a port, with a recipe that takes the path and gives back
-the reply:
+requests on a port, with a recipe that takes a request record holding
+method, path and body, and gives back the reply:
 
     serve(8080, hello, 1)
 
@@ -17565,6 +18483,13 @@ And a lambda is written with => where a function name goes:
 
 It uses only its own parameters, and cannot read a variable from
 outside it.
+
+EXAMPLE
+    ch = channel()
+    send(ch, box(42))
+    check(as_int(recv(ch)) == 42, "channel value")
+    xs = [1, 2, 3]
+    check(sum(map(xs, x => box(x * 2))) == 12, "lambda map")
 '''),
 ("Packages, docs, the debugger, and CI", '''\
 A package is a folder with a roy.toml and a main.roy. The manifest
@@ -17582,10 +18507,12 @@ import it by name:
     roy install greet
 
     import "pkg:greet"
-    say greet("world")          hello, world
+    say greet("world")          # hello, world
 
-The registry lives in ~/.roy/registry/, so it works with no network
-and no account. `roy update` brings every dependency to the latest
+The public registry is built in, so `roy search` and
+`roy install hello` work with no account and no setup. A local
+registry also lives in ~/.roy/registry/ for packages you publish
+yourself. `roy update` brings every dependency to the latest
 published version, and `roy list` shows what is installed.
 
 Docs come from the comments you already write. `roy doc main.roy`
@@ -17603,7 +18530,13 @@ the call stack, so you see which recipe called which:
 
 With --trace it prints every line as it runs, to stderr. And `roy ci`
 runs the tests, the doctor and the formatter, and exits 0 only when
-all three pass.
+all three pass. Use `tools/info.roy` to read one package manifest
+back in plain words before you publish or install it.
+
+EXAMPLE
+    manifest = join(["[package]", 'name = "greet"'], " ")
+    check(contains(manifest, 'name = "greet"'), "manifest name")
+    check(contains("[package]", "package"), "manifest section")
 '''),
 ("Speed: parallel loops, LTO, PGO, and benchmarks", '''\
 A loop can run in parallel, across threads. Each iteration writes its
@@ -17621,11 +18554,20 @@ The build can go further. `roy run prog.roy --fast` builds with -O3 and
 -march=native. `--lto` adds link-time optimisation, and `--pgo` builds
 once to gather a profile, runs the program, then builds again with the
 profile. None of them is always fastest: measure with `roy bench`,
-which times every benchmark at each level and writes the table to
-bench/RESULTS.md. On this machine the wins over -O2 are fib with --pgo,
-loop with --fast, sieve and mapbench with --lto, and the parallel parsum
-about 1.25x the serial one. The parallel win is limited by how many
-cores the machine has.
+which times benchmarks at each level. Read BENCHMARKS.md for the
+measured numbers and the honest wording: plain number work is close
+to C++ on small benchmarks, while boxed list, record and text work
+is slower. The parallel win is limited by how many cores the
+machine has, and beginner safety checks stay on.
+
+EXAMPLE
+    a = ints(4)
+    out = ints(4)
+    for i in range(4):
+        a[i] = i + 1
+    parallel for i in range(4):
+        out[i] = a[i] * 2
+    check(out[0] + out[1] + out[2] + out[3] == 20, "parallel slots")
 '''),
 ("Real programs: arrays, https, a database, sockets, and the debugger", '''\
 Arrays hold text and true/false too, not just numbers. `strs(n)` makes a
@@ -17654,6 +18596,16 @@ lldb shows it; under `--llvm` the name is the plain Roy name, so
 `print total` or `frame variable total` shows it. A
 debug build is `-O0 -g`, so every variable is visible. With `--batch` the
 commands run without stopping, which is the form an agent drives.
+
+EXAMPLE
+    names = strs(2)
+    names[0] = "Ravi"
+    names[1] = "Asha"
+    sort(names)
+    check(names[0] == "Asha", "text array sort")
+    flags = bools(2)
+    flags[0] = true
+    check(flags[0] and not flags[1], "bool array")
 '''),
 ("Memory, packages over the web, and CI on three systems", '''\
 A program that builds a lot of text used to hold it all until it ended.
@@ -17671,15 +18623,23 @@ never left with an arena it cannot close.
 Packages travel over the web without a central server. `roy registry
 add <url>` records a remote registry, a web address that serves an
 index.json naming packages and the git address each one lives at.
-`roy install <name>` reads the local registry first, then each remote
-registry in turn. `roy registry list` shows them, and `roy registry
-remove <url>` drops one.
+`roy install <name>` reads registries you added first, then the
+built in public registry. `roy registry list` shows them, and
+`roy registry remove <url>` drops one you added.
 
-And the test suite runs on three systems, not one. `roy ci --github`
-writes `.github/workflows/roy-ci.yml`, a workflow that runs the suite on
-Linux, macOS and Windows, at every build level, so the matrix is three
-systems times four levels. The workflow uses the roy.py vendored in the
-repo, and installs a C compiler on Windows, where none is preinstalled.
+And the test suite runs on three systems, not one. The repo workflow
+runs the suite and the beginner, website, README and backend checks
+on Linux, macOS and Windows. `roy ci --github` writes a starter
+workflow for your own project. The workflow uses the roy.py vendored
+in the repo, and installs a C compiler on Windows, where none is
+preinstalled.
+
+EXAMPLE
+    arena_begin()
+    words = "scratch " + "text"
+    check(words == "scratch text", "arena text")
+    arena_end()
+    check(memory_used() >= 0, "memory count")
 '''),
 ("The standard library, filled in", '''\
 The planned surface is now mostly built, so the language reads like a
@@ -17940,8 +18900,9 @@ signs the package and writes signature.json, and `roy install`
 verifies the signature and the file manifest before it copies
 anything, and refuses a changed file, a forged signature, or a
 changed author key. Trust is on first use: the first install
-records the key. An unsigned package still installs, with a
-warning.
+records the key. An unsigned package asks a person at the terminal
+to type yes before it installs. Scripts must say so plainly with
+`roy install --yes` or ROY_ALLOW_UNSIGNED=1.
 
 EXAMPLE
     import "lib/web.roy"
@@ -17997,7 +18958,7 @@ game ends when you get it.
 
     say "I picked a number from 1 to 100."
     set secret to random from 1 to 100
-    set playing to True
+    set playing to true
     while playing:
         set guess to ask number "your guess? "
         if guess is less than secret:
@@ -18006,7 +18967,7 @@ game ends when you get it.
             say "smaller!"
         otherwise:
             say "you got it!"
-            set playing to False
+            set playing to false
 
 The secret is picked once, above the loop, so it never changes
 while you guess.'''),
@@ -18494,8 +19455,12 @@ def expr_words(e):
             "has": "{} holds the key {}",
             "key_at": "key number {} of {}",
             "same": "{} and {} hold the same thing",
-            "push": "add {} to the end of {}",
         }
+        if name == "push" and len(args) == 2:
+            return (f"add {_word(args[1])} to the end of "
+                    f"{_word(args[0])}")
+        if name == "contains_item" and len(args) == 2:
+            return f"{_word(args[0])} holds {_word(args[1])}"
         if name == "get" and len(args) == 3:
             return "what {} stores under {}, or {} if that key is not there" \
                 .format(*(_word(a) for a in args))
@@ -18878,7 +19843,7 @@ def api_data():
                 "type and the same words JSON uses",
                 "every index, key and division is checked at run time: a "
                 "mistake stops with a sentence and exit 1, never a segfault",
-                "no imports are needed for the 297 builtins; lib/ adds 118 more "
+                "no imports are needed for the 297 builtins; lib/ adds 638 more "
                 "functions written in Roy itself",
                 "`import \"lib/text.roy\"` is a compile-time splice: one "
                 "binary, no package manager",
@@ -19308,7 +20273,7 @@ instead, run it with attempt(f) and read the record it gives back.
 
 ## Rules that keep a program compiling
 
-1. Top-level names are not visible inside functions. Pass arguments.
+1. A top-level name is readable inside a recipe. Change it only with change score to score + 10. Pass other values as arguments.
 2. Define a function before you call it.
 3. `and` / `or` / `not`, not `&&` / `||` / `!` (they are accepted, but `roy fix`
    rewrites them to the house style). `else if` is written `elif`.
@@ -19648,7 +20613,7 @@ instead, run it with attempt(f) and read the record it gives back.
   2 the command was wrong, 3 the program itself failed, 4 a check failed,
   5 a file was missing.
 - Unsure a name exists? `roy api get` says what it takes and gives back;
-  `roy api` lists all 297 builtins and the 118 library functions.
+  `roy api` lists all 297 builtins and the 638 library functions.
 - Prefer the machine channel when running many rounds:
 
       printf '%s\\n' '{"id":1,"cmd":"check","file":"main.roy"}' | roy agent
@@ -19660,7 +20625,7 @@ instead, run it with attempt(f) and read the record it gives back.
 - Tests are Roy too: `check(condition, "label")` inside `tests/*.roy`, run with
   `roy test tests`. A failing label is printed as `FAIL: label`.
 - Pure-Roy helpers live in `lib/*.roy` (text, num, sort, stats, dates, powerdown,
-  validate, collections, tables, web). `roy lib` lists them and `roy lib stats` shows one module's
+  validate, collections, tables, charts, draw, game, money, school, story, health, home, sport, travel, music, weather, calendar, puzzle, place, science, space, safe, web). `roy lib` lists them and `roy lib stats` shows one module's
   signatures. Add to `lib/` rather than reaching for C.
 - Never commit the generated `.c` or the binary; `roy emit` regenerates them.
 
@@ -21901,7 +22866,7 @@ def _fmt_space_line(line):
                 # a call hugs its name, a group after a keyword breathes
                 if ch == "(" and prev_word in (
                         "if", "while", "until", "and", "or", "not",
-                        "return", "back"):
+                        "return", "back", "to", "is"):
                     out.append(" ")
                 elif ch == "[" and prev_word in (
                         "return", "say", "print", "back", "is", "to"):
@@ -22002,7 +22967,7 @@ def format_source(src):
         blank_run = 0
         indent = len(line) - len(line.lstrip(" "))
         body = line.strip()
-        if body.startswith("#"):
+        if body.startswith("#") or body.startswith("//"):
             level = stack[-1][1]
             for raw_indent, lvl in stack:
                 if raw_indent <= indent:
@@ -22731,7 +23696,14 @@ def main(argv):
     script_args = []
     skip_next = False
     skipped_file = False
+    after_separator = False
     for a in argv[2:]:
+        if after_separator:
+            script_args.append(a)
+            continue
+        if a == "--":
+            after_separator = True
+            continue
         if skip_next:
             skip_next = False
             continue

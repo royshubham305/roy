@@ -1,0 +1,2 @@
+set colours to ["red", "green", "blue"]
+say colours[len(colours) - 1]

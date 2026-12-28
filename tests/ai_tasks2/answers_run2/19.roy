@@ -1,0 +1,5 @@
+import "lib/tables.roy"
+import "lib/charts.roy"
+set rows to csv_dicts(csv_parse("name,mark\nAsha,72\nRavi,85"))
+set marks to column(rows, "mark")
+say make_bar_chart(marks, "Marks")

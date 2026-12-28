@@ -1,0 +1,3 @@
+set names to ["Asha", "Ravi", "Meena"]
+for name in names:
+    say name

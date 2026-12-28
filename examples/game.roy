@@ -1,0 +1,15 @@
+# A tiny card game with dice, in plain words.
+import "../lib/game.roy"
+
+seed(42)
+set board to new_scoreboard()
+set deck to shuffled_deck()
+
+set asha_card to deal_card(deck)
+set ravi_card to deal_card(deck)
+say "Asha got " + asha_card
+say "Ravi got " + ravi_card
+add_points(board, "Asha", card_value(asha_card) + roll_dice(6))
+add_points(board, "Ravi", card_value(ravi_card) + roll_dice(6))
+say score_text(board)
+say "winner: " + winner(board)

@@ -1,0 +1,9 @@
+create a website called HelloSite
+add a homepage
+add a heading "Hello"
+add a contact button
+add a contact page
+add a heading "Contact"
+when someone clicks the contact button
+    open the contact page
+start the website

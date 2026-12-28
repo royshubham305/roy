@@ -1,0 +1,5 @@
+import "lib/home.roy"
+set prices to [120, 45, 300]
+say shopping_total(prices)
+say budget_message(1000, shopping_total(prices))
+say saving_goal_message(800, 1000)

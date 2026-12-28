@@ -1,0 +1,4 @@
+import "lib/colour.roy"
+say mix_colours("#000000", "#ffffff", 50.0)
+say best_text_colour("#000000")
+say is_dark_colour("#000000")

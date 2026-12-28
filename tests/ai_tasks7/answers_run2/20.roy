@@ -1,0 +1,5 @@
+import "lib/shape.roy"
+import "lib/study.roy"
+say shape_fact("triangle")
+say area_text(12)
+say confidence_message(3, 4)

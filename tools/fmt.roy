@@ -1,0 +1,396 @@
+# fmt.roy - the Roy formatter, written in Roy itself.
+# It gives every Roy program the same clean shape as roy fmt:
+# 4 spaces a level, even spacing, blank lines collapse to one.
+# Strings, comments and text blocks are copied exactly.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/fmt.roy -- app.roy
+#   roy run tools/fmt.roy -- app.roy --check
+#   roy run tools/fmt.roy -- tests examples lib --check
+# Or build it once and use the binary:
+#   roy build tools/fmt.roy -o roy-fmt
+
+def is_letter(ch: str) -> bool:
+    return contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", ch)
+
+def is_digit_char(ch: str) -> bool:
+    return contains("0123456789", ch)
+
+def is_word_char(ch: str) -> bool:
+    return is_letter(ch) or is_digit_char(ch) or ch == "_"
+
+def word_is_digits(word: str) -> bool:
+    if len(word) == 0:
+        return False
+    set i to 0
+    while i < len(word):
+        if not is_digit_char(word[i]):
+            return False
+        set i to i + 1
+    return True
+
+def in_words(word: str, words: val) -> bool:
+    for w in words:
+        if as_text(w) == word:
+            return True
+    return False
+
+def three_single_quotes() -> str:
+    set q to substr("x'y", 1, 1)
+    return q + q + q
+
+def scan_string(line: str, start: int) -> int:
+    set quote to line[start]
+    set one_quote to substr("x'y", 1, 1)
+    set three_quotes to one_quote + one_quote + one_quote
+    set one_double to substr('x"y', 1, 1)
+    set three_doubles to one_double + one_double + one_double
+    if substr(line, start, 3) == three_quotes or substr(line, start, 3) == three_doubles:
+        set mark to substr(line, start, 3)
+        set found_at to index_of(substr(line, start + 3, len(line)), mark)
+        if found_at < 0:
+            return len(line)
+        return start + 3 + found_at + 3
+    set j to start + 1
+    set depth to 0
+    while j < len(line):
+        set ch to line[j]
+        if ch == "\\" and depth == 0:
+            set j to j + 2
+        elif depth > 0 and (ch == "\"" or ch == "'" or ch == "`"):
+            set j to scan_string(line, j)
+        elif ch == '{':
+            set depth to depth + 1
+            set j to j + 1
+        elif ch == '}':
+            set depth to depth - 1
+            if depth < 0:
+                set depth to 0
+            set j to j + 1
+        elif ch == quote and depth == 0:
+            return j + 1
+        else:
+            set j to j + 1
+    return len(line)
+
+def record_colons(body: str) -> str:
+    set pieces to list()
+    set i to 0
+    set depth to 0
+    while i < len(body):
+        set ch to body[i]
+        if ch == "\"" or ch == "'":
+            set finish to scan_string(body, i)
+            push(pieces, substr(body, i, finish - i))
+            set i to finish
+        elif ch == "#":
+            push(pieces, substr(body, i, len(body) - i))
+            set i to len(body)
+        else:
+            if ch == '{':
+                set depth to depth + 1
+            elif ch == '}':
+                set depth to depth - 1
+            push(pieces, ch)
+            if ch == ":" and depth > 0 and i + 1 < len(body) and body[i + 1] != " ":
+                push(pieces, " ")
+            set i to i + 1
+    return join(pieces, "")
+
+def last_piece_ends_space(pieces: val) -> bool:
+    if len(pieces) == 0:
+        return False
+    set last to as_text(pieces[len(pieces) - 1])
+    return ends_with(last, " ")
+
+def space_line(line: str) -> str:
+    set pieces to list()
+    set i to 0
+    set prev to ""
+    set prev_word to ""
+    set unary_minus to False
+    set bracket_depth to 0
+    set operators to ["//", "==", "!=", "<=", ">=", "=>", "&&", "||"]
+    while i < len(line):
+        set ch to line[i]
+        if ch == " " or ch == "\t":
+            set i to i + 1
+        elif ch == "#":
+            if len(pieces) > 0:
+                push(pieces, "  ")
+            push(pieces, trim_end(substr(line, i, len(line) - i)))
+            set i to len(line)
+        elif ch == "\"" or ch == "'" or ch == "`":
+            set finish to scan_string(line, i)
+            if prev != "" and not contains('([{', prev) and not unary_minus and not last_piece_ends_space(pieces):
+                push(pieces, " ")
+            set unary_minus to False
+            push(pieces, substr(line, i, finish - i))
+            set prev to line[finish - 1]
+            set prev_word to ""
+            set i to finish
+        elif is_word_char(ch):
+            set j to i
+            while j < len(line) and is_word_char(line[j]):
+                set j to j + 1
+            set word to substr(line, i, j - i)
+            if word_is_digits(word) and j + 1 < len(line) and line[j] == "." and is_digit_char(line[j + 1]):
+                set j to j + 1
+                while j < len(line) and is_digit_char(line[j]):
+                    set j to j + 1
+                set word to substr(line, i, j - i)
+            if prev != "" and not contains('([{.', prev) and not unary_minus and not last_piece_ends_space(pieces):
+                push(pieces, " ")
+            set unary_minus to False
+            push(pieces, word)
+            set prev to word[len(word) - 1]
+            set prev_word to word
+            set i to j
+            if word == "f" and i < len(line) and (line[i] == "\"" or line[i] == "'"):
+                set finish to scan_string(line, i)
+                push(pieces, substr(line, i, finish - i))
+                set prev to line[finish - 1]
+                set prev_word to ""
+                set i to finish
+            elif word == "link" and i < len(line) and line[i] == ":":
+                set j to i + 1
+                set depth to 0
+                while j < len(line) and (depth > 0 or not contains(" \t#", line[j])):
+                    if line[j] == "\"" or line[j] == "'":
+                        set j to scan_string(line, j)
+                    else:
+                        if line[j] == "(":
+                            set depth to depth + 1
+                        elif line[j] == ")":
+                            set depth to depth - 1
+                        set j to j + 1
+                push(pieces, substr(line, i, j - i))
+                set prev to line[j - 1]
+                set prev_word to ""
+                set i to j
+        elif ch == "!" and substr(line, i, 2) != "!=":
+            if prev != "" and not contains('([{,:;', prev) and not last_piece_ends_space(pieces):
+                push(pieces, " ")
+            push(pieces, "!")
+            set prev to "!"
+            set prev_word to ""
+            set unary_minus to True
+            set i to i + 1
+        elif in_words(substr(line, i, 2), operators) or contains("=<>+*/%", ch):
+            set op to ch
+            if in_words(substr(line, i, 2), operators):
+                set op to substr(line, i, 2)
+            if len(pieces) > 0 and not contains('([{', prev):
+                push(pieces, " ")
+            push(pieces, op)
+            push(pieces, " ")
+            set prev to op[len(op) - 1]
+            set prev_word to ""
+            set i to i + len(op)
+        elif substr(line, i, 2) == "->":
+            push(pieces, " -> ")
+            set prev to ">"
+            set prev_word to ""
+            set unary_minus to False
+            set i to i + 2
+        elif ch == "-":
+            set binary to prev != "" and (is_word_char(prev) or in_words(prev, ["_", ")", "]", "}", ">"]) or prev == "\"" or prev == substr("x'y", 1, 1)) and not in_words(prev_word, ["return", "say", "print", "is", "to", "back", "and", "or", "not", "if", "while", "until", "give"])
+            set unary_minus to not binary
+            if binary:
+                push(pieces, " - ")
+            elif contains('=<>+*/%!-([{', prev):
+                push(pieces, "-")
+            elif len(pieces) > 0:
+                push(pieces, " -")
+            else:
+                push(pieces, "-")
+            set prev to "-"
+            set prev_word to ""
+            set i to i + 1
+        elif contains('([{', ch):
+            if ch == "[":
+                set bracket_depth to bracket_depth + 1
+            if contains(",;:", prev) and prev != "" and not last_piece_ends_space(pieces):
+                push(pieces, " ")
+            elif prev != "" and not contains('([{=<>+-*/%!,:;', prev):
+                if ch == "(" and in_words(prev_word, ["if", "while", "until", "and", "or", "not", "return", "back", "to", "is"]):
+                    push(pieces, " ")
+                elif ch == "[" and in_words(prev_word, ["return", "say", "print", "back", "is", "to"]):
+                    push(pieces, " ")
+                elif ch == '{' and not contains("=<>+-*/%!,:;(", prev):
+                    push(pieces, " ")
+            push(pieces, ch)
+            set prev to ch
+            set prev_word to ""
+            set i to i + 1
+        elif contains(')]}', ch):
+            if ch == "]":
+                set bracket_depth to bracket_depth - 1
+            push(pieces, ch)
+            set prev to ch
+            set prev_word to ""
+            set i to i + 1
+        elif ch == ",":
+            push(pieces, ",")
+            set prev to ","
+            set prev_word to ""
+            set i to i + 1
+        elif ch == ":":
+            push(pieces, ":")
+            if bracket_depth == 0 and i + 1 < len(line):
+                push(pieces, " ")
+            set prev to ":"
+            set prev_word to ""
+            set i to i + 1
+        elif ch == ".":
+            push(pieces, ".")
+            set prev to "."
+            set prev_word to ""
+            set i to i + 1
+        elif ch == ";":
+            push(pieces, ";")
+            set prev to ";"
+            set prev_word to ""
+            set i to i + 1
+        else:
+            if prev != "" and not contains('([{=<>+-*/%!,:;.', prev):
+                push(pieces, " ")
+            push(pieces, ch)
+            set prev to ch
+            set prev_word to ""
+            set i to i + 1
+    return record_colons(trim_end(join(pieces, "")))
+
+def repeat_spaces(count: int) -> str:
+    set pieces to list()
+    set i to 0
+    while i < count:
+        push(pieces, "    ")
+        set i to i + 1
+    return join(pieces, "")
+
+def format_source(src: str) -> str:
+    set out to list()
+    set stack_indent to [0]
+    set stack_level to [0]
+    set in_block to False
+    set blank_run to 0
+    for raw_item in lines(src):
+        set raw to as_text(raw_item)
+        if in_block:
+            push(out, raw)
+            if contains(raw, three_single_quotes()):
+                set in_block to False
+            set blank_run to 0
+        else:
+            set line to trim_end(replace(raw, "\t", "    "))
+            if strip(line) == "":
+                set blank_run to blank_run + 1
+                if len(out) > 0 and blank_run == 1:
+                    push(out, "")
+            else:
+                set blank_run to 0
+                set indent to len(line) - len(trim_start(line))
+                set body to strip(line)
+                if starts_with(body, "#") or starts_with(body, "//"):
+                    set level to as_int(stack_level[len(stack_level) - 1])
+                    set k to 0
+                    while k < len(stack_indent):
+                        if as_int(stack_indent[k]) <= indent:
+                            set level to as_int(stack_level[k])
+                        set k to k + 1
+                    if indent > as_int(stack_indent[len(stack_indent) - 1]):
+                        set level to as_int(stack_level[len(stack_level) - 1]) + 1
+                    push(out, repeat_spaces(level) + body)
+                else:
+                    if indent > as_int(stack_indent[len(stack_indent) - 1]):
+                        push(stack_indent, indent)
+                        push(stack_level, as_int(stack_level[len(stack_level) - 1]) + 1)
+                    elif indent < as_int(stack_indent[len(stack_indent) - 1]):
+                        while len(stack_indent) > 1 and as_int(stack_indent[len(stack_indent) - 1]) > indent:
+                            pop(stack_indent)
+                            pop(stack_level)
+                        if as_int(stack_indent[len(stack_indent) - 1]) != indent:
+                            push(stack_indent, indent)
+                            push(stack_level, as_int(stack_level[len(stack_level) - 1]) + 1)
+                    set level to as_int(stack_level[len(stack_level) - 1])
+                    push(out, repeat_spaces(level) + space_line(body))
+                    if count_sub(body, three_single_quotes()) % 2 == 1:
+                        set in_block to True
+    while len(out) > 0 and as_text(out[len(out) - 1]) == "":
+        pop(out)
+    return join(out, "\n") + "\n"
+
+def collect_files(dir: str, files: val) -> val:
+    set entries to list_dir(dir)
+    set names to list()
+    set subdirs to list()
+    for entry in entries:
+        set name to as_text(entry)
+        set full to dir + "/" + name
+        if is_dir(full):
+            if not starts_with(name, "."):
+                push(subdirs, full)
+        elif ends_with(name, ".roy"):
+            push(names, name)
+    sort(names)
+    sort(subdirs)
+    for item_name in names:
+        push(files, dir + "/" + as_text(item_name))
+    for sub in subdirs:
+        collect_files(as_text(sub), files)
+    return files
+
+set check_only to False
+set targets to list()
+set a to 0
+while a < arg_count():
+    if arg(a) == "--check":
+        set check_only to True
+    else:
+        push(targets, arg(a))
+    set a to a + 1
+
+if len(targets) == 0:
+    warn("roy fmt needs a file or a folder")
+    warn("  fix: try: roy run tools/fmt.roy -- app.roy")
+    exit(2)
+
+set files to list()
+for target in targets:
+    set path to as_text(target)
+    if is_dir(path):
+        collect_files(path, files)
+    elif ends_with(path, ".roy"):
+        push(files, path)
+    else:
+        warn("'" + path + "' is not a .roy file")
+        warn("  fix: roy fmt takes .roy files or a directory")
+        exit(2)
+
+set dirty to 0
+for item in files:
+    set path to as_text(item)
+    set src to read_file(path)
+    set formatted to format_source(src)
+    if formatted == src:
+        if check_only:
+            say path + ": clean"
+        else:
+            say path + ": already clean"
+    else:
+        set dirty to dirty + 1
+        if check_only:
+            say path + ": would change"
+        else:
+            write_file(path, formatted)
+            say path + ": formatted"
+
+if len(files) > 1:
+    if check_only:
+        say to_text(dirty) + " of " + to_text(len(files)) + " file(s) would change"
+    else:
+        say to_text(dirty) + " of " + to_text(len(files)) + " file(s) formatted"
+
+if check_only and dirty > 0:
+    exit(1)

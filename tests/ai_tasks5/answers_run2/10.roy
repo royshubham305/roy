@@ -1,0 +1,8 @@
+import "lib/place.roy"
+set home to make_place("Home", 22.72, 75.86)
+set school to make_place("School", 22.73, 75.87)
+set far to make_place("Far", 23.72, 76.86)
+set places to [school, far]
+set nearest to nearest_place(home, places)
+say nearest["name"]
+say nearby_text(home, places, 2.0)

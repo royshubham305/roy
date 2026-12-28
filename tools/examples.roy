@@ -1,0 +1,61 @@
+# examples.roy: examples gallery, written in Roy itself.
+# It lists every .roy example in a folder with its first comment
+# in plain words, so a beginner can pick one to read and run.
+#
+# Run it with the Roy toolchain, inside the Roy folder:
+#   roy run tools/examples.roy
+#   roy run tools/examples.roy -- examples game
+# The second word filters by name or description.
+# Only the top level of the folder is listed.
+
+set folder to "examples"
+set wanted to ""
+if arg_count() > 0:
+    set folder to arg(0)
+if arg_count() > 1:
+    set wanted to lower(arg(1))
+
+if not is_dir(folder):
+    say "no examples folder found at " + folder
+    say "fix: run this inside the Roy folder, or pass a folder name"
+    exit(5)
+
+set names to list()
+for name in list_dir(folder):
+    set file_name to as_text(name)
+    if ends_with(file_name, ".roy"):
+        push(names, file_name)
+sort(names)
+
+say "Roy examples in " + folder
+set shown to 0
+for name_value in names:
+    set file_name to as_text(name_value)
+    set about to "no description yet"
+    set body to read_file(folder + "/" + file_name)
+    set found to False
+    for line_value in lines(body):
+        if not found:
+            set line to trim_start(trim_end(as_text(line_value)))
+            if starts_with(line, "#"):
+                set about to trim_start(trim_end(substr(line, 1, len(line) - 1)))
+                set found to True
+            if line != "":
+                set found to True
+    set prefix to file_name + " - "
+    if starts_with(about, prefix):
+        set about to substr(about, len(prefix), len(about) - len(prefix))
+    if wanted == "" or contains(lower(file_name), wanted) or contains(lower(about), wanted):
+        say "  " + file_name + "  " + about
+        set shown to shown + 1
+
+say ""
+if wanted == "":
+    say to_text(shown) + " examples, run one with roy run " + folder + "/hello.roy"
+else:
+    if shown == 1:
+        say "1 example matches " + wanted
+    else:
+        say to_text(shown) + " examples match " + wanted
+    if shown == 0:
+        say "fix: try a shorter word, like game, web or school"

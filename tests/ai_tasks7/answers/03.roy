@@ -1,0 +1,6 @@
+import "lib/study.roy"
+set cards to [make_flashcard("capital of Bihar", "Patna"), make_flashcard("2 plus 2", "4")]
+say flashcard_answer_right(cards[0], " patna ")
+mark_flashcard_known(cards[0], true)
+say flashcards_left(cards)
+say next_flashcard(cards)

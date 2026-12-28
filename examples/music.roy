@@ -1,0 +1,12 @@
+# Music in plain words: notes, a scale, a chord and a song plan.
+# This example prints music words. It does not play sound.
+import "../lib/music.roy"
+
+say "C major scale:", notes_text(major_scale("C"))
+say "A minor scale:", notes_text(minor_scale("A"))
+say chord_text("C", "major")
+say "Count in:", count_in_text(4)
+say "Rhythm:", rhythm_text("x-x-x")
+set song to make_song("Morning Song", 90, ["verse", "chorus", "verse", "chorus"])
+say song_summary(song)
+say practice_text(15, 5)

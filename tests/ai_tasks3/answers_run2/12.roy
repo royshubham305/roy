@@ -1,0 +1,5 @@
+import "lib/draw.roy"
+set pic to new_drawing(200, 200)
+draw_rectangle(pic, 50, 110, 100, 60, "teal")
+draw_triangle(pic, 40, 110, 160, 110, 100, 50, "maroon")
+say make_drawing(pic)

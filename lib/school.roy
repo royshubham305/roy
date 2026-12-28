@@ -1,0 +1,146 @@
+# school.roy: school and quiz helpers in plain words, written in Roy.
+# Import with:  import "lib/school.roy"
+# Marks, percentage, grade, attendance, timetable and a small quiz,
+# so a school program is a few readable lines.
+
+def total_marks(marks: val) -> float:
+    set total to 0.0
+    for mark in marks:
+        set total to total + as_float(mark)
+    give back total
+
+def average_mark(marks: val) -> float:
+    if len(marks) == 0:
+        give back 0.0
+    give back total_marks(marks) / to_float(len(marks))
+
+def percentage(obtained: float, total: float) -> float:
+    promise total > 0.0
+    give back obtained / total * 100.0
+
+def marks_percentage(marks: val, max_each: float) -> float:
+    promise max_each > 0.0
+    if len(marks) == 0:
+        give back 0.0
+    give back percentage(total_marks(marks), max_each * to_float(len(marks)))
+
+def grade_for(percent: float) -> str:
+    if percent >= 90.0:
+        give back "A+"
+    if percent >= 80.0:
+        give back "A"
+    if percent >= 70.0:
+        give back "B"
+    if percent >= 60.0:
+        give back "C"
+    if percent >= 50.0:
+        give back "D"
+    if percent >= 40.0:
+        give back "E"
+    give back "keep practising"
+
+def best_subject(subjects: val, marks: val) -> str:
+    if len(subjects) == 0 or len(marks) == 0:
+        give back ""
+    set best_index to 0
+    set i to 1
+    while i < len(marks) and i < len(subjects):
+        if as_float(marks[i]) > as_float(marks[best_index]):
+            set best_index to i
+        set i to i + 1
+    give back as_text(subjects[best_index])
+
+def subject_to_practice(subjects: val, marks: val) -> str:
+    if len(subjects) == 0 or len(marks) == 0:
+        give back ""
+    set weak_index to 0
+    set i to 1
+    while i < len(marks) and i < len(subjects):
+        if as_float(marks[i]) < as_float(marks[weak_index]):
+            set weak_index to i
+        set i to i + 1
+    give back as_text(subjects[weak_index])
+
+def attendance_percent(present_days: int, total_days: int) -> float:
+    promise total_days > 0
+    give back to_float(present_days) / to_float(total_days) * 100.0
+
+def attendance_message(present_days: int, total_days: int) -> str:
+    set percent to attendance_percent(present_days, total_days)
+    if percent >= 95.0:
+        give back "great attendance, keep it up"
+    if percent >= 85.0:
+        give back "good attendance"
+    if percent >= 75.0:
+        give back "try to miss fewer days"
+    give back "please come to school more often"
+
+def period_start_text(start_hour: int, start_minute: int, period: int, period_minutes: int, break_minutes: int) -> str:
+    promise period >= 1
+    promise period_minutes > 0
+    set minutes to start_hour * 60 + start_minute
+    set minutes to minutes + (period - 1) * (period_minutes + break_minutes)
+    set minutes to minutes % 1440
+    set hour_text to to_text(minutes // 60)
+    set minute_text to to_text(minutes % 60)
+    if len(hour_text) < 2:
+        set hour_text to "0" + hour_text
+    if len(minute_text) < 2:
+        set minute_text to "0" + minute_text
+    give back hour_text + ":" + minute_text
+
+def timetable_text(subjects: val, start_hour: int, start_minute: int, period_minutes: int, break_minutes: int) -> str:
+    set out to ""
+    set i to 0
+    while i < len(subjects):
+        if out != "":
+            set out to out + "\n"
+        set start to period_start_text(start_hour, start_minute, i + 1, period_minutes, break_minutes)
+        set out to out + to_text(i + 1) + ". " + as_text(subjects[i]) + " " + start
+        set i to i + 1
+    if out == "":
+        give back "no subjects yet"
+    give back out
+
+def next_subject(subjects: val, finished_periods: int) -> str:
+    if finished_periods < 0:
+        set finished_periods to 0
+    if finished_periods >= len(subjects):
+        give back "school day done"
+    give back as_text(subjects[finished_periods])
+
+def make_question(question: str, answer: str) -> val:
+    promise question is not empty
+    promise answer is not empty
+    set item to dict()
+    set item["question"] to question
+    set item["answer"] to answer
+    give back box(item)
+
+def check_answer(given: str, answer: str) -> bool:
+    give back lower(strip(given)) == lower(strip(answer))
+
+def quiz_score(given_answers: val, correct_answers: val) -> int:
+    set score to 0
+    set i to 0
+    while i < len(given_answers) and i < len(correct_answers):
+        if check_answer(as_text(given_answers[i]), as_text(correct_answers[i])):
+            set score to score + 1
+        set i to i + 1
+    give back score
+
+def quiz_percentage(given_answers: val, correct_answers: val) -> float:
+    if len(correct_answers) == 0:
+        give back 0.0
+    give back percentage(to_float(quiz_score(given_answers, correct_answers)), to_float(len(correct_answers)))
+
+def quiz_message(score: int, total: int) -> str:
+    promise total > 0
+    set percent to percentage(to_float(score), to_float(total))
+    if percent >= 90.0:
+        give back "brilliant, you know this well"
+    if percent >= 70.0:
+        give back "well done, nearly there"
+    if percent >= 50.0:
+        give back "good try, practise the tricky ones"
+    give back "keep practising, you will get there"

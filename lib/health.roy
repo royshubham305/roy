@@ -1,0 +1,132 @@
+# health.roy: health and habits helpers in plain words, written in Roy.
+# Import with:  import "lib/health.roy"
+# Kind everyday words for water, sleep, steps and habits.
+# These helpers only count and encourage. They do not diagnose,
+# treat or replace advice from a doctor or a trusted adult.
+
+def bmi(weight_kg: float, height_m: float) -> float:
+    promise weight_kg > 0.0
+    promise height_m > 0.0
+    give back weight_kg / (height_m * height_m)
+
+def bmi_text(weight_kg: float, height_m: float) -> str:
+    set value to bmi(weight_kg, height_m)
+    give back "BMI " + format(value, "1 decimal") + ", just a number, not medical advice"
+
+def glasses_left(done: int, goal: int) -> int:
+    if done >= goal:
+        give back 0
+    give back goal - done
+
+def water_message(done: int, goal: int) -> str:
+    if goal <= 0:
+        give back "set a water goal first"
+    if done >= goal:
+        give back "water goal done, well done"
+    if done * 2 >= goal:
+        give back "halfway to your water goal, keep sipping"
+    give back "have a glass of water when you can"
+
+def sleep_hours(bed_hour: int, wake_hour: int) -> int:
+    promise bed_hour >= 0
+    promise bed_hour < 24
+    promise wake_hour >= 0
+    promise wake_hour < 24
+    set hours to wake_hour - bed_hour
+    if hours < 0:
+        set hours to hours + 24
+    give back hours
+
+def sleep_message(hours: float) -> str:
+    if hours < 0.0:
+        give back "sleep hours cannot be below zero"
+    if hours < 6.0:
+        give back "a short night, be kind to yourself today"
+    if hours < 8.0:
+        give back "a fair night of sleep"
+    give back "a long rest, nice work"
+
+def steps_to_km(steps: int) -> float:
+    if steps < 0:
+        give back 0.0
+    give back to_float(steps) * 0.0008
+
+def steps_message(steps: int) -> str:
+    if steps < 0:
+        give back "steps cannot be below zero"
+    if steps == 0:
+        give back "no steps yet, a short walk is a fine start"
+    if steps < 3000:
+        give back "moving a little is still moving"
+    if steps < 8000:
+        give back "good walking today"
+    give back "lots of walking today, well done"
+
+def active_minutes_total(minutes_list: val) -> int:
+    set total to 0
+    for minutes in minutes_list:
+        if as_int(minutes) > 0:
+            set total to total + as_int(minutes)
+    give back total
+
+def habit_streak(days: val) -> int:
+    set streak to 0
+    set i to len(days) - 1
+    while i >= 0:
+        if as_bool(days[i]):
+            set streak to streak + 1
+            set i to i - 1
+        else:
+            give back streak
+    give back streak
+
+def habit_message(streak: int) -> str:
+    if streak <= 0:
+        give back "today is a fine day to start again"
+    if streak == 1:
+        give back "one day done, small steps count"
+    if streak < 7:
+        give back "a growing streak, keep going"
+    give back "a whole week or more, lovely habit"
+
+def break_message(screen_minutes: int) -> str:
+    if screen_minutes < 0:
+        give back "screen minutes cannot be below zero"
+    if screen_minutes < 30:
+        give back "no break needed yet"
+    if screen_minutes < 60:
+        give back "look far away for a little while"
+    give back "time for a stretch and some water"
+
+def breathing_text(rounds: int) -> str:
+    if rounds <= 0:
+        give back "no breathing rounds yet"
+    set out to ""
+    set i to 0
+    while i < rounds:
+        if out != "":
+            set out to out + ", "
+        set out to out + "breathe in, breathe out"
+        set i to i + 1
+    give back out
+
+def fruit_message(count: int) -> str:
+    if count < 0:
+        give back "fruit count cannot be below zero"
+    if count == 0:
+        give back "no fruit yet today"
+    if count == 1:
+        give back "one fruit today, a tasty start"
+    give back "fruit today, nice and colourful"
+
+def walk_message(minutes: int) -> str:
+    if minutes < 0:
+        give back "walk minutes cannot be below zero"
+    if minutes == 0:
+        give back "no walk yet, even five minutes counts"
+    if minutes < 20:
+        give back "a short walk, well done"
+    give back "a good long walk, well done"
+
+def day_summary(steps: int, glasses: int, sleep: float) -> str:
+    give back to_text(steps) + " steps, " + to_text(glasses) + " glasses of water, " + format(sleep, "1 decimal") + " hours of sleep"

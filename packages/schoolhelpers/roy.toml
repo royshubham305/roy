@@ -1,0 +1,6 @@
+[package]
+name = "schoolhelpers"
+version = "0.1.0"
+description = "marks grade and attendance helpers for beginners"
+
+[dependencies]

@@ -1,0 +1,6 @@
+import "lib/travel.roy"
+say format(fuel_needed_litres(200.0, 20.0), "%.1f")
+say trip_cost_text(200.0, 20.0, 10000, 4)
+bag = [make_packing_item("ticket"), make_packing_item("snacks")]
+pack_item(bag[0])
+say packing_message(bag)

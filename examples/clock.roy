@@ -1,0 +1,9 @@
+# Clock times and durations in plain words.
+import "../lib/clock.roy"
+
+say "School starts at", clock_text_12(9, 0)
+say "In 24 hour time that is", clock_text_24(9, 0)
+say "After 90 minutes it is", add_minutes_text(9, 0, 90)
+say "Class length:", duration_minutes_text(90)
+say "Minutes until lunch:", minutes_left_until(10, 30, 13, 0)
+say clock_summary(18, 15)

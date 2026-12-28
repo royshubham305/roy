@@ -1,0 +1,17 @@
+# Festival and birthday party plan in plain words.
+# Dates are given by you. Roy does not guess moving festival dates.
+import "../lib/party.roy"
+
+set guests to list()
+push(guests, make_guest("Asha", "coming"))
+push(guests, make_guest("Ravi", "coming"))
+push(guests, make_guest("Meera", "waiting"))
+set costs to [600, 450, 250]
+
+say festival_countdown_text("Christmas", 2026, 12, 20, 2026, 12, 25)
+say "Birthday in", birthday_party_days_left(2026, 12, 28, 1, 5), "days"
+say "Turning", age_turning_on_birthday(2013, 2027)
+say guest_list_text(guests)
+say party_plan_text("Asha birthday", 8, guests, 2000, costs)
+say party_invite_text("Asha", "her birthday party", "5 January", "home")
+say "Cakes needed", cakes_needed(13, 8)

@@ -1,0 +1,7 @@
+import "lib/puzzle.roy"
+say missing_number([1, 2, 4])
+say pattern_text([3, 7, 11])
+set pieces to list()
+for x in number_pattern(3, 4, 5):
+    push(pieces, to_text(as_int(x)))
+say join(pieces, ", ")

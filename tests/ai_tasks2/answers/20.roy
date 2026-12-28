@@ -1,0 +1,9 @@
+set passed to 0
+def check_mark(mark):
+    promise mark >= 0
+    if mark >= 40:
+        change passed to passed + 1
+check_mark(72)
+check_mark(35)
+check_mark(64)
+say passed

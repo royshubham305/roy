@@ -1,0 +1,103 @@
+# cook.roy: cooking helpers in plain words, in Roy.
+# Import with:  import "lib/cook.roy"
+# Recipe scaling, cups and grams, spoons, oven temperature and time.
+# Cup weights are plain kitchen guides for level cups, not exact science.
+# Amounts may be whole numbers or decimals, 2 and 2.0 both work.
+
+def scale_amount(amount: float, from_servings: int, to_servings: int) -> float:
+    promise amount >= 0.0
+    promise from_servings > 0
+    promise to_servings > 0
+    give back amount * to_float(to_servings) / to_float(from_servings)
+
+def double_amount(amount: float) -> float:
+    promise amount >= 0.0
+    give back amount * 2.0
+
+def half_amount(amount: float) -> float:
+    promise amount >= 0.0
+    give back amount / 2.0
+
+def cups_to_ml(cups: float) -> float:
+    promise cups >= 0.0
+    give back cups * 240.0
+
+def ml_to_cups(ml: float) -> float:
+    promise ml >= 0.0
+    give back ml / 240.0
+
+def tablespoons_to_ml(spoons: float) -> float:
+    promise spoons >= 0.0
+    give back spoons * 15.0
+
+def teaspoons_to_ml(spoons: float) -> float:
+    promise spoons >= 0.0
+    give back spoons * 5.0
+
+def flour_cups_to_grams(cups: float) -> float:
+    promise cups >= 0.0
+    give back cups * 120.0
+
+def sugar_cups_to_grams(cups: float) -> float:
+    promise cups >= 0.0
+    give back cups * 200.0
+
+def rice_cups_to_grams(cups: float) -> float:
+    promise cups >= 0.0
+    give back cups * 185.0
+
+def butter_cups_to_grams(cups: float) -> float:
+    promise cups >= 0.0
+    give back cups * 227.0
+
+def grams_to_flour_cups(grams: float) -> float:
+    promise grams >= 0.0
+    give back grams / 120.0
+
+def oven_fahrenheit(celsius: float) -> float:
+    give back celsius * 9.0 / 5.0 + 32.0
+
+def oven_celsius(fahrenheit: float) -> float:
+    give back (fahrenheit - 32.0) * 5.0 / 9.0
+
+def gas_mark(celsius: float) -> str:
+    if celsius < 130.0:
+        give back "below gas mark 1"
+    if celsius < 150.0:
+        give back "gas mark 1"
+    if celsius < 170.0:
+        give back "gas mark 3"
+    if celsius < 190.0:
+        give back "gas mark 4"
+    if celsius < 210.0:
+        give back "gas mark 6"
+    if celsius < 230.0:
+        give back "gas mark 7"
+    give back "gas mark 9 or hotter"
+
+def cook_minutes_text(minutes: int) -> str:
+    promise minutes >= 0
+    set hours to minutes // 60
+    set rest to minutes % 60
+    if hours == 0:
+        if rest == 1:
+            give back "1 minute"
+        give back to_text(rest) + " minutes"
+    if rest == 0:
+        if hours == 1:
+            give back "1 hour"
+        give back to_text(hours) + " hours"
+    if hours == 1:
+        give back "1 hour " + to_text(rest) + " minutes"
+    give back to_text(hours) + " hours " + to_text(rest) + " minutes"
+
+def ingredient_text(name: str, amount: float, unit: str) -> str:
+    promise amount >= 0.0
+    if amount == to_float(to_int(amount)):
+        give back to_text(to_int(amount)) + " " + unit + " " + name
+    give back format(amount, "1 decimal") + " " + unit + " " + name
+
+def dough_water_percent(water_grams: float, flour_grams: float) -> float:
+    promise water_grams >= 0.0
+    promise flour_grams > 0.0
+    give back water_grams * 100.0 / flour_grams

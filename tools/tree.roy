@@ -1,0 +1,67 @@
+# tree.roy: a folder tree in plain words, with counts.
+# Written in Roy itself. It only reads folders, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/tree.roy
+#   roy run tools/tree.roy -- path/to/folder
+#
+# Hidden folders, package folders and build folders are skipped.
+# Folders are shown before files, and names are in plain order.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set folder_count to 0
+set file_count to 0
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def sorted_names(path: str) -> val:
+    set names to list()
+    for name_value in list_dir(path):
+        push(names, as_text(name_value))
+    sort(names)
+    give back names
+
+def show_folder(path: str, indent: str):
+    set names to sorted_names(path)
+    for name_value in names:
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child) and not skipped_folder(name):
+            change folder_count to folder_count + 1
+            say indent + name + "/"
+            show_folder(child, indent + "  ")
+    for name_value in names:
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if not is_dir(child):
+            change file_count to file_count + 1
+            say indent + name
+
+say "Folder tree for " + root
+say root + "/"
+show_folder(root, "  ")
+if folder_count == 0 and file_count == 0:
+    say "Nothing to show here."
+say "Folders counted: " + to_text(folder_count)
+say "Files counted: " + to_text(file_count)

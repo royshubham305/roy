@@ -1,0 +1,144 @@
+# weather.roy: weather and seasons in plain words, written in Roy.
+# Import with:  import "lib/weather.roy"
+# These helpers only explain numbers you give them. They do not
+# fetch live weather, so never present their words as a forecast.
+
+def celsius_to_fahrenheit(celsius: float) -> float:
+    give back celsius * 9.0 / 5.0 + 32.0
+
+def fahrenheit_to_celsius(fahrenheit: float) -> float:
+    give back (fahrenheit - 32.0) * 5.0 / 9.0
+
+def celsius_to_kelvin(celsius: float) -> float:
+    promise celsius >= 0.0 - 273.15
+    give back celsius + 273.15
+
+def kelvin_to_celsius(kelvin: float) -> float:
+    promise kelvin >= 0.0
+    give back kelvin - 273.15
+
+def temperature_message(celsius: float) -> str:
+    if celsius < 0.0:
+        give back "freezing, wear warm clothes"
+    if celsius < 10.0:
+        give back "cold, wear a jacket"
+    if celsius < 20.0:
+        give back "cool and pleasant"
+    if celsius < 30.0:
+        give back "warm and pleasant"
+    if celsius < 38.0:
+        give back "hot, drink water"
+    give back "very hot, stay in shade and drink water"
+
+def rain_message(chance_percent: float) -> str:
+    promise chance_percent >= 0.0
+    promise chance_percent <= 100.0
+    if chance_percent < 10.0:
+        give back "rain is unlikely"
+    if chance_percent < 40.0:
+        give back "rain is possible"
+    if chance_percent < 70.0:
+        give back "rain is likely"
+    give back "rain is very likely"
+
+def umbrella_message(chance_percent: float) -> str:
+    promise chance_percent >= 0.0
+    promise chance_percent <= 100.0
+    if chance_percent >= 40.0:
+        give back "take an umbrella"
+    if chance_percent >= 10.0:
+        give back "an umbrella may help"
+    give back "you probably do not need an umbrella"
+
+def wind_message(km_per_hour: float) -> str:
+    promise km_per_hour >= 0.0
+    if km_per_hour < 5.0:
+        give back "almost no wind"
+    if km_per_hour < 20.0:
+        give back "a light breeze"
+    if km_per_hour < 40.0:
+        give back "a fresh wind"
+    if km_per_hour < 60.0:
+        give back "a strong wind, hold loose things"
+    give back "a very strong wind, stay safe indoors"
+
+def month_name(month: int) -> str:
+    promise month >= 1
+    promise month <= 12
+    set names to ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    give back as_text(names[month - 1])
+
+def india_season(month: int) -> str:
+    promise month >= 1
+    promise month <= 12
+    if month == 12 or month <= 2:
+        give back "winter"
+    if month <= 5:
+        give back "summer"
+    if month <= 9:
+        give back "monsoon"
+    give back "post monsoon"
+
+def india_season_message(month: int) -> str:
+    set season to india_season(month)
+    if season == "winter":
+        give back month_name(month) + " is usually winter in much of India"
+    if season == "summer":
+        give back month_name(month) + " is usually summer in much of India"
+    if season == "monsoon":
+        give back month_name(month) + " is usually monsoon in much of India"
+    give back month_name(month) + " is usually post monsoon in much of India"
+
+def clothes_message(celsius: float, rain_chance_percent: float) -> str:
+    set words to temperature_message(celsius)
+    if rain_chance_percent >= 40.0:
+        give back words + ", and take an umbrella"
+    give back words
+
+def weather_summary(celsius: float, rain_chance_percent: float, wind_km_per_hour: float) -> str:
+    give back format(celsius, "1 decimal") + " degrees Celsius, " + temperature_message(celsius) + ", " + rain_message(rain_chance_percent) + ", " + wind_message(wind_km_per_hour)
+
+def average_temperature(temperatures: val) -> float:
+    if len(temperatures) == 0:
+        give back 0.0
+    set total to 0.0
+    for temperature in temperatures:
+        set total to total + as_float(temperature)
+    give back total / to_float(len(temperatures))
+
+def hottest_temperature(temperatures: val) -> float:
+    if len(temperatures) == 0:
+        give back 0.0
+    set hottest to as_float(temperatures[0])
+    for temperature in temperatures:
+        if as_float(temperature) > hottest:
+            set hottest to as_float(temperature)
+    give back hottest
+
+def coldest_temperature(temperatures: val) -> float:
+    if len(temperatures) == 0:
+        give back 0.0
+    set coldest to as_float(temperatures[0])
+    for temperature in temperatures:
+        if as_float(temperature) < coldest:
+            set coldest to as_float(temperature)
+    give back coldest
+
+def temperature_range(temperatures: val) -> float:
+    if len(temperatures) == 0:
+        give back 0.0
+    give back hottest_temperature(temperatures) - coldest_temperature(temperatures)
+
+def rainy_days(rain_chances: val) -> int:
+    set count to 0
+    for chance in rain_chances:
+        if as_float(chance) >= 40.0:
+            set count to count + 1
+    give back count
+
+def dry_days(rain_chances: val) -> int:
+    set count to 0
+    for chance in rain_chances:
+        if as_float(chance) < 10.0:
+            set count to count + 1
+    give back count

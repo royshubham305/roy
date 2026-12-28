@@ -1,0 +1,92 @@
+# info.roy: package information in plain words, written in Roy.
+# It reads a roy.toml file and says the package name, version,
+# description and dependencies. It does not install anything.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/info.roy
+#   roy run tools/info.roy -- path/to/package
+#   roy run tools/info.roy -- path/to/roy.toml
+
+def quoted_value(value: str) -> str:
+    set clean to strip(value)
+    if len(clean) >= 2 and starts_with(clean, "\"") and ends_with(clean, "\""):
+        give back substr(clean, 1, len(clean) - 2)
+    give back ""
+
+def show_problem(message: str, fix: str):
+    say "Package problem: " + message
+    say "  fix: " + fix
+    exit(1)
+
+set target to "roy.toml"
+if arg_count() > 0:
+    set target to arg(0)
+
+set manifest_path to target
+set package_folder to "."
+if is_dir(target):
+    set package_folder to target
+    set manifest_path to target + "/roy.toml"
+or if ends_with(target, "/roy.toml"):
+    set package_folder to substr(target, 0, len(target) - 9)
+    if package_folder == "":
+        set package_folder to "."
+
+if not file_exists(manifest_path):
+    show_problem("no roy.toml found at " + manifest_path, "run this in a package folder, or give the folder or roy.toml path")
+
+set package_name to ""
+set package_version to ""
+set description to ""
+set dependency_names to list()
+set dependency_versions to dict()
+set section to ""
+set line_number to 0
+
+for raw_line in read_lines(manifest_path):
+    set line_number to line_number + 1
+    set line to strip(as_text(raw_line))
+    if line != "" and not starts_with(line, "#"):
+        if starts_with(line, "[") and ends_with(line, "]"):
+            set section to strip(substr(line, 1, len(line) - 2))
+        or if contains(line, "="):
+            set split_at to index_of(line, "=")
+            set key to strip(substr(line, 0, split_at))
+            set value to quoted_value(substr(line, split_at + 1, len(line) - split_at - 1))
+            if value == "" and strip(substr(line, split_at + 1, len(line) - split_at - 1)) != "\"\"":
+                show_problem("bad value on line " + to_text(line_number) + ": " + line, "write the value in double quotes")
+            if section == "package" and key == "name":
+                set package_name to value
+            or if section == "package" and key == "version":
+                set package_version to value
+            or if section == "package" and key == "description":
+                set description to value
+            or if section == "dependencies":
+                if not contains_item(dependency_names, key):
+                    push(dependency_names, key)
+                set dependency_versions[key] to value
+        otherwise:
+            show_problem("bad line " + to_text(line_number) + ": " + line, "write key = \"value\"")
+
+if package_name == "" or package_version == "":
+    show_problem(manifest_path + " needs a name and a version", "write [package] with name = \"...\" and version = \"0.1.0\"")
+
+sort(dependency_names)
+say "Package: " + package_name
+say "Version: " + package_version
+if description == "":
+    say "Description: none written"
+otherwise:
+    say "Description: " + description
+if len(dependency_names) == 0:
+    say "Dependencies: none"
+otherwise:
+    say "Dependencies:"
+    for dependency_value in dependency_names:
+        set dependency_name to as_text(dependency_value)
+        say "  " + dependency_name + " " + as_text(dependency_versions[dependency_name])
+if file_exists(package_folder + "/main.roy"):
+    say "Main file: main.roy found"
+otherwise:
+    say "Main file: main.roy missing"
+    say "  fix: a package needs main.roy beside roy.toml"

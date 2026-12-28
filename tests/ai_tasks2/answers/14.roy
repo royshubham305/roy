@@ -1,0 +1,5 @@
+def try_fail() -> val:
+    fail("too small")
+    return box(0)
+set result to attempt(try_fail)
+say result["error"]

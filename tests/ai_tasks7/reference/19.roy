@@ -1,0 +1,5 @@
+import "lib/shape.roy"
+say triangle_kind(5, 5, 5)
+say angle_kind(90)
+say format(third_angle(50, 60), "1 decimals")
+say can_make_triangle(1, 2, 10)

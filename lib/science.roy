@@ -1,0 +1,85 @@
+# science.roy: science helpers in plain words, written in Roy itself.
+# Import with:  import "lib/science.roy"
+# Speed, density, gravity, weight, energy and light travel time.
+# Constants are careful: standard Earth gravity is 9.80665 metres
+# per second squared, light travels 299792.458 kilometres per
+# second in empty space. Moon and Mars gravity are rounded school
+# values, about 1.62 and about 3.71 metres per second squared.
+
+def kmh_to_ms(kmh: float) -> float:
+    give back kmh * 1000.0 / 3600.0
+
+def ms_to_kmh(ms: float) -> float:
+    give back ms * 3600.0 / 1000.0
+
+def speed_ms(distance_metres: float, seconds: float) -> float:
+    promise seconds > 0.0
+    give back distance_metres / seconds
+
+def travel_time_seconds(distance_metres: float, speed: float) -> float:
+    promise speed > 0.0
+    give back distance_metres / speed
+
+def travel_distance_metres(speed: float, seconds: float) -> float:
+    give back speed * seconds
+
+def density_kg_per_m3(mass_kg: float, volume_m3: float) -> float:
+    promise volume_m3 > 0.0
+    give back mass_kg / volume_m3
+
+def mass_from_density(density: float, volume_m3: float) -> float:
+    give back density * volume_m3
+
+def gravity_of(place: str) -> float:
+    set name to lower(replace(place, " ", ""))
+    if name == "earth":
+        give back 9.80665
+    if name == "moon":
+        give back 1.62
+    if name == "mars":
+        give back 3.71
+    give back 0.0
+
+def weight_newtons(mass_kg: float) -> float:
+    give back mass_kg * gravity_of("earth")
+
+def weight_on_moon_newtons(mass_kg: float) -> float:
+    give back mass_kg * gravity_of("moon")
+
+def weight_on_mars_newtons(mass_kg: float) -> float:
+    give back mass_kg * gravity_of("mars")
+
+def force_newtons(mass_kg: float, acceleration: float) -> float:
+    give back mass_kg * acceleration
+
+def pressure_pascals(force: float, area_m2: float) -> float:
+    promise area_m2 > 0.0
+    give back force / area_m2
+
+def kinetic_energy_joules(mass_kg: float, speed: float) -> float:
+    give back 0.5 * mass_kg * speed * speed
+
+def potential_energy_joules(mass_kg: float, height_metres: float) -> float:
+    give back mass_kg * gravity_of("earth") * height_metres
+
+def light_travel_seconds(distance_km: float) -> float:
+    give back distance_km / 299792.458
+
+def light_travel_minutes(distance_km: float) -> float:
+    give back light_travel_seconds(distance_km) / 60.0
+
+def science_fact(topic: str) -> str:
+    set name to lower(replace(topic, " ", ""))
+    if name == "gravity":
+        give back "Earth gravity pulls things down at about 9.8 metres per second squared."
+    if name == "light":
+        give back "Light in empty space travels 299792.458 kilometres per second."
+    if name == "water":
+        give back "Pure water freezes at 0 degrees Celsius and boils at 100 degrees Celsius at sea level pressure."
+    if name == "moon":
+        give back "Moon gravity is about one sixth of Earth gravity, so you would weigh much less there."
+    if name == "sun":
+        give back "Sunlight takes about 8 minutes and 20 seconds to reach Earth."
+    if name == "density":
+        give back "Density says how much mass fits in a space. Pure water is about 1000 kilograms per cubic metre."
+    give back "Roy does not know that science topic yet. Try gravity, light, water, moon, sun or density."

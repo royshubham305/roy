@@ -1,0 +1,2 @@
+import "lib/travel.roy"
+say packing_text(packing_list(3, True))

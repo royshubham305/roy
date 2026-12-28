@@ -1,0 +1,15 @@
+# Health and habits in plain words: kind counting, no medical claims.
+import "../lib/health.roy"
+
+say bmi_text(70.0, 1.75)
+say water_message(4, 8)
+say "Glasses left", glasses_left(4, 8)
+set slept to sleep_hours(22, 6)
+say "Slept hours", slept
+say sleep_message(to_float(slept))
+say steps_message(6500)
+say "About km", format(steps_to_km(6500), "1 decimal")
+say habit_message(habit_streak([true, true, true]))
+say break_message(45)
+say breathing_text(2)
+say day_summary(6500, 6, 8.0)

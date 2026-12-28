@@ -1,0 +1,193 @@
+# spell.roy: find common spelling mistakes in plain words.
+# Written in Roy itself. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/spell.roy
+#   roy run tools/spell.roy -- path/to/folder
+#
+# It checks a built in list of common typos in Roy, Python,
+# Markdown, JavaScript, HTML, CSS and plain text files,
+# including folders inside folders. It is not a full dictionary,
+# so a clean report means no listed typo was found.
+# Hidden folders and package folders are skipped.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set fixes to dict()
+set fixes["teh"] to "the"
+set fixes["adress"] to "address"
+set fixes["recieve"] to "receive"
+set fixes["seperate"] to "separate"
+set fixes["occured"] to "occurred"
+set fixes["definately"] to "definitely"
+set fixes["enviroment"] to "environment"
+set fixes["goverment"] to "government"
+set fixes["untill"] to "until"
+set fixes["freind"] to "friend"
+set fixes["libary"] to "library"
+set fixes["langauge"] to "language"
+set fixes["programing"] to "programming"
+set fixes["funtion"] to "function"
+set fixes["retrun"] to "return"
+set fixes["chek"] to "check"
+set fixes["exmaple"] to "example"
+set fixes["begginer"] to "beginner"
+set fixes["calender"] to "calendar"
+set fixes["tommorow"] to "tomorrow"
+set fixes["yestarday"] to "yesterday"
+set fixes["birtday"] to "birthday"
+set fixes["festivel"] to "festival"
+set fixes["invitiation"] to "invitation"
+set fixes["budjet"] to "budget"
+set fixes["guset"] to "guest"
+set fixes["schol"] to "school"
+set fixes["techer"] to "teacher"
+set fixes["studnet"] to "student"
+set fixes["quesiton"] to "question"
+set fixes["answeer"] to "answer"
+set fixes["writting"] to "writing"
+set fixes["readng"] to "reading"
+set fixes["learnig"] to "learning"
+set fixes["happpy"] to "happy"
+set fixes["becuase"] to "because"
+set fixes["thier"] to "their"
+set fixes["alot"] to "a lot"
+set fixes["wich"] to "which"
+set fixes["whitch"] to "which"
+set fixes["writen"] to "written"
+set fixes["languge"] to "language"
+set fixes["compter"] to "computer"
+set fixes["keybord"] to "keyboard"
+set fixes["moniter"] to "monitor"
+set fixes["scren"] to "screen"
+set fixes["websight"] to "website"
+set fixes["websit"] to "website"
+set fixes["downlod"] to "download"
+set fixes["uplod"] to "upload"
+set fixes["instal"] to "install"
+set fixes["pakage"] to "package"
+set fixes["registery"] to "registry"
+set fixes["documant"] to "document"
+set fixes["mesage"] to "message"
+set fixes["eror"] to "error"
+set fixes["succes"] to "success"
+set fixes["faild"] to "failed"
+set fixes["realy"] to "really"
+set fixes["verry"] to "very"
+set fixes["easyer"] to "easier"
+set fixes["hardder"] to "harder"
+set fixes["childran"] to "children"
+set fixes["peoples"] to "people"
+set fixes["familly"] to "family"
+set fixes["celabrate"] to "celebrate"
+set fixes["celebraton"] to "celebration"
+set fixes["partty"] to "party"
+set fixes["candels"] to "candles"
+set fixes["ballons"] to "balloons"
+
+set total_found to 0
+set files_read to 0
+set files_matched to 0
+
+def wanted_file(file_name: str) -> bool:
+    if ends_with(file_name, ".roy"):
+        give back true
+    if ends_with(file_name, ".py"):
+        give back true
+    if ends_with(file_name, ".md"):
+        give back true
+    if ends_with(file_name, ".js"):
+        give back true
+    if ends_with(file_name, ".html"):
+        give back true
+    if ends_with(file_name, ".css"):
+        give back true
+    if ends_with(file_name, ".txt"):
+        give back true
+    give back false
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def is_letter(ch: str) -> bool:
+    give back contains("abcdefghijklmnopqrstuvwxyz", lower(ch))
+
+def suggestion_for(word: str) -> str:
+    set clean to lower(word)
+    if not has(fixes, clean):
+        give back ""
+    set suggestion to as_text(fixes[clean])
+    if len(word) > 0 and char_at(word, 0) == upper(char_at(word, 0)) and char_at(word, 0) != lower(char_at(word, 0)):
+        give back upper(char_at(suggestion, 0)) + substr(suggestion, 1, len(suggestion) - 1)
+    give back suggestion
+
+def scan_line(path: str, line_no: int, line: str) -> int:
+    set found to 0
+    set word to ""
+    set i to 0
+    while i <= len(line):
+        set ch to ""
+        if i < len(line):
+            set ch to char_at(line, i)
+        if ch != "" and is_letter(ch):
+            set word to word + ch
+        otherwise:
+            if len(word) > 0:
+                set suggestion to suggestion_for(word)
+                if suggestion != "":
+                    set found to found + 1
+                    say path + ":" + to_text(line_no) + " " + word + " should be " + suggestion
+                set word to ""
+        set i to i + 1
+    give back found
+
+def scan_file(path: str):
+    if ends_with(path, "tools/spell.roy") or ends_with(path, "tests/spell_in_roy.py"):
+        give back
+    change files_read to files_read + 1
+    set line_no to 0
+    set found_here to 0
+    for line_value in lines(read_file(path)):
+        set line_no to line_no + 1
+        set found_here to found_here + scan_line(path, line_no, as_text(line_value))
+    if found_here > 0:
+        change total_found to total_found + found_here
+        change files_matched to files_matched + 1
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                scan_folder(child)
+        or if wanted_file(name):
+            scan_file(child)
+
+say "Spelling check in " + root
+scan_folder(root)
+if total_found == 0:
+    say "No common spelling mistakes found."
+otherwise:
+    say "Found " + to_text(total_found) + " spelling mistakes in " + to_text(files_matched) + " files."
+say "Files read: " + to_text(files_read)
+say "This checks common typos only, not every English word."

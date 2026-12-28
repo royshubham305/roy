@@ -1,0 +1,5 @@
+import "lib/party.roy"
+say party_budget_left(1000, [200, 300])
+say party_budget_message(1000, [200, 300])
+say party_cost_per_guest(900, 3)
+say cakes_needed(25, 12)

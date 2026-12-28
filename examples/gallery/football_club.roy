@@ -1,0 +1,21 @@
+create a website called YoungStars
+add a homepage
+add a heading "Young Stars Football Club"
+add a paragraph "Football for age 12 to 15, every Sunday morning."
+add a photo "team.jpg" saying "Our team after the final match"
+make the background green
+make the text white
+make the text centred
+add a matches page
+add a heading "Next matches"
+add a list "Sunday, Young Stars and River Boys", "Next Sunday, Young Stars and Hill School"
+add a join page
+add a heading "Join the club"
+add a paragraph "Bring shoes, water and a smile. First practice is free."
+add a link "Rules of football" to "https://en.wikipedia.org/wiki/Laws_of_the_Game"
+on the homepage
+add a contact button
+when someone clicks the contact button
+    open the join page
+make it work on mobile and desktop
+start the website

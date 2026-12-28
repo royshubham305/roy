@@ -22,6 +22,7 @@ VALID = {
     "simple.roy": "golden/simple",
     "pages.roy": "golden/pages",
     "rich.roy": "golden/rich",
+    "kids.roy": "golden/kids",
 }
 
 BAD = {
@@ -39,6 +40,7 @@ BAD = {
     "bad_empty_page.roy": "the contact page is empty",
     "bad_unknown_line.roy": "on a website Roy can",
     "bad_colour.roy": "Roy does not know the colour 'sparkly'",
+    "bad_email.roy": "an email line needs a mail address",
 }
 
 

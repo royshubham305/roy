@@ -1,0 +1,4 @@
+import "lib/shape.roy"
+say format(circle_area(1.0), "%.2f")
+say format(cube_volume(3.0), "%.1f")
+say area_text(12.0)

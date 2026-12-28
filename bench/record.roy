@@ -1,0 +1,11 @@
+set scores to dict()
+set i to 0
+while i < 20000:
+    scores["key" + to_text(i)] = i
+    set i to i + 1
+set total to 0
+set i to 0
+while i < 20000:
+    set total to total + as_int(scores["key" + to_text(i)])
+    set i to i + 1
+say total

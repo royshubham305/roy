@@ -1,0 +1,122 @@
+[
+ {
+  "id": "01",
+  "kind": "run",
+  "task": "Import lib/colour.roy. Print hex for colour name red, rgb text for #ff0000, and whether navy is a colour.",
+  "expect": "#dc2626\nrgb(255, 0, 0)\ntrue\n"
+ },
+ {
+  "id": "02",
+  "kind": "run",
+  "task": "Import lib/colour.roy. Print mix of #000000 and #ffffff at 50.0 percent, invert of #ff0000, and best text colour on #000000.",
+  "expect": "#808080\n#00ffff\n#ffffff\n"
+ },
+ {
+  "id": "03",
+  "kind": "run",
+  "task": "Import lib/colour.roy. Print lighten #000000 by 50.0, darken #ffffff by 50.0, and contrast word for #000000 and #ffffff.",
+  "expect": "#808080\n#808080\nvery easy to read\n"
+ },
+ {
+  "id": "04",
+  "kind": "run",
+  "task": "Import lib/colour.roy. Print palette text for red, green, blue hex list, complementary colour of #ff0000, and whether #000000 is a dark colour.",
+  "expect": "#ff0000, #00ff00, #0000ff\n#00ffff\ntrue\n"
+ },
+ {
+  "id": "05",
+  "kind": "run",
+  "task": "Import lib/science.roy. Print kmh to ms for 36.0 with 1 decimal, speed for 100.0 metres in 10.0 seconds with 1 decimal, density for 1000.0 kg and 1.0 cubic metre with 1 decimal.",
+  "expect": "10.0\n10.0\n1000.0\n"
+ },
+ {
+  "id": "06",
+  "kind": "run",
+  "task": "Import lib/science.roy. Print gravity of earth, gravity of moon, and weight newtons for 10.0 kg with 1 decimal.",
+  "expect": "9.80665\n1.62\n98.1\n"
+ },
+ {
+  "id": "07",
+  "kind": "run",
+  "task": "Import lib/science.roy. Print light travel seconds for 299792.458 km with 1 decimal, and science fact for sun.",
+  "expect": "1.0\nSunlight takes about 8 minutes and 20 seconds to reach Earth.\n"
+ },
+ {
+  "id": "08",
+  "kind": "run",
+  "task": "Import lib/science.roy. Print force newtons for 2.0 and 3.0 with 1 decimal, kinetic energy joules for 2.0 and 3.0 with 1 decimal.",
+  "expect": "6.0\n9.0\n"
+ },
+ {
+  "id": "09",
+  "kind": "run",
+  "task": "Import lib/place.roy. Make Home at 22.72, 75.86 and School at 22.73, 75.87. Print direction text from Home to School, and compass direction for 90.0.",
+  "expect": "School is 1.5 km to the north east\neast\n"
+ },
+ {
+  "id": "10",
+  "kind": "run",
+  "task": "Import lib/place.roy. Make Home 22.72, 75.86, School 22.73, 75.87, Far 23.72, 76.86. Print name of nearest place to Home from School and Far list, and nearby text within 2.0 km.",
+  "expect": "School\nPlaces near Home:\nSchool is 1.5 km to the north east\n"
+ },
+ {
+  "id": "11",
+  "kind": "run",
+  "task": "Import lib/place.roy. Make Home 22.72, 75.86 and School 22.73, 75.87. Print journey minutes at 5.0 km per hour with 1 decimal, and place text for Home.",
+  "expect": "18.2\nHome at 22.72, 75.86\n"
+ },
+ {
+  "id": "12",
+  "kind": "run",
+  "task": "Import lib/puzzle.roy. Print caesar encode hello shift 3, caesar decode khoor shift 3, rot13 of hello.",
+  "expect": "khoor\nhello\nuryyb\n"
+ },
+ {
+  "id": "13",
+  "kind": "run",
+  "task": "Import lib/puzzle.roy. Print anagram text listen silent, whether racecar is palindrome, scramble hint for planet.",
+  "expect": "listen and silent use the same letters\ntrue\np _ _ _ _ _\n"
+ },
+ {
+  "id": "14",
+  "kind": "run",
+  "task": "Import lib/puzzle.roy. Print missing number in list 1, 2, 4, pattern text for 3, 7, 11, and number pattern starting 3 step 4 count 5 joined by comma space.",
+  "expect": "3\nadd 4 each time\n3, 7, 11, 15, 19\n"
+ },
+ {
+  "id": "15",
+  "kind": "run",
+  "task": "Import lib/puzzle.roy. Print square numbers count 5 joined comma space, fibonacci numbers count 7 joined comma space.",
+  "expect": "1, 4, 9, 16, 25\n0, 1, 1, 2, 3, 5, 8\n"
+ },
+ {
+  "id": "16",
+  "kind": "run",
+  "task": "Import lib/calendar.roy. Print whether 2024 is leap year, month days for 2024 month 2, valid date 2026, 2, 29.",
+  "expect": "true\n29\nfalse\n"
+ },
+ {
+  "id": "17",
+  "kind": "run",
+  "task": "Import lib/calendar.roy. Print weekday name and date text for 2026, 12, 28.",
+  "expect": "Monday\nMonday, 28 December 2026\n"
+ },
+ {
+  "id": "18",
+  "kind": "run",
+  "task": "Import lib/calendar.roy. Print days until date from 2026, 12, 28 to 2027, 1, 26, and countdown text for 29 days to Republic Day.",
+  "expect": "29\n29 days until Republic Day\n"
+ },
+ {
+  "id": "19",
+  "kind": "run",
+  "task": "Import lib/calendar.roy. Print date after days text for 2026, 12, 28 plus 5 days, and festival on date month 1 day 26.",
+  "expect": "Saturday, 2 January 2027\nRepublic Day\n"
+ },
+ {
+  "id": "20",
+  "kind": "run",
+  "task": "Import lib/shape.roy. Print square area side 5.0, circle area radius 1.0 with 2 decimals, triangle kind 5.0, 5.0, 5.0, third angle 50.0 and 60.0.",
+  "expect": "25\n3.14\nequilateral\n70\n"
+ }
+]

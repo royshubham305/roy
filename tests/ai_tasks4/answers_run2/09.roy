@@ -1,0 +1,4 @@
+import "lib/music.roy"
+say count_in_text(4)
+say rhythm_text("x-x")
+say song_structure_text(["verse", "chorus", "verse"])

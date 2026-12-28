@@ -1,0 +1,11 @@
+# Space in plain words: planets, gravity, spin, year and age.
+import "../lib/space.roy"
+
+say "The eight planets are", join(planet_names(), ", ")
+say planet_summary("Mars")
+say "A 10 kg bag weighs", format(weight_on_planet_newtons(10.0, "Earth"), "1 decimal"), "newtons on Earth"
+say "The same bag weighs", format(weight_on_planet_newtons(10.0, "Mars"), "1 decimal"), "newtons on Mars"
+say "If you are 12 Earth years old, you are about", format(age_on_planet(12.0, "Mars"), "1 decimal"), "Mars years old"
+say planet_fact("Saturn")
+say "Shortest planet spin:", planet_with_shortest_day()
+say "Longest planet year:", planet_with_longest_year()

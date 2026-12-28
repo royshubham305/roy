@@ -377,7 +377,134 @@ say name, "scored", score</textarea>
               "",
               "say mood(0 - 5), mood(0), mood(42)"
             ].join("\n")
+          },
+          {
+            label: "Chart",
+            code: [
+              "set subjects to [\"Maths\", \"English\", \"Science\", \"Art\"]",
+              "set marks to [72, 85, 64, 91]",
+              "set i to 0",
+              "while i < len(subjects):",
+              "    set bar to \"\"",
+              "    set stars to marks[i] // 10",
+              "    set j to 0",
+              "    while j < stars:",
+              "        set bar to bar + \"*\"",
+              "        set j to j + 1",
+              "    say subjects[i], marks[i], bar",
+              "    set i to i + 1",
+              "say \"Best mark is\", max_of(marks)"
+            ].join("\n")
+          },
+          {
+            label: "Dice game",
+            code: [
+              "seed(7)",
+              "set asha to 0",
+              "set ravi to 0",
+              "while asha < 20 and ravi < 20:",
+              "    set asha to asha + rand_int(1, 6)",
+              "    set ravi to ravi + rand_int(1, 6)",
+              "    say \"Asha\", asha, \"Ravi\", ravi",
+              "if asha > ravi:",
+              "    say \"Asha wins the dice race\"",
+              "or if ravi > asha:",
+              "    say \"Ravi wins the dice race\"",
+              "otherwise:",
+              "    say \"It is a tie\""
+            ].join("\n")
+          },
+          {
+            label: "Money",
+            code: [
+              "set price to 499.0",
+              "set after_offer to price - price * 20.0 / 100.0",
+              "set final_price to after_offer + after_offer * 18.0 / 100.0",
+              "say \"Price\", format(price, \"rupees\")",
+              "say \"After 20 percent off\", format(after_offer, \"rupees\")",
+              "say \"With tax\", format(final_price, \"rupees\")",
+              "say \"Each of 3 friends pays\", format(final_price / 3.0, \"rupees\")"
+            ].join("\n")
+          },
+          {
+            label: "Drawing",
+            code: [
+              "set rows to 5",
+              "set i to 1",
+              "while i <= rows:",
+              "    set line to \"\"",
+              "    set spaces to rows - i",
+              "    set j to 0",
+              "    while j < spaces:",
+              "        set line to line + \" \"",
+              "        set j to j + 1",
+              "    set k to 0",
+              "    while k < i * 2 - 1:",
+              "        set line to line + \"*\"",
+              "        set k to k + 1",
+              "    say line",
+              "    set i to i + 1",
+              "say \"    |\"",
+              "say \"  __|__\"",
+              "say \"A star tree, drawn with words and loops\""
+            ].join("\n")
+          }          ,
+          {
+            label: "Calendar",
+            code: [
+              "set months to [\"January\", \"February\", \"March\", \"April\", \"May\", \"June\"]",
+              "set days to [31, 28, 31, 30, 31, 30]",
+              "set total to 0",
+              "set i to 0",
+              "while i < len(months):",
+              "    say months[i], \"has\", days[i], \"days in 2026\"",
+              "    set total to total + days[i]",
+              "    set i to i + 1",
+              "say \"Days from January to June:\", total",
+              "say \"A leap year has 366 days, 2028 is a leap year\""
+            ].join("\n")
+          },
+          {
+            label: "Puzzle",
+            code: [
+              "set word to \"racecar\"",
+              "set backwards to \"\"",
+              "set i to len(word) - 1",
+              "while i >= 0:",
+              "    set backwards to backwards + word[i]",
+              "    set i to i - 1",
+              "say word, \"backwards is\", backwards",
+              "if word == backwards:",
+              "    say \"It reads the same both ways\"",
+              "set puzzle_values to [1, 2, 4, 5, 6]",
+              "set missing to 0",
+              "set n to 1",
+              "while n <= 6:",
+              "    if index_of(puzzle_values, n) < 0:",
+              "        set missing to n",
+              "    set n to n + 1",
+              "say \"Missing number is\", missing",
+              "say \"Next in 3, 7, 11, 15 is\", 15 + 4"
+            ].join("\n")
+          },
+          {
+            label: "Sport",
+            code: [
+              "set balls to [4, 1, 6, 0, 2, 1, 4, 6, 0, 1, 2, 4]",
+              "set runs to sum(balls)",
+              "set overs to len(balls) / 6.0",
+              "say \"Score\", runs, \"runs in\", len(balls), \"balls\"",
+              "say \"Run rate\", format(to_float(runs) / overs, \"1 decimal\"), \"runs per over\"",
+              "set target to 61",
+              "say \"Target\", target",
+              "say \"Runs still needed\", target - runs",
+              "if runs >= target:",
+              "    say \"Target reached\"",
+              "otherwise:",
+              "    say \"The chase is still on\""
+            ].join("\n")
           }
+
         ];
 
         var editor = document.getElementById("editor");

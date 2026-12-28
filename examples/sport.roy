@@ -1,0 +1,16 @@
+# Cricket in plain words: score, overs, run rate and a chase.
+import "../lib/sport.roy"
+
+set game to new_match("India", "Australia", 20)
+set game to add_ball(game, 4, False)
+set game to add_ball(game, 6, False)
+set game to add_ball(game, 1, False)
+set game to add_ball(game, 0, True)
+say match_score_text(game)
+say "Run rate", format(run_rate(as_int(game["runs"]), as_int(game["balls"])), "2 decimals")
+set target to target_from_score(186)
+say "Target", target
+say chase_message(target, 127, 4, 30)
+say "Batting average", format(batting_average(450, 10), "1 decimal")
+say "Strike rate", format(strike_rate(50, 25), "1 decimal")
+say match_winner("India", 186, "Australia", 180)

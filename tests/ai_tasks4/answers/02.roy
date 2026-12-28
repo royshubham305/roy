@@ -1,0 +1,4 @@
+import "lib/sport.roy"
+say target_score(186)
+say chase_message(187, 127, 4, 30)
+say runs_needed(187, 127)

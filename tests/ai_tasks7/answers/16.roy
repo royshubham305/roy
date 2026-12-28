@@ -1,0 +1,4 @@
+import "lib/cook.roy"
+say ingredient_text("milk", 1.5, "cups")
+say format(dough_water_percent(350.0, 500.0), "%.1f")
+say format(tablespoons_to_ml(2.0), "%.1f")

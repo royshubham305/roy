@@ -1,0 +1,5 @@
+import "lib/music.roy"
+song = make_song("Morning Song", 90, ["verse", "chorus"])
+say song_summary(song)
+say tempo_word(90)
+say practice_text(15, 5)

@@ -1,0 +1,6 @@
+# Chart in plain words: marks saved as an SVG picture.
+import "../lib/charts.roy"
+
+set marks to [72, 85, 64, 91, 78]
+save_bar_chart(marks, "My marks", "marks.svg")
+say "Open marks.svg in your browser to see your chart"

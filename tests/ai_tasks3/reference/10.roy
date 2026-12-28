@@ -1,0 +1,8 @@
+import "lib/game.roy"
+seed(42)
+say roll_dice(6)
+set deck to shuffled_deck()
+set card to deal_card(deck)
+say card
+say card_value(card)
+say len(deck)

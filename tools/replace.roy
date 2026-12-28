@@ -1,0 +1,169 @@
+# replace.roy: preview a word replacement in Roy files.
+# Written in Roy itself. This tool is preview only. It reads
+# files and counts matches, and it never edits a file.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/replace.roy -- score points
+#   roy run tools/replace.roy -- score points path/to/folder
+#   roy run tools/replace.roy -- score points --preview
+#   roy run tools/replace.roy -- Score points --ignore-case
+#
+# Matching is exact unless --ignore-case is given. Matches do
+# not overlap. Hidden folders and package folders are skipped.
+# There is no write flag. Flags such as --write are refused.
+
+set words to list()
+set ignore_case to false
+set flags_done to false
+
+for index in range(arg_count()):
+    set value to arg(index)
+    if not flags_done and value == "--":
+        set flags_done to true
+    or if not flags_done and value == "--preview":
+        set flags_done to false
+    or if not flags_done and value == "--ignore-case":
+        set ignore_case to true
+    or if not flags_done and starts_with(value, "--"):
+        say "I do not know the flag " + value + "."
+        say "This tool is preview only, so it never edits files."
+        say "fix: roy run tools/replace.roy -- score points --preview"
+        exit(2)
+    else:
+        push(words, value)
+
+if len(words) < 2 or len(words) > 3:
+    say "which word should I preview, and what should replace it?"
+    say "fix: roy run tools/replace.roy -- score points"
+    exit(2)
+
+set old_word to as_text(words[0])
+set new_word to as_text(words[1])
+set root to "."
+if len(words) == 3:
+    set root to as_text(words[2])
+
+if len(old_word) == 0:
+    say "the old word cannot be empty."
+    say "fix: roy run tools/replace.roy -- score points"
+    exit(2)
+
+if not is_dir(root) and not file_exists(root):
+    say "no file or folder found at " + root
+    say "fix: pass a Roy file or a folder that exists"
+    exit(5)
+
+if file_exists(root) and not is_dir(root) and not ends_with(root, ".roy"):
+    say root + " is not a Roy file."
+    say "fix: pass a .roy file or a folder"
+    exit(2)
+
+set files to list()
+set files_read to 0
+set files_matched to 0
+set lines_matched to 0
+set total_matches to 0
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def collect_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                collect_folder(child)
+        or if ends_with(name, ".roy"):
+            push(files, child)
+
+def match_count(line: str) -> int:
+    if ignore_case:
+        give back count_sub(lower(line), lower(old_word))
+    give back count_sub(line, old_word)
+
+def preview_line(line: str) -> str:
+    if not ignore_case:
+        give back replace_all(line, old_word, new_word)
+    set lower_line to lower(line)
+    set lower_old to lower(old_word)
+    set out to ""
+    set start to 0
+    while start < len(line):
+        set found_at to index_of(substr(lower_line, start, len(line) - start), lower_old)
+        if found_at < 0:
+            set out to out + substr(line, start, len(line) - start)
+            set start to len(line)
+        else:
+            set match_at to start + found_at
+            set out to out + substr(line, start, match_at - start) + new_word
+            set start to match_at + len(old_word)
+    give back out
+
+def scan_file(path: str):
+    change files_read to files_read + 1
+    set line_no to 0
+    set found_here to 0
+    for line_value in lines(read_file(path)):
+        set line_no to line_no + 1
+        set line to as_text(line_value)
+        set found to match_count(line)
+        if found > 0:
+            change total_matches to total_matches + found
+            change lines_matched to lines_matched + 1
+            set found_here to found_here + found
+            if found == 1:
+                say path + ":" + to_text(line_no) + " (1 match)"
+            else:
+                say path + ":" + to_text(line_no) + " (" + to_text(found) + " matches)"
+            say "  before: " + strip(line)
+            say "  after:  " + strip(preview_line(line))
+    if found_here > 0:
+        change files_matched to files_matched + 1
+
+if is_dir(root):
+    collect_folder(root)
+else:
+    push(files, root)
+sort(files)
+
+say "Preview only: no files will be changed."
+if ignore_case:
+    say "Looking to replace " + old_word + " with " + new_word + " in Roy files under " + root + ", ignoring big and small letters."
+else:
+    say "Looking to replace " + old_word + " with " + new_word + " in Roy files under " + root + "."
+
+for path_value in files:
+    scan_file(as_text(path_value))
+
+set match_word to "matches"
+if total_matches == 1:
+    set match_word to "match"
+set line_word to "lines"
+if lines_matched == 1:
+    set line_word to "line"
+set file_word to "files"
+if files_matched == 1:
+    set file_word to "file"
+
+if total_matches == 0:
+    say "No matches found."
+or if old_word == new_word and not ignore_case:
+    say "Found " + to_text(total_matches) + " " + match_word + " on " + to_text(lines_matched) + " " + line_word + " in " + to_text(files_matched) + " " + file_word + "."
+    say "The old and new words are the same, so no change is needed."
+else:
+    say "Would change " + to_text(total_matches) + " " + match_word + " on " + to_text(lines_matched) + " " + line_word + " in " + to_text(files_matched) + " " + file_word + "."
+say "Files read: " + to_text(files_read)
+say "No files were changed."

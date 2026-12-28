@@ -1,0 +1,4 @@
+import "lib/pet.roy"
+say grooming_message(7, 7)
+say care_score_message(3, 4)
+say water_bowl_message(13.0)

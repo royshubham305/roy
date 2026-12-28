@@ -1,0 +1,128 @@
+# sport.roy: cricket and sports helpers in plain words, written in Roy.
+# Import with:  import "lib/sport.roy"
+# Runs, wickets, overs, run rate and a target chase, so a match
+# program is a few readable lines. A legal ball is one ball that
+# counts in the over. Wides and no balls add runs with add_runs,
+# and do not add a ball.
+
+def new_match(team_a: str, team_b: str, overs_limit: int) -> val:
+    promise team_a is not empty
+    promise team_b is not empty
+    promise overs_limit > 0
+    set game to dict()
+    set game["team_a"] to team_a
+    set game["team_b"] to team_b
+    set game["overs_limit"] to overs_limit
+    set game["runs"] to 0
+    set game["wickets"] to 0
+    set game["balls"] to 0
+    give back box(game)
+
+def add_runs(game: val, runs: int) -> val:
+    promise runs >= 0
+    set game["runs"] to as_int(game["runs"]) + runs
+    give back game
+
+def add_wicket(game: val) -> val:
+    if as_int(game["wickets"]) < 10:
+        set game["wickets"] to as_int(game["wickets"]) + 1
+    give back game
+
+def add_ball(game: val, runs: int, wicket: bool) -> val:
+    promise runs >= 0
+    if as_int(game["wickets"]) >= 10:
+        give back game
+    if as_int(game["balls"]) >= as_int(game["overs_limit"]) * 6:
+        give back game
+    set game["balls"] to as_int(game["balls"]) + 1
+    set game["runs"] to as_int(game["runs"]) + runs
+    if wicket:
+        set game["wickets"] to as_int(game["wickets"]) + 1
+    give back game
+
+def overs_text(balls: int) -> str:
+    if balls < 0:
+        give back "0.0"
+    give back to_text(balls // 6) + "." + to_text(balls % 6)
+
+def overs_to_balls(overs: int, balls: int) -> int:
+    promise overs >= 0
+    promise balls >= 0
+    promise balls < 6
+    give back overs * 6 + balls
+
+def score_text(team: str, runs: int, wickets: int, balls: int) -> str:
+    give back team + " " + to_text(runs) + "/" + to_text(wickets) + " in " + overs_text(balls) + " overs"
+
+def match_score_text(game: val) -> str:
+    give back score_text(as_text(game["team_a"]), as_int(game["runs"]), as_int(game["wickets"]), as_int(game["balls"]))
+
+def run_rate(runs: int, balls: int) -> float:
+    if balls <= 0:
+        give back 0.0
+    give back to_float(runs) * 6.0 / to_float(balls)
+
+def required_run_rate(target: int, runs: int, balls_left_count: int) -> float:
+    if runs >= target:
+        give back 0.0
+    if balls_left_count <= 0:
+        give back 0.0
+    give back to_float(target - runs) * 6.0 / to_float(balls_left_count)
+
+def runs_needed(target: int, runs: int) -> int:
+    if runs >= target:
+        give back 0
+    give back target - runs
+
+def balls_left(total_overs: int, balls_bowled: int) -> int:
+    set left to total_overs * 6 - balls_bowled
+    if left < 0:
+        give back 0
+    give back left
+
+def wickets_left(wickets: int) -> int:
+    set left to 10 - wickets
+    if left < 0:
+        give back 0
+    give back left
+
+def target_from_score(first_score: int) -> int:
+    promise first_score >= 0
+    give back first_score + 1
+
+def chase_message(target: int, runs: int, wickets: int, balls_left_count: int) -> str:
+    if runs >= target:
+        give back "target reached, chase won by " + to_text(wickets_left(wickets)) + " wickets"
+    if wickets >= 10:
+        give back "all out, chase lost by " + to_text(runs_needed(target, runs)) + " runs"
+    if balls_left_count <= 0:
+        give back "overs finished, chase lost by " + to_text(runs_needed(target, runs)) + " runs"
+    give back "need " + to_text(runs_needed(target, runs)) + " runs from " + to_text(balls_left_count) + " balls, required run rate " + format(required_run_rate(target, runs, balls_left_count), "2 decimals")
+
+def batting_average(runs: int, times_out: int) -> float:
+    if times_out <= 0:
+        give back to_float(runs)
+    give back to_float(runs) / to_float(times_out)
+
+def strike_rate(runs: int, balls_faced: int) -> float:
+    if balls_faced <= 0:
+        give back 0.0
+    give back to_float(runs) * 100.0 / to_float(balls_faced)
+
+def bowling_average(runs_given: int, wickets: int) -> float:
+    if wickets <= 0:
+        give back 0.0
+    give back to_float(runs_given) / to_float(wickets)
+
+def economy_rate(runs_given: int, balls: int) -> float:
+    give back run_rate(runs_given, balls)
+
+def is_all_out(wickets: int) -> bool:
+    give back wickets >= 10
+
+def match_winner(team_a: str, score_a: int, team_b: str, score_b: int) -> str:
+    if score_a > score_b:
+        give back team_a + " won by " + to_text(score_a - score_b) + " runs"
+    if score_b > score_a:
+        give back team_b + " won by " + to_text(score_b - score_a) + " runs"
+    give back "match tied"

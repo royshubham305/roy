@@ -1,0 +1,3 @@
+import "lib/science.roy"
+say format(force_newtons(2.0, 3.0), "1 decimal")
+say format(kinetic_energy_joules(2.0, 3.0), "1 decimal")

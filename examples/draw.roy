@@ -1,0 +1,12 @@
+# Draw a house and sun in plain words, save it as a picture.
+import "../lib/draw.roy"
+
+set pic to new_drawing(400, 300)
+draw_background(pic, "cream")
+draw_circle(pic, 330, 60, 35, "gold")
+draw_rectangle(pic, 150, 170, 120, 90, "teal")
+draw_triangle(pic, 135, 170, 285, 170, 210, 110, "maroon")
+draw_line(pic, 30, 275, 370, 275, "green")
+draw_text(pic, 200, 45, "My house", "navy")
+save_drawing(pic, "house.svg")
+say "Open house.svg in your browser to see your drawing"

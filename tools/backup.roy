@@ -1,0 +1,96 @@
+# backup.roy: backup preview in plain words, written in Roy itself.
+# It lists files and sizes that a backup would copy. Preview only.
+# It never copies, moves, changes or deletes any file.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/backup.roy
+#   roy run tools/backup.roy -- path/to/folder
+#   roy run tools/backup.roy -- path/to/folder backup-folder-name
+#   roy run tools/backup.roy -- path/to/folder backup-folder-name --preview
+#
+# Hidden folders, package folders and build folders are skipped.
+
+set root to "."
+set destination to "backup preview"
+set i to 0
+while i < arg_count():
+    set word to arg(i)
+    if word == "--preview":
+        set i to i + 1
+    otherwise:
+        if starts_with(word, "--"):
+            say "unknown choice " + word
+            say "fix: this tool is preview only, use --preview or no flag, it never copies files"
+            exit(2)
+        if i == 0:
+            set root to word
+        otherwise:
+            if i == 1:
+                set destination to word
+            otherwise:
+                say "too many choices"
+                say "fix: pass a folder, then one backup folder name, then --preview if you like"
+                exit(2)
+        set i to i + 1
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set file_paths to list()
+set file_sizes to list()
+set total_bytes to 0
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                scan_folder(child)
+        otherwise:
+            set size to file_size(child)
+            if size < 0:
+                set size to 0
+            push(file_paths, child)
+            push(file_sizes, size)
+            change total_bytes to total_bytes + size
+
+def size_words(bytes: int) -> str:
+    if bytes < 1024:
+        give back to_text(bytes) + " B"
+    if bytes < 1048576:
+        give back format(to_float(bytes) / 1024.0, "1 decimals") + " KB"
+    give back format(to_float(bytes) / 1048576.0, "1 decimals") + " MB"
+
+scan_folder(root)
+
+say "Backup preview for " + root
+say "Would copy to: " + destination
+if len(file_paths) == 0:
+    say "No files found. Nothing would be copied."
+otherwise:
+    say "Files that would be copied:"
+    set j to 0
+    while j < len(file_paths):
+        say "  " + size_words(as_int(file_sizes[j])) + "  " + as_text(file_paths[j])
+        set j to j + 1
+say "Files counted: " + to_text(len(file_paths))
+say "Total size: " + size_words(total_bytes) + " (" + to_text(total_bytes) + " bytes)"
+say "Preview only. Nothing was copied, moved, changed or deleted."

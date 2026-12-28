@@ -1,0 +1,8 @@
+set word to "banana"
+set count to 0
+set i to 0
+while i < len(word):
+    if char_at(word, i) == "a":
+        increase count by 1
+    increase i by 1
+say count

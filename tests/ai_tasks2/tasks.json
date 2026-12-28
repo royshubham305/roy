@@ -1,0 +1,157 @@
+[
+ {
+  "id": "01",
+  "kind": "website",
+  "task": "Write a website program called MySite with a homepage heading Welcome, a paragraph I build things, a photo me.jpg saying A photo of me, a link My GitHub to https://github.com/example, a list Websites, Stores, SEO, cream background, navy text, centred text, then a contact page with heading Contact me and a paragraph Write to me. Start the website.",
+  "contains": [
+   "Welcome",
+   "me.jpg",
+   "https://github.com/example",
+   "Contact me"
+  ],
+  "source_contains": [
+   "cream",
+   "navy",
+   "centred"
+  ]
+ },
+ {
+  "id": "02",
+  "kind": "website",
+  "task": "Write a website program called MyShop with a homepage heading My shop, a card Cake, Fresh cakes every day, a gallery cake.jpg and bread.jpg, then a contact page with heading Order and a contact form to me@example.com. Start the website.",
+  "contains": [
+   "My shop",
+   "Cake",
+   "cake.jpg",
+   "bread.jpg",
+   "me@example.com"
+  ]
+ },
+ {
+  "id": "03",
+  "kind": "contains",
+  "task": "Import lib/charts.roy. Make a bar chart of marks 72, 85, 64 with title My marks and print the chart.",
+  "contains": [
+   "<svg",
+   "My marks",
+   ">85<",
+   "</svg>"
+  ]
+ },
+ {
+  "id": "04",
+  "kind": "contains",
+  "task": "Import lib/charts.roy. Make a line chart of rain 1.5 and 2.25 with title Rain and print the chart.",
+  "contains": [
+   "<polyline",
+   "Rain",
+   ">1.50<"
+  ]
+ },
+ {
+  "id": "05",
+  "kind": "run",
+  "task": "Import lib/tables.roy. Turn CSV text with header name,age and rows Asha,12 and Ravi,14 into a table of records, then print the sum of the age column as a whole number.",
+  "expect": "26\n"
+ },
+ {
+  "id": "06",
+  "kind": "run",
+  "task": "Import lib/tables.roy. Make a table of records from CSV text name,age with Asha,12 and Ravi,9 and Meena,14. Sort the table by age and print the youngest name.",
+  "expect": "Ravi\n"
+ },
+ {
+  "id": "07",
+  "kind": "run",
+  "task": "Import lib/tables.roy. Make a table from CSV text name,city with Asha,Patna and Ravi,Patna and Meena,Delhi. Count rows by city and print the count for Patna.",
+  "expect": "2\n"
+ },
+ {
+  "id": "08",
+  "kind": "run",
+  "task": "Write a recipe double that takes a number, promises the number is not below zero, and gives back twice it. Print double of 21.",
+  "expect": "42\n"
+ },
+ {
+  "id": "09",
+  "kind": "run",
+  "task": "Write a recipe greet that takes a text name, promises the name is not empty, and gives back hello plus the name. Use attempt to call it with an empty name through a helper recipe, and print caught when it does not work.",
+  "expect": "caught\n"
+ },
+ {
+  "id": "10",
+  "kind": "run",
+  "task": "Keep top level score 0 and player Asha. A recipe win adds 10 to score with a change line. Call win twice, then print player and score on one line separated by a space.",
+  "expect": "Asha 20\n"
+ },
+ {
+  "id": "11",
+  "kind": "run",
+  "task": "Keep top level lives 3. A recipe lose takes 1 from lives with a change line. Call lose twice, then print lives.",
+  "expect": "1\n"
+ },
+ {
+  "id": "12",
+  "kind": "run",
+  "task": "Import the installed package greet with pkg:greet and print its greeting for Asha.",
+  "expect": "hello, Asha\n"
+ },
+ {
+  "id": "13",
+  "kind": "run",
+  "task": "Import the installed package greet with pkg:greet. Keep top level score 0, a recipe win adds 5 with a change line, call win, then print the greeting for Ravi and the score on separate lines.",
+  "expect": "hello, Ravi\n5\n"
+ },
+ {
+  "id": "14",
+  "kind": "run",
+  "task": "Write a recipe that fails with the sentence too small. Use attempt through a helper recipe and print the error sentence it gives back.",
+  "expect": "too small\n"
+ },
+ {
+  "id": "15",
+  "kind": "run",
+  "stdin": "abc\n42\n",
+  "task": "Ask for a number with the prompt age? and print the number. The person first types abc, then 42.",
+  "expect": "age? please type a number\nage? 42\n"
+ },
+ {
+  "id": "16",
+  "kind": "run",
+  "stdin": "maybe\nyes\n",
+  "task": "Ask yes or no with the prompt again? and print the answer. The person first types maybe, then yes.",
+  "expect": "again? please type yes or no\nagain? true\n"
+ },
+ {
+  "id": "17",
+  "kind": "run",
+  "task": "Use attempt through a helper recipe to divide 10 by 0, and print caught when it does not work.",
+  "expect": "caught\n"
+ },
+ {
+  "id": "18",
+  "kind": "website",
+  "task": "Write a website program called HelloSite with a homepage heading Hello, a contact button on the homepage, a contact page with heading Contact, and a rule so clicking the contact button opens the contact page. Start the website.",
+  "contains": [
+   "Hello",
+   "Contact",
+   "contact"
+  ]
+ },
+ {
+  "id": "19",
+  "kind": "contains",
+  "task": "Import lib/tables.roy and lib/charts.roy. Make a table from CSV text name,mark with Asha,72 and Ravi,85. Take the mark column, make a bar chart titled Marks, and print the chart.",
+  "contains": [
+   "<svg",
+   "Marks",
+   ">85<"
+  ]
+ },
+ {
+  "id": "20",
+  "kind": "run",
+  "task": "Keep top level passed 0. Write a recipe check_mark that promises a mark is not below zero and, when the mark is 40 or more, adds 1 to passed with a change line. Call it with 72, 35 and 64, then print passed.",
+  "expect": "2\n"
+ }
+]

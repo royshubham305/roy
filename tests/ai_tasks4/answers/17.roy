@@ -1,0 +1,5 @@
+import "lib/health.roy"
+say steps_message(6500)
+say format(steps_to_km(6500), "%.1f")
+say habit_message(habit_streak([true, true, false, true, true]))
+say break_message(45)

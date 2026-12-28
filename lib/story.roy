@@ -1,0 +1,188 @@
+# story.roy: words and story helpers in plain words, written in Roy.
+# Import with:  import "lib/story.roy"
+# Count words, guess reading time, make titles and web names,
+# plural words, and a simple happy or sad feeling score.
+
+def story_words(words_in: str) -> val:
+    set words to list()
+    set word to ""
+    set i to 0
+    while i < len(words_in):
+        set ch to lower(char_at(words_in, i))
+        if contains("abcdefghijklmnopqrstuvwxyz0123456789'", ch):
+            set word to word + ch
+        else:
+            if word != "" and word != "'":
+                push(words, word)
+            set word to ""
+        set i to i + 1
+    if word != "" and word != "'":
+        push(words, word)
+    give back words
+
+def word_count(words_in: str) -> int:
+    give back len(story_words(words_in))
+
+def sentence_count(words_in: str) -> int:
+    set count to 0
+    set i to 0
+    set last_was_end to false
+    while i < len(words_in):
+        set ch to char_at(words_in, i)
+        if ch == "." or ch == "!" or ch == "?":
+            if not last_was_end:
+                set count to count + 1
+            set last_was_end to true
+        else:
+            if ch != " " and ch != "\n" and ch != "\t":
+                set last_was_end to false
+        set i to i + 1
+    if count == 0 and word_count(words_in) > 0:
+        give back 1
+    give back count
+
+def paragraph_count(words_in: str) -> int:
+    set count to 0
+    set in_paragraph to false
+    for line in lines(words_in):
+        if strip(as_text(line)) == "":
+            set in_paragraph to false
+        else:
+            if not in_paragraph:
+                set count to count + 1
+            set in_paragraph to true
+    give back count
+
+def reading_minutes(words_in: str) -> int:
+    set words to word_count(words_in)
+    if words == 0:
+        give back 0
+    set minutes to (words + 199) // 200
+    if minutes < 1:
+        give back 1
+    give back minutes
+
+def reading_time_text(words_in: str) -> str:
+    set minutes to reading_minutes(words_in)
+    if minutes == 0:
+        give back "no words yet"
+    if minutes == 1:
+        give back "about 1 minute to read"
+    give back "about " + to_text(minutes) + " minutes to read"
+
+def title_case(words_in: str) -> str:
+    set small_words to ["a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "with", "at", "by"]
+    set words to story_words(words_in)
+    set out to ""
+    set i to 0
+    while i < len(words):
+        set word to as_text(words[i])
+        if i > 0 and contains_item(small_words, word):
+            set shown to word
+        else:
+            set shown to upper(char_at(word, 0)) + substr(word, 1, len(word) - 1)
+        if out != "":
+            set out to out + " "
+        set out to out + shown
+        set i to i + 1
+    give back out
+
+def slug_text(words_in: str) -> str:
+    set out to ""
+    set i to 0
+    set last_was_dash to true
+    while i < len(words_in):
+        set ch to lower(char_at(words_in, i))
+        if contains("abcdefghijklmnopqrstuvwxyz0123456789", ch):
+            set out to out + ch
+            set last_was_dash to false
+        else:
+            if not last_was_dash:
+                set out to out + "-"
+                set last_was_dash to true
+        set i to i + 1
+    if ends_with(out, "-"):
+        set out to substr(out, 0, len(out) - 1)
+    if out == "":
+        give back "untitled"
+    give back out
+
+def plural_word(word: str) -> str:
+    set clean to lower(strip(word))
+    if clean == "":
+        give back ""
+    if clean == "child":
+        give back "children"
+    if clean == "person":
+        give back "people"
+    if clean == "man":
+        give back "men"
+    if clean == "woman":
+        give back "women"
+    if clean == "foot":
+        give back "feet"
+    if clean == "tooth":
+        give back "teeth"
+    if clean == "mouse":
+        give back "mice"
+    if clean == "goose":
+        give back "geese"
+    if clean == "sheep" or clean == "deer" or clean == "fish":
+        give back clean
+    if ends_with(clean, "s") or ends_with(clean, "x") or ends_with(clean, "z") or ends_with(clean, "ch") or ends_with(clean, "sh"):
+        give back clean + "es"
+    if ends_with(clean, "y") and len(clean) > 1 and not contains("aeiou", char_at(clean, len(clean) - 2)):
+        give back substr(clean, 0, len(clean) - 1) + "ies"
+    if ends_with(clean, "fe"):
+        give back substr(clean, 0, len(clean) - 2) + "ves"
+    if ends_with(clean, "f"):
+        give back substr(clean, 0, len(clean) - 1) + "ves"
+    give back clean + "s"
+
+def count_text(count: int, word: str) -> str:
+    if count == 1:
+        give back "1 " + lower(strip(word))
+    give back to_text(count) + " " + plural_word(word)
+
+def happy_word_count(words_in: str) -> int:
+    set happy to ["happy", "joy", "joyful", "great", "good", "love", "loved", "wonderful", "amazing", "beautiful", "fun", "smile", "smiled", "laugh", "laughed", "bright", "kind", "hope", "hopeful", "win", "won", "best", "friend", "friends"]
+    set count to 0
+    for word in story_words(words_in):
+        if contains_item(happy, as_text(word)):
+            set count to count + 1
+    give back count
+
+def sad_word_count(words_in: str) -> int:
+    set sad to ["sad", "bad", "hate", "hated", "terrible", "awful", "ugly", "cry", "cried", "tears", "dark", "lonely", "alone", "fear", "afraid", "angry", "hurt", "pain", "lose", "lost", "worst", "sorry", "broken"]
+    set count to 0
+    for word in story_words(words_in):
+        if contains_item(sad, as_text(word)):
+            set count to count + 1
+    give back count
+
+def sentiment_score(words_in: str) -> int:
+    give back happy_word_count(words_in) - sad_word_count(words_in)
+
+def sentiment_text(words_in: str) -> str:
+    set score to sentiment_score(words_in)
+    if score > 0:
+        give back "mostly happy"
+    if score < 0:
+        give back "mostly sad"
+    give back "mixed or calm"
+
+def longest_word(words_in: str) -> str:
+    set best to ""
+    for word in story_words(words_in):
+        set clean to as_text(word)
+        if len(clean) > len(best):
+            set best to clean
+    give back best
+
+def unique_word_count(words_in: str) -> int:
+    set seen to list()
+    for word in story_words(words_in):
+        set clean to as_text(word)
+        if not contains_item(seen, clean):
+            push(seen, clean)
+    give back len(seen)

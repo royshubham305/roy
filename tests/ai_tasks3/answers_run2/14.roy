@@ -1,0 +1,2 @@
+import "lib/charts.roy"
+say make_line_chart([3000, 5000, 6500], "My steps")

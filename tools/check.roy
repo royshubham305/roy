@@ -1,0 +1,65 @@
+# check.roy: check summary for a folder, written in Roy itself.
+# It asks the Roy toolchain to check each .roy file in the folder,
+# the same way roy check does, then counts pass and fail plainly.
+#
+# Run it with the Roy toolchain, inside the Roy folder:
+#   roy run tools/check.roy -- examples
+#   roy run tools/check.roy -- examples/hello.roy
+# Set ROY to choose the toolchain command, for example
+# ROY="python3 roy.py". With no ROY set it uses python3 roy.py
+# when roy.py sits in this folder, else the roy command.
+# Only the top level of the folder is checked, like roy test.
+
+set target to "examples"
+if arg_count() > 0:
+    set target to arg(0)
+
+set roy_cmd to env_var("ROY")
+if roy_cmd == "":
+    if file_exists("roy.py"):
+        set roy_cmd to "python3 roy.py"
+    else:
+        set roy_cmd to "roy"
+
+set files to list()
+if is_dir(target):
+    for name in list_dir(target):
+        set file_name to as_text(name)
+        if ends_with(file_name, ".roy"):
+            push(files, target + "/" + file_name)
+    sort(files)
+else:
+    if file_exists(target):
+        push(files, target)
+
+if len(files) == 0:
+    say "no .roy files found in " + target
+    exit(5)
+
+say "checking " + to_text(len(files)) + " files in " + target
+set passed to 0
+set failed to 0
+for path_value in files:
+    set path to as_text(path_value)
+    set answer to run_command(roy_cmd + " check \"" + path + "\" < /dev/null")
+    set code to as_int(answer["code"])
+    if code == 0:
+        say "ok   " + path
+        set passed to passed + 1
+    else:
+        say "FAIL " + path
+        set shown to 0
+        for line in lines(as_text(answer["out"]) + as_text(answer["err"])):
+            set text_line to as_text(line)
+            if text_line != "" and shown < 4:
+                say "  " + text_line
+                set shown to shown + 1
+        set failed to failed + 1
+
+say ""
+say to_text(passed) + " passed, " + to_text(failed) + " failed, " + to_text(len(files)) + " checked"
+if failed == 0:
+    say "all files are clean"
+else:
+    say "fix the FAIL files above, each message says how"
+    exit(4)

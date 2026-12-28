@@ -1,0 +1,7 @@
+import "lib/sport.roy"
+set game to new_match("India", "Australia", 20)
+add_ball(game, 4, false)
+add_ball(game, 6, false)
+add_ball(game, 0, true)
+say match_score_text(game)
+say overs_text(111)

@@ -1,0 +1,106 @@
+# docs.roy - build one HTML docs page, written in Roy itself.
+# It reads the language card from skills/roy/SKILL.md and the library
+# list from lib/, then writes a single page with links to each part.
+#
+# Run it with the Roy toolchain, inside the Roy folder:
+#   roy run tools/docs.roy
+#   roy run tools/docs.roy -- my-docs.html
+
+def escape_html(value: str) -> str:
+    set out to replace(value, "&", "&amp;")
+    set out to replace(out, "<", "&lt;")
+    set out to replace(out, ">", "&gt;")
+    set out to replace(out, "\"", "&quot;")
+    give back out
+
+def slug(value: str) -> str:
+    set out to ""
+    set i to 0
+    while i < len(value):
+        set ch to lower(char_at(value, i))
+        if contains("abcdefghijklmnopqrstuvwxyz0123456789", ch):
+            set out to out + ch
+        or if len(out) > 0 and not ends_with(out, "-"):
+            set out to out + "-"
+        set i to i + 1
+    if ends_with(out, "-"):
+        set out to substr(out, 0, len(out) - 1)
+    give back out
+
+def is_section(line: str) -> bool:
+    if len(line) < 3 or starts_with(line, " "):
+        give back False
+    set i to 0
+    set letters to 0
+    while i < len(line):
+        set ch to char_at(line, i)
+        if contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ch):
+            set letters to letters + 1
+        or if not contains("0123456789 /(),.:+-", ch):
+            give back False
+        set i to i + 1
+    give back letters >= 3
+
+set output_path to "roy-docs.html"
+if arg_count() > 0:
+    set output_path to arg(0)
+
+set card_lines to read_lines("skills/roy/SKILL.md")
+set in_card to False
+set sections to list()
+set current_name to ""
+set current_body to ""
+for raw_line in card_lines:
+    set line to as_text(raw_line)
+    if line == "## The language card":
+        set in_card to True
+        set current_name to "START"
+    or if in_card and is_section(line):
+        if current_name != "":
+            push(sections, current_name)
+            push(sections, current_body)
+        set current_name to strip(line)
+        set current_body to ""
+    or if in_card and current_name != "":
+        set current_body to current_body + line + "\n"
+if current_name != "":
+    push(sections, current_name)
+    push(sections, current_body)
+
+set modules to list_dir("lib")
+sort(modules)
+
+set html to "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+set html to html + "<title>Roy docs</title>\n"
+set html to html + '<style>body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;line-height:1.5}pre{background:#f4f4f4;padding:1rem;overflow-x:auto}a{color:#0b6e6e}</style>\n'
+set html to html + "</head>\n<body>\n<h1>Roy docs</h1>\n"
+set html to html + "<p>Roy reads like plain English. Try it at <a href=\"https://roylanguage.github.io/\">roylanguage.github.io</a>.</p>\n<nav><ul>\n"
+set i to 0
+while i < len(sections):
+    set name to as_text(sections[i])
+    set html to html + "<li><a href=\"#" + slug(name) + "\">" + escape_html(name) + "</a></li>\n"
+    set i to i + 2
+set html to html + "<li><a href=\"#library\">LIBRARY MODULES</a></li>\n</ul></nav>\n"
+
+set i to 0
+while i < len(sections):
+    set name to as_text(sections[i])
+    set body to as_text(sections[i + 1])
+    set html to html + "<section id=\"" + slug(name) + "\"><h2>" + escape_html(name) + "</h2><pre>" + escape_html(body) + "</pre></section>\n"
+    set i to i + 2
+
+set html to html + "<section id=\"library\"><h2>LIBRARY MODULES</h2>\n"
+for raw_name in modules:
+    set file_name to as_text(raw_name)
+    if ends_with(file_name, ".roy"):
+        set module_name to substr(file_name, 0, len(file_name) - 4)
+        set html to html + "<h3 id=\"lib-" + slug(module_name) + "\">lib/" + escape_html(file_name) + "</h3><pre>"
+        for raw_line in read_lines("lib/" + file_name):
+            set line to as_text(raw_line)
+            if starts_with(line, "def "):
+                set html to html + escape_html(line) + "\n"
+        set html to html + "</pre>\n"
+set html to html + "</section>\n</body>\n</html>\n"
+
+write_file(output_path, html)
+say "wrote " + output_path + " with " + to_text(len(sections) // 2) + " card sections"

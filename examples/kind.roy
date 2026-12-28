@@ -1,0 +1,11 @@
+# Kindness in plain words: gratitude, mood words and slow breathing.
+import "../lib/kind.roy"
+
+say thank_you_note("Asha", "sharing your notes")
+say gratitude_list(["sunlight", "a kind message", "finishing one small task"])
+say compliment_for("Ravi", "patient")
+say "Mood today:", mood_word(4)
+say mood_message("calm")
+say breathing_plan(3)
+say kind_act_idea(2)
+say self_kind_line()

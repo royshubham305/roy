@@ -1,0 +1,7 @@
+import "pkg:greet"
+set score to 0
+def win():
+    change score to score + 5
+win()
+say greet("Ravi")
+say score

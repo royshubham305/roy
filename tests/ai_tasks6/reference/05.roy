@@ -1,0 +1,4 @@
+import "lib/garden.roy"
+say seed_count_for_row(100.0, 20.0)
+say plants_in_bed(100.0, 60.0, 20.0)
+say format(growth_per_day(10.0, 25.0, 5), "1 decimal")

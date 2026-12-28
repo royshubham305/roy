@@ -1,0 +1,122 @@
+[
+ {
+  "id": "01",
+  "kind": "run",
+  "task": "Import lib/sport.roy. Make a 20 over match India against Australia. Add balls of 4 runs, 6 runs, then 0 runs with a wicket. Print the match score text, then print overs text for 111 balls.",
+  "expect": "India 10/1 in 0.3 overs\n18.3\n"
+ },
+ {
+  "id": "02",
+  "kind": "run",
+  "task": "Import lib/sport.roy. Print the target from a first score of 186. Print the chase message for target 187, score 127, 4 wickets down and 30 balls left. Print runs needed.",
+  "expect": "187\nneed 60 runs from 30 balls, required run rate 12.00\n60\n"
+ },
+ {
+  "id": "03",
+  "kind": "run",
+  "task": "Import lib/sport.roy. Print batting average for 450 runs and 10 times out with 1 decimal. Print strike rate for 50 runs from 25 balls with 1 decimal. Print economy rate for 36 runs from 24 balls with 1 decimal.",
+  "expect": "45.0\n200.0\n9.0\n"
+ },
+ {
+  "id": "04",
+  "kind": "run",
+  "task": "Import lib/travel.roy. Print trip time text for 240.0 km at 60.0 km per hour. Print distance text for 0.5 km. Print speed message for 45.0.",
+  "expect": "4 hours\n500 metres\ncity driving speed\n"
+ },
+ {
+  "id": "05",
+  "kind": "run",
+  "task": "Import lib/travel.roy. Print fuel needed litres for 200.0 km at 20.0 km per litre with 1 decimal. Print trip cost text for 200.0 km, 20.0 km per litre, fuel price 10000 paise per litre and 4 people. Make a packing checklist with ticket and snacks, pack the first item, print packing message.",
+  "expect": "10.0\nfuel \u20b91,000.00, each person \u20b9250.00\n1 thing still to pack\n"
+ },
+ {
+  "id": "06",
+  "kind": "run",
+  "task": "Import lib/travel.roy. Print packing text for a packing list of 3 days when rainy is true.",
+  "expect": "Pack these:\n1. ticket\n2. water bottle\n3. phone charger\n4. toothbrush\n5. extra clothes\n6. umbrella\n7. snacks\n"
+ },
+ {
+  "id": "07",
+  "kind": "run",
+  "task": "Import lib/music.roy. Print notes text of the C major scale. Print chord text for A minor. Print transpose note C up 4 steps.",
+  "expect": "C D E F G A B C\nA minor: A C E\nE\n"
+ },
+ {
+  "id": "08",
+  "kind": "run",
+  "task": "Import lib/music.roy. Make a song Morning Song at tempo 90 with parts verse and chorus. Print song summary, tempo word for 90, and practice text for 15 minutes on 5 days.",
+  "expect": "Morning Song at 90 beats a minute, steady: verse then chorus\nsteady\n15 minutes for 5 days makes 75 minutes\n"
+ },
+ {
+  "id": "09",
+  "kind": "run",
+  "task": "Import lib/music.roy. Print count in text for 4 beats, rhythm text for x-x, and song structure text for verse, chorus, verse.",
+  "expect": "1 2 3 4\nclap, rest, clap\nverse then chorus then verse\n"
+ },
+ {
+  "id": "10",
+  "kind": "run",
+  "task": "Import lib/weather.roy. Print weather summary for 35.0 degrees, 80.0 rain chance and 12.0 wind. Print clothes message for 35.0 and 80.0. Print India season message for month 7.",
+  "expect": "35.0 degrees Celsius, hot, drink water, rain is very likely, a light breeze\nhot, drink water, and take an umbrella\nJuly is usually monsoon in much of India\n"
+ },
+ {
+  "id": "11",
+  "kind": "run",
+  "task": "Import lib/weather.roy. Temperatures are 28, 31, 35, 33. Print average temperature with 1 decimal, hottest, coldest, rainy days for chances 0, 20, 40, 90, and dry days for the same chances.",
+  "expect": "31.8\n35\n28\n2\n1\n"
+ },
+ {
+  "id": "12",
+  "kind": "run",
+  "task": "Import lib/weather.roy. Print 35.0 Celsius in Fahrenheit with 1 decimal. Print 0.0 Celsius in Kelvin. Print umbrella message for 80.0 and wind message for 12.0.",
+  "expect": "95.0\n273.15\ntake an umbrella\na light breeze\n"
+ },
+ {
+  "id": "13",
+  "kind": "run",
+  "task": "Import lib/home.roy. Chores are water the plants for Asha and feed the cat for Ravi. Finish the first chore. Print chores message and next chore.",
+  "expect": "1 chore left to do\nfeed the cat for Ravi\n"
+ },
+ {
+  "id": "14",
+  "kind": "run",
+  "task": "Import lib/home.roy. Prices are 120, 45, 300. Print shopping total, budget message for budget 1000 and that total, and saving goal message for 800 saved of 1000 goal.",
+  "expect": "465\n535 rupees left in the budget\n200 rupees to reach the saving goal\n"
+ },
+ {
+  "id": "15",
+  "kind": "run",
+  "task": "Import lib/home.roy. Print reminder text for buy milk on Saturday. Print birthday message for Asha in 9 days. Print shopping list text for rice, milk, apples.",
+  "expect": "remember on Saturday: buy milk\nAsha birthday is in 9 days\n1. rice\n2. milk\n3. apples\n"
+ },
+ {
+  "id": "16",
+  "kind": "run",
+  "task": "Import lib/health.roy. Print BMI text for 70.0 kg and 1.75 m. Print water message for 4 of 8 glasses and glasses left. Print sleep message for sleeping from hour 22 to hour 6.",
+  "expect": "BMI 22.9, just a number, not medical advice\nhalfway to your water goal, keep sipping\n4\na long rest, nice work\n"
+ },
+ {
+  "id": "17",
+  "kind": "run",
+  "task": "Import lib/health.roy. Print steps message for 6500 steps. Print steps to km for 6500 with 1 decimal. Print habit message for the streak of true, true, false, true, true. Print break message for 45 screen minutes.",
+  "expect": "good walking today\n5.2\na growing streak, keep going\nlook far away for a little while\n"
+ },
+ {
+  "id": "18",
+  "kind": "run",
+  "task": "Import lib/health.roy. Print fruit message for 2, walk message for 20 minutes, breathing text for 2 rounds, and day summary for 6500 steps, 6 glasses and 8.0 sleep hours.",
+  "expect": "fruit today, nice and colourful\na good long walk, well done\nbreathe in, breathe out, breathe in, breathe out\n6500 steps, 6 glasses of water, 8.0 hours of sleep\n"
+ },
+ {
+  "id": "19",
+  "kind": "run",
+  "task": "Import lib/sport.roy and lib/weather.roy. Print match winner for India 186 and Australia 180. Print umbrella message for 80.0. Print India season for month 7.",
+  "expect": "India won by 6 runs\ntake an umbrella\nmonsoon\n"
+ },
+ {
+  "id": "20",
+  "kind": "run",
+  "task": "Import lib/travel.roy and lib/music.roy. Print trip time text for 2.5 hours. Print song seconds for 8 bars at tempo 90 with 4 beats in a bar. Print practice minutes for 15 minutes on 5 days.",
+  "expect": "2 hours 30 minutes\n21.3333\n75\n"
+ }
+]

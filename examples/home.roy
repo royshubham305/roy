@@ -1,0 +1,19 @@
+# Family and home in plain words: chores, shopping, budget, reminders.
+import "../lib/home.roy"
+
+set chores to list()
+push(chores, make_chore("water the plants", "Asha"))
+push(chores, make_chore("feed the cat", "Ravi"))
+push(chores, make_chore("tidy the desk", "Asha"))
+set first_chore to finish_chore(chores[0])
+say chores_message(chores)
+say "Next:", next_chore(chores)
+set items to ["rice", "milk", "apples"]
+say shopping_list_text(items)
+set prices to [120, 45, 300]
+say "Shopping total", shopping_total(prices), "rupees"
+say budget_message(1000, shopping_total(prices))
+say saving_goal_message(800, 1000)
+say reminder_text("buy milk", "Saturday")
+say birthday_message("Asha", 9)
+say family_day_summary(chores, 1000, shopping_total(prices))

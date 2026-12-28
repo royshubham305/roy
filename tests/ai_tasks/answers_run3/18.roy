@@ -1,0 +1,4 @@
+set numbers_list to [5, 2, 8, 1]
+sort(numbers_list)
+for item in numbers_list:
+    say item

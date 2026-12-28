@@ -1,0 +1,50 @@
+# schoolhelpers: marks, grade and attendance, written in Roy.
+
+def school_total_marks(marks: val) -> float:
+    set total to 0.0
+    for mark in marks:
+        set total to total + as_float(mark)
+    give back total
+
+def school_percentage(obtained: float, total: float) -> float:
+    promise total > 0.0
+    give back obtained / total * 100.0
+
+def school_marks_percentage(marks: val, max_each: float) -> float:
+    promise max_each > 0.0
+    if len(marks) == 0:
+        give back 0.0
+    give back school_percentage(school_total_marks(marks), max_each * to_float(len(marks)))
+
+def school_grade(percent: float) -> str:
+    if percent >= 90.0:
+        give back "A+"
+    if percent >= 80.0:
+        give back "A"
+    if percent >= 70.0:
+        give back "B"
+    if percent >= 60.0:
+        give back "C"
+    if percent >= 50.0:
+        give back "D"
+    give back "keep practising"
+
+def school_best_subject(subjects: val, marks: val) -> str:
+    if len(subjects) == 0 or len(marks) == 0:
+        give back ""
+    set best_index to 0
+    set i to 1
+    while i < len(marks) and i < len(subjects):
+        if as_float(marks[i]) > as_float(marks[best_index]):
+            set best_index to i
+        set i to i + 1
+    give back as_text(subjects[best_index])
+
+def school_attendance_message(present_days: int, total_days: int) -> str:
+    promise total_days > 0
+    set percent to school_percentage(to_float(present_days), to_float(total_days))
+    if percent >= 90.0:
+        give back "great attendance"
+    if percent >= 75.0:
+        give back "good attendance"
+    give back "try to miss fewer days"

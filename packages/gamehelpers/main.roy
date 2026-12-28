@@ -1,0 +1,31 @@
+# gamehelpers: dice, coin and score words, written in Roy.
+
+def game_roll_dice(sides: int) -> int:
+    promise sides >= 2
+    give back rand_int(1, sides)
+
+def game_coin_flip() -> str:
+    if rand_int(1, 2) == 1:
+        give back "heads"
+    give back "tails"
+
+def game_winner_text(first_name: str, first_score: int, second_name: str, second_score: int) -> str:
+    if first_score > second_score:
+        give back first_name + " wins"
+    if second_score > first_score:
+        give back second_name + " wins"
+    give back "tie"
+
+def game_score_text(name: str, score: int) -> str:
+    if score == 1:
+        give back name + " has 1 point"
+    give back name + " has " + to_text(score) + " points"
+
+def game_level_message(score: int) -> str:
+    if score >= 100:
+        give back "star player"
+    if score >= 50:
+        give back "great playing"
+    if score >= 10:
+        give back "good start"
+    give back "keep playing"

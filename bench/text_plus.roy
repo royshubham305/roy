@@ -1,0 +1,6 @@
+set story to ""
+set i to 0
+while i < 50000:
+    set story to story + "x"
+    set i to i + 1
+say len(story)

@@ -1,0 +1,12 @@
+# Pet care helpers in plain kind words, using a plan you give.
+# These helpers are not a vet. Ask a vet if a pet looks unwell.
+import "../lib/pet.roy"
+
+say pet_summary("Moti", "dog", 30, 1, 2)
+say food_message(900.0, 300.0)
+say water_bowl_message(8.0)
+say walk_message(10, 30)
+say grooming_message(6, 7)
+say vet_reminder_message(170, 180)
+say animal_fact("dog")
+say care_score_message(2, 3)

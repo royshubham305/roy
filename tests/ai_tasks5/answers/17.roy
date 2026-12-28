@@ -1,0 +1,4 @@
+import "lib/calendar.roy"
+
+say weekday_name(2026, 12, 28)
+say date_text(2026, 12, 28)

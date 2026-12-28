@@ -1,0 +1,95 @@
+# changelog.roy: changelog summary in plain words, written in Roy.
+# It reads a markdown changelog or a saved git log text file and
+# prints the latest heading, counts and recent changes plainly.
+# It only reads the file, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/changelog.roy
+#   roy run tools/changelog.roy -- CHANGELOG.md
+#   git log --oneline > /tmp/log.txt
+#   roy run tools/changelog.roy -- /tmp/log.txt
+
+set path to "CHANGELOG.md"
+if arg_count() > 0:
+    set path to arg(0)
+
+if not file_exists(path):
+    say "no changelog file found at " + path
+    say "fix: pass a changelog file, or save git log text and pass that file"
+    exit(5)
+
+def clean_line(line: str) -> str:
+    give back trim_start(trim_end(line))
+
+def heading_text(line: str) -> str:
+    set clean to clean_line(line)
+    while starts_with(clean, "#"):
+        set clean to clean_line(substr(clean, 1, len(clean) - 1))
+    give back clean
+
+def bullet_text(line: str) -> str:
+    set clean to clean_line(line)
+    if starts_with(clean, "- ") or starts_with(clean, "* "):
+        give back clean_line(substr(clean, 2, len(clean) - 2))
+    give back ""
+
+def looks_like_commit(line: str) -> bool:
+    set clean to clean_line(line)
+    if len(clean) < 9:
+        give back False
+    set i to 0
+    while i < 7:
+        if not contains("0123456789abcdef", lower(char_at(clean, i))):
+            give back False
+        set i to i + 1
+    give back char_at(clean, 7) == " "
+
+def commit_text(line: str) -> str:
+    set clean to clean_line(line)
+    set space_at to index_of(clean, " ")
+    if space_at < 0:
+        give back clean
+    give back clean_line(substr(clean, space_at + 1, len(clean) - space_at - 1))
+
+set body to read_file(path)
+set sections to 0
+set entries to 0
+set latest to ""
+set recent to list()
+set saw_heading to False
+
+for line_value in lines(body):
+    set line to as_text(line_value)
+    set clean to clean_line(line)
+    if starts_with(clean, "##"):
+        set sections to sections + 1
+        if latest == "":
+            set latest to heading_text(clean)
+        set saw_heading to True
+    or if bullet_text(clean) != "":
+        set entries to entries + 1
+        if len(recent) < 10:
+            push(recent, bullet_text(clean))
+    or if looks_like_commit(clean):
+        set entries to entries + 1
+        if latest == "":
+            set latest to "latest change"
+        if len(recent) < 10:
+            push(recent, commit_text(clean))
+
+say "Changelog in plain words"
+say "  file: " + path
+if sections > 0:
+    say "  sections: " + to_text(sections)
+say "  changes listed: " + to_text(entries)
+if latest != "":
+    say "  latest: " + latest
+if entries == 0:
+    say "  no changes found yet"
+    say "fix: use markdown headings and bullet lines, or save git log --oneline text"
+    exit(4)
+say "Recent changes:"
+for change_value in recent:
+    say "  - " + as_text(change_value)
+if entries > len(recent):
+    say "  and " + to_text(entries - len(recent)) + " more changes in the file"

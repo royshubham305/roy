@@ -1,0 +1,7 @@
+import "lib/tables.roy"
+set rows to csv_dicts(csv_parse("name,age
+Asha,12
+Ravi,9
+Meena,14"))
+set sorted to sort_table(rows, "age")
+say sorted[0]["name"]

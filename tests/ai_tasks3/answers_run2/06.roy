@@ -1,0 +1,6 @@
+import "lib/school.roy"
+set given to ["New Delhi", "4", "blue"]
+set correct to ["new delhi", "4", "green"]
+set score to quiz_score(given, correct)
+say score
+say quiz_message(score, 3)

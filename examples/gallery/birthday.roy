@@ -1,0 +1,21 @@
+create a website called AshaBirthday
+add a homepage
+add a heading "Asha turns 13"
+add a paragraph "Come and celebrate with cake, music and games."
+add a photo "cake.jpg" saying "A chocolate birthday cake"
+make the background pink
+make the heading purple
+make the text centred
+add a party page
+add a heading "Party plan"
+add a list "4 pm, games", "5 pm, cake", "6 pm, music and dance"
+add a reply page
+add a heading "Tell us you are coming"
+add a contact form to "asha@example.com"
+add a footer "Made with Roy"
+on the homepage
+add a contact button
+when someone clicks the contact button
+    open the reply page
+make it work on mobile and desktop
+start the website

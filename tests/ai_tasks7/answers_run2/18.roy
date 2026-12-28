@@ -1,0 +1,4 @@
+import "lib/shape.roy"
+say format(circle_area(1), "%.2f")
+say format(circle_circumference(1), "%.2f")
+say format(hypotenuse(3, 4), "%.1f")

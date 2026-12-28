@@ -1,0 +1,5 @@
+import "lib/science.roy"
+
+say format(kmh_to_ms(36.0), "%.1f")
+say format(speed_ms(100.0, 10.0), "%.1f")
+say format(density_kg_per_m3(1000.0, 1.0), "%.1f")

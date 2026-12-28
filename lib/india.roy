@@ -1,0 +1,231 @@
+# india.roy: India states, capitals and languages in plain words, written in Roy.
+# Import with:  import "lib/india.roy"
+# Facts checked 28 Dec 2026. India has 28 states and 8 union territories.
+# Keralam is the current official state name, formerly Kerala.
+# Sri Vijaya Puram is the current capital name, formerly Port Blair.
+# Some places have seasonal or second capitals, capital_note says so plainly.
+# India has no national language in the Constitution. Hindi and English are
+# used for Union government work. The Constitution lists 22 scheduled languages.
+# This is a small school list, not live government data.
+
+def india_clean_name(name: str) -> str:
+    set clean to lower(strip(name))
+    set clean to replace(clean, "&", "and")
+    set clean to replace(clean, ".", "")
+    set clean to replace(clean, ",", "")
+    set clean to replace(clean, "  ", " ")
+    if clean == "kerala":
+        give back "keralam"
+    if clean == "orissa":
+        give back "odisha"
+    if clean == "uttaranchal":
+        give back "uttarakhand"
+    if clean == "nct of delhi":
+        give back "delhi"
+    if clean == "national capital territory of delhi":
+        give back "delhi"
+    if clean == "pondicherry":
+        give back "puducherry"
+    give back clean
+
+def india_state_names() -> val:
+    give back ["Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Keralam", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"]
+
+def india_union_territory_names() -> val:
+    give back ["Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry"]
+
+def india_state_count() -> int:
+    give back len(india_state_names())
+
+def india_union_territory_count() -> int:
+    give back len(india_union_territory_names())
+
+def is_indian_state(name: str) -> bool:
+    set clean to india_clean_name(name)
+    for state in india_state_names():
+        if india_clean_name(as_text(state)) == clean:
+            give back true
+    give back false
+
+def is_union_territory(name: str) -> bool:
+    set clean to india_clean_name(name)
+    for territory in india_union_territory_names():
+        if india_clean_name(as_text(territory)) == clean:
+            give back true
+    give back false
+
+def capital_of(place: str) -> str:
+    set clean to india_clean_name(place)
+    if clean == "india":
+        give back "New Delhi"
+    if clean == "andhra pradesh":
+        give back "Amaravati"
+    if clean == "arunachal pradesh":
+        give back "Itanagar"
+    if clean == "assam":
+        give back "Dispur"
+    if clean == "bihar":
+        give back "Patna"
+    if clean == "chhattisgarh":
+        give back "Raipur"
+    if clean == "goa":
+        give back "Panaji"
+    if clean == "gujarat":
+        give back "Gandhinagar"
+    if clean == "haryana":
+        give back "Chandigarh"
+    if clean == "himachal pradesh":
+        give back "Shimla"
+    if clean == "jharkhand":
+        give back "Ranchi"
+    if clean == "karnataka":
+        give back "Bengaluru"
+    if clean == "keralam":
+        give back "Thiruvananthapuram"
+    if clean == "madhya pradesh":
+        give back "Bhopal"
+    if clean == "maharashtra":
+        give back "Mumbai"
+    if clean == "manipur":
+        give back "Imphal"
+    if clean == "meghalaya":
+        give back "Shillong"
+    if clean == "mizoram":
+        give back "Aizawl"
+    if clean == "nagaland":
+        give back "Kohima"
+    if clean == "odisha":
+        give back "Bhubaneswar"
+    if clean == "punjab":
+        give back "Chandigarh"
+    if clean == "rajasthan":
+        give back "Jaipur"
+    if clean == "sikkim":
+        give back "Gangtok"
+    if clean == "tamil nadu":
+        give back "Chennai"
+    if clean == "telangana":
+        give back "Hyderabad"
+    if clean == "tripura":
+        give back "Agartala"
+    if clean == "uttar pradesh":
+        give back "Lucknow"
+    if clean == "uttarakhand":
+        give back "Dehradun"
+    if clean == "west bengal":
+        give back "Kolkata"
+    if clean == "andaman and nicobar islands":
+        give back "Sri Vijaya Puram"
+    if clean == "chandigarh":
+        give back "Chandigarh"
+    if clean == "dadra and nagar haveli and daman and diu":
+        give back "Daman"
+    if clean == "delhi":
+        give back "New Delhi"
+    if clean == "jammu and kashmir":
+        give back "Srinagar in summer and Jammu in winter"
+    if clean == "ladakh":
+        give back "Leh and Kargil"
+    if clean == "lakshadweep":
+        give back "Kavaratti"
+    if clean == "puducherry":
+        give back "Puducherry"
+    give back ""
+
+def capital_note(place: str) -> str:
+    set clean to india_clean_name(place)
+    if clean == "india":
+        give back "New Delhi is the capital of India."
+    if clean == "keralam":
+        give back "Keralam is the current official name. Many older books say Kerala."
+    if clean == "andaman and nicobar islands":
+        give back "Sri Vijaya Puram was formerly called Port Blair."
+    if clean == "chandigarh":
+        give back "Chandigarh is a union territory and the shared capital of Punjab and Haryana."
+    if clean == "haryana" or clean == "punjab":
+        give back "Chandigarh is shared by Punjab and Haryana."
+    if clean == "himachal pradesh":
+        give back "Shimla is the capital. The legislature also meets in Dharamshala for the winter session."
+    if clean == "maharashtra":
+        give back "Mumbai is the capital. The legislature also meets in Nagpur for the winter session."
+    if clean == "uttarakhand":
+        give back "Dehradun is the main capital. Gairsain, also called Bhararisain, is the summer capital."
+    if clean == "jammu and kashmir":
+        give back "Srinagar is the summer capital and Jammu is the winter capital."
+    if clean == "ladakh":
+        give back "Leh and Kargil are joint capitals."
+    if clean == "goa":
+        give back "Panaji is the capital. The state legislature sits in Porvorim."
+    if capital_of(place) == "":
+        give back "Roy does not know that state or union territory yet."
+    give back capital_of(place) + " is the capital."
+
+def state_for_capital(capital: str) -> str:
+    set clean to india_clean_name(capital)
+    if clean == "chandigarh":
+        give back "Punjab and Haryana"
+    if clean == "new delhi":
+        give back "India and Delhi"
+    if clean == "port blair":
+        give back "Andaman and Nicobar Islands"
+    if clean == "srinagar" or clean == "jammu":
+        give back "Jammu and Kashmir"
+    if clean == "leh" or clean == "kargil":
+        give back "Ladakh"
+    for state in india_state_names():
+        if india_clean_name(capital_of(as_text(state))) == clean:
+            give back as_text(state)
+    for territory in india_union_territory_names():
+        if india_clean_name(capital_of(as_text(territory))) == clean:
+            give back as_text(territory)
+    give back ""
+
+def india_capital() -> str:
+    give back "New Delhi"
+
+def union_official_languages() -> val:
+    give back ["Hindi", "English"]
+
+def scheduled_languages() -> val:
+    give back ["Assamese", "Bengali", "Bodo", "Dogri", "Gujarati", "Hindi", "Kannada", "Kashmiri", "Konkani", "Maithili", "Malayalam", "Manipuri", "Marathi", "Nepali", "Odia", "Punjabi", "Sanskrit", "Santali", "Sindhi", "Tamil", "Telugu", "Urdu"]
+
+def scheduled_language_count() -> int:
+    give back len(scheduled_languages())
+
+def is_scheduled_language(name: str) -> bool:
+    set clean to india_clean_name(name)
+    if clean == "meitei":
+        set clean to "manipuri"
+    if clean == "oriya":
+        set clean to "odia"
+    for language in scheduled_languages():
+        if india_clean_name(as_text(language)) == clean:
+            give back true
+    give back false
+
+def india_language_note() -> str:
+    give back "India has no national language in the Constitution. Hindi and English are used for Union government work, and the Constitution lists 22 scheduled languages."
+
+def india_place_text(place: str) -> str:
+    if india_clean_name(place) == "india":
+        give back "India has 28 states and 8 union territories. Its capital is New Delhi."
+    if is_indian_state(place):
+        give back place + " is a state. Its capital is " + capital_of(place) + "."
+    if is_union_territory(place):
+        give back place + " is a union territory. Its capital is " + capital_of(place) + "."
+    give back "Roy does not know that state or union territory yet."
+
+def capital_quiz_question(place: str) -> str:
+    if capital_of(place) == "":
+        give back "Roy does not know that state or union territory yet."
+    give back "What is the capital of " + place + "?"
+
+def check_capital_answer(place: str, answer: str) -> bool:
+    set clean_answer to india_clean_name(answer)
+    if clean_answer == "port blair" and india_clean_name(place) == "andaman and nicobar islands":
+        give back true
+    if india_clean_name(place) == "jammu and kashmir":
+        give back clean_answer == "srinagar" or clean_answer == "jammu" or clean_answer == india_clean_name(capital_of(place))
+    if india_clean_name(place) == "ladakh":
+        give back clean_answer == "leh" or clean_answer == "kargil" or clean_answer == india_clean_name(capital_of(place))
+    give back clean_answer == india_clean_name(capital_of(place)) and capital_of(place) != ""

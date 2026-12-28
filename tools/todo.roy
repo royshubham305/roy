@@ -1,0 +1,95 @@
+# todo.roy: find unfinished work notes in plain words.
+# Written in Roy itself. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/todo.roy
+#   roy run tools/todo.roy -- path/to/folder
+#
+# It looks in Roy, Python, Markdown, JavaScript, HTML, CSS
+# and plain text files, including folders inside folders.
+# Hidden folders and package folders are skipped.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set todo_marker to "TO" + "DO"
+set fixme_marker to "FIX" + "ME"
+set total_found to 0
+set todo_found to 0
+set fixme_found to 0
+set files_read to 0
+
+def wanted_file(file_name: str) -> bool:
+    if ends_with(file_name, ".roy"):
+        give back true
+    if ends_with(file_name, ".py"):
+        give back true
+    if ends_with(file_name, ".md"):
+        give back true
+    if ends_with(file_name, ".js"):
+        give back true
+    if ends_with(file_name, ".html"):
+        give back true
+    if ends_with(file_name, ".css"):
+        give back true
+    if ends_with(file_name, ".txt"):
+        give back true
+    give back false
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def scan_file(path: str):
+    change files_read to files_read + 1
+    set line_no to 0
+    for line_value in lines(read_file(path)):
+        set line_no to line_no + 1
+        set line to as_text(line_value)
+        set kind to ""
+        if contains(line, fixme_marker):
+            set kind to fixme_marker
+        or if contains(line, todo_marker):
+            set kind to todo_marker
+        if len(kind) > 0:
+            change total_found to total_found + 1
+            if kind == todo_marker:
+                change todo_found to todo_found + 1
+            otherwise:
+                change fixme_found to fixme_found + 1
+            say path + ":" + to_text(line_no) + " " + kind + " " + strip(line)
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                scan_folder(child)
+        or if wanted_file(name):
+            scan_file(child)
+
+say "Unfinished work notes in " + root
+scan_folder(root)
+if total_found == 0:
+    say "No unfinished work notes found."
+otherwise:
+    say "Found " + to_text(total_found) + " notes: " + to_text(todo_found) + " " + todo_marker + ", " + to_text(fixme_found) + " " + fixme_marker + "."
+say "Files read: " + to_text(files_read)

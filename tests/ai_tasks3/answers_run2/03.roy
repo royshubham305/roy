@@ -1,0 +1,3 @@
+import "lib/story.roy"
+say count_text(3, "story")
+say sentiment_text("I am happy and glad today")

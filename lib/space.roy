@@ -1,0 +1,192 @@
+# space.roy: planets and space helpers in plain words, written in Roy.
+# Import with:  import "lib/space.roy"
+# Values are rounded school values, not live measurements.
+# Gravity is surface gravity in metres per second squared.
+# Day hours means one full spin. A solar day can be different,
+# most clearly on Mercury and Venus. Year days means Earth days
+# for one trip around the Sun. Distance is the average distance
+# from the Sun. Earth gravity uses the standard value 9.80665.
+
+def planet_names() -> val:
+    give back ["Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"]
+
+def is_planet(name: str) -> bool:
+    give back planet_order(name) > 0
+
+def planet_order(name: str) -> int:
+    set clean to lower(replace(name, " ", ""))
+    if clean == "mercury":
+        give back 1
+    if clean == "venus":
+        give back 2
+    if clean == "earth":
+        give back 3
+    if clean == "mars":
+        give back 4
+    if clean == "jupiter":
+        give back 5
+    if clean == "saturn":
+        give back 6
+    if clean == "uranus":
+        give back 7
+    if clean == "neptune":
+        give back 8
+    give back 0
+
+def planet_gravity(name: str) -> float:
+    set clean to lower(replace(name, " ", ""))
+    if clean == "mercury":
+        give back 3.7
+    if clean == "venus":
+        give back 8.9
+    if clean == "earth":
+        give back 9.80665
+    if clean == "mars":
+        give back 3.7
+    if clean == "jupiter":
+        give back 23.1
+    if clean == "saturn":
+        give back 9.0
+    if clean == "uranus":
+        give back 8.7
+    if clean == "neptune":
+        give back 11.0
+    give back 0.0
+
+def planet_day_hours(name: str) -> float:
+    set clean to lower(replace(name, " ", ""))
+    if clean == "mercury":
+        give back 1407.6
+    if clean == "venus":
+        give back 5832.5
+    if clean == "earth":
+        give back 23.9
+    if clean == "mars":
+        give back 24.6
+    if clean == "jupiter":
+        give back 9.9
+    if clean == "saturn":
+        give back 10.7
+    if clean == "uranus":
+        give back 17.2
+    if clean == "neptune":
+        give back 16.1
+    give back 0.0
+
+def planet_year_days(name: str) -> float:
+    set clean to lower(replace(name, " ", ""))
+    if clean == "mercury":
+        give back 88.0
+    if clean == "venus":
+        give back 224.7
+    if clean == "earth":
+        give back 365.2
+    if clean == "mars":
+        give back 687.0
+    if clean == "jupiter":
+        give back 4331.0
+    if clean == "saturn":
+        give back 10747.0
+    if clean == "uranus":
+        give back 30589.0
+    if clean == "neptune":
+        give back 59800.0
+    give back 0.0
+
+def planet_distance_au(name: str) -> float:
+    set clean to lower(replace(name, " ", ""))
+    if clean == "mercury":
+        give back 0.387
+    if clean == "venus":
+        give back 0.723
+    if clean == "earth":
+        give back 1.0
+    if clean == "mars":
+        give back 1.524
+    if clean == "jupiter":
+        give back 5.203
+    if clean == "saturn":
+        give back 9.537
+    if clean == "uranus":
+        give back 19.19
+    if clean == "neptune":
+        give back 30.07
+    give back 0.0
+
+def planet_distance_million_km(name: str) -> float:
+    give back planet_distance_au(name) * 149.598
+
+def weight_on_planet_newtons(mass_kg: float, name: str) -> float:
+    promise mass_kg >= 0.0
+    give back mass_kg * planet_gravity(name)
+
+def weight_ratio_to_earth(name: str) -> float:
+    give back planet_gravity(name) / planet_gravity("Earth")
+
+def age_on_planet(earth_years: float, name: str) -> float:
+    promise earth_years >= 0.0
+    if not is_planet(name):
+        give back 0.0
+    give back earth_years * 365.25 / planet_year_days(name)
+
+def planet_birthdays(earth_years: float, name: str) -> int:
+    give back to_int(age_on_planet(earth_years, name))
+
+def planet_day_text(name: str) -> str:
+    set clean to lower(replace(name, " ", ""))
+    if clean == "mercury":
+        give back "Mercury takes about 59 Earth days for one full spin."
+    if clean == "venus":
+        give back "Venus takes about 243 Earth days for one full spin and spins backwards compared with most planets."
+    if clean == "earth":
+        give back "Earth takes about 24 hours for one full spin."
+    if clean == "mars":
+        give back "Mars takes about 24.6 hours for one full spin."
+    if clean == "jupiter":
+        give back "Jupiter takes about 9.9 hours for one full spin, the shortest spin of the eight planets."
+    if clean == "saturn":
+        give back "Saturn takes about 10.7 hours for one full spin."
+    if clean == "uranus":
+        give back "Uranus takes about 17.2 hours for one full spin and spins on its side compared with most planets."
+    if clean == "neptune":
+        give back "Neptune takes about 16.1 hours for one full spin."
+    give back "Roy does not know that planet yet. Try Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus or Neptune."
+
+def planet_year_text(name: str) -> str:
+    if not is_planet(name):
+        give back "Roy does not know that planet yet. Try Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus or Neptune."
+    set days to planet_year_days(name)
+    if days < 1000.0:
+        give back name + " takes about " + format(days, "1 decimal") + " Earth days to go around the Sun."
+    give back name + " takes about " + format(days / 365.25, "1 decimal") + " Earth years to go around the Sun."
+
+def planet_fact(name: str) -> str:
+    set clean to lower(replace(name, " ", ""))
+    if clean == "mercury":
+        give back "Mercury is the smallest planet and the closest planet to the Sun."
+    if clean == "venus":
+        give back "Venus has a very thick atmosphere and the hottest surface of the eight planets."
+    if clean == "earth":
+        give back "Earth is the only planet known to have life."
+    if clean == "mars":
+        give back "Mars looks red because much of its dust and soil is rich in iron."
+    if clean == "jupiter":
+        give back "Jupiter is the largest planet. More than 1000 Earths could fit inside it by volume."
+    if clean == "saturn":
+        give back "Saturn has wide rings made mostly of small pieces of ice and rock."
+    if clean == "uranus":
+        give back "Uranus is tilted so far that it seems to roll around the Sun on its side."
+    if clean == "neptune":
+        give back "Neptune is the farthest known planet from the Sun and has very strong winds."
+    give back "Roy does not know that planet yet. Try Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus or Neptune."
+
+def planet_summary(name: str) -> str:
+    if not is_planet(name):
+        give back "Roy does not know that planet yet. Try Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus or Neptune."
+    give back name + " is planet " + to_text(planet_order(name)) + " from the Sun. " + planet_day_text(name) + " " + planet_year_text(name) + " Its gravity is about " + format(planet_gravity(name), "1 decimal") + " metres per second squared."
+
+def planet_with_shortest_day() -> str:
+    give back "Jupiter"
+
+def planet_with_longest_year() -> str:
+    give back "Neptune"

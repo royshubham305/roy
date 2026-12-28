@@ -1,0 +1,180 @@
+# puzzle.roy: code and puzzle helpers in plain words, written in Roy.
+# Import with:  import "lib/puzzle.roy"
+# Secret codes, scrambled words, anagrams and number patterns
+# for a first puzzle game. Call seed(42) first when you want the
+# same scramble every run, like in a test.
+
+def shifted_letter(ch: str, shift: int) -> str:
+    set lower_letters to "abcdefghijklmnopqrstuvwxyz"
+    set upper_letters to "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    set step to ((shift % 26) + 26) % 26
+    if contains(lower_letters, ch):
+        give back char_at(lower_letters, (index_of(lower_letters, ch) + step) % 26)
+    if contains(upper_letters, ch):
+        give back char_at(upper_letters, (index_of(upper_letters, ch) + step) % 26)
+    give back ch
+
+def caesar_encode(words_in: str, shift: int) -> str:
+    set out to ""
+    set i to 0
+    while i < len(words_in):
+        set out to out + shifted_letter(char_at(words_in, i), shift)
+        set i to i + 1
+    give back out
+
+def caesar_decode(words_in: str, shift: int) -> str:
+    give back caesar_encode(words_in, 0 - shift)
+
+def rot13_text(words_in: str) -> str:
+    give back caesar_encode(words_in, 13)
+
+def sorted_letters(word: str) -> str:
+    set letters to list()
+    set clean to lower(word)
+    set i to 0
+    while i < len(clean):
+        set ch to char_at(clean, i)
+        if contains("abcdefghijklmnopqrstuvwxyz", ch):
+            push(letters, ch)
+        set i to i + 1
+    sort(letters)
+    give back join(letters, "")
+
+def is_anagram(first: str, second: str) -> bool:
+    if sorted_letters(first) == "":
+        give back false
+    give back sorted_letters(first) == sorted_letters(second)
+
+def anagram_text(first: str, second: str) -> str:
+    if is_anagram(first, second):
+        give back first + " and " + second + " use the same letters"
+    give back first + " and " + second + " do not use the same letters"
+
+def scramble_word(word: str) -> str:
+    set letters to list()
+    set i to 0
+    while i < len(word):
+        push(letters, char_at(word, i))
+        set i to i + 1
+    if len(letters) < 2:
+        give back word
+    set tries to 0
+    set out to word
+    while out == word and tries < 10:
+        shuffle(letters)
+        set out to join(letters, "")
+        set tries to tries + 1
+    give back out
+
+def scramble_hint(word: str) -> str:
+    if word == "":
+        give back "no word yet"
+    set out to char_at(word, 0)
+    set i to 1
+    while i < len(word):
+        set out to out + " _"
+        set i to i + 1
+    give back out
+
+def word_backwards(word: str) -> str:
+    set out to ""
+    set i to len(word) - 1
+    while i >= 0:
+        set out to out + char_at(word, i)
+        set i to i - 1
+    give back out
+
+def is_palindrome(words_in: str) -> bool:
+    set clean to clean_puzzle_text(words_in)
+    if clean == "":
+        give back false
+    give back clean == word_backwards(clean)
+
+def clean_puzzle_text(words_in: str) -> str:
+    set out to ""
+    set clean to lower(words_in)
+    set i to 0
+    while i < len(clean):
+        set ch to char_at(clean, i)
+        if contains("abcdefghijklmnopqrstuvwxyz0123456789", ch):
+            set out to out + ch
+        set i to i + 1
+    give back out
+
+def missing_number(values: val) -> int:
+    set biggest to 0
+    for item in values:
+        if as_int(item) > biggest:
+            set biggest to as_int(item)
+    set wanted to 1
+    while wanted <= biggest:
+        set found to false
+        for item in values:
+            if as_int(item) == wanted:
+                set found to true
+        if not found:
+            give back wanted
+        set wanted to wanted + 1
+    give back biggest + 1
+
+def number_pattern(start: int, step: int, count: int) -> val:
+    set out to list()
+    set i to 0
+    while i < count:
+        push(out, start + step * i)
+        set i to i + 1
+    give back out
+
+def square_numbers(count: int) -> val:
+    set out to list()
+    set i to 1
+    while i <= count:
+        push(out, i * i)
+        set i to i + 1
+    give back out
+
+def triangle_numbers(count: int) -> val:
+    set out to list()
+    set total to 0
+    set i to 1
+    while i <= count:
+        set total to total + i
+        push(out, total)
+        set i to i + 1
+    give back out
+
+def fibonacci_numbers(count: int) -> val:
+    set out to list()
+    set a to 0
+    set b to 1
+    set i to 0
+    while i < count:
+        push(out, a)
+        set next_value to a + b
+        set a to b
+        set b to next_value
+        set i to i + 1
+    give back out
+
+def pattern_text(values: val) -> str:
+    if len(values) < 3:
+        give back "give me at least 3 numbers to spot a pattern"
+    set first to as_int(values[0])
+    set second to as_int(values[1])
+    set step to second - first
+    set same_step to true
+    set doubling to first != 0
+    set i to 1
+    while i < len(values):
+        if as_int(values[i]) - as_int(values[i - 1]) != step:
+            set same_step to false
+        if as_int(values[i]) != as_int(values[i - 1]) * 2:
+            set doubling to false
+        set i to i + 1
+    if same_step:
+        if step >= 0:
+            give back "add " + to_text(step) + " each time"
+        give back "take away " + to_text(0 - step) + " each time"
+    if doubling:
+        give back "double each time"
+    give back "keep looking, the pattern is hiding"

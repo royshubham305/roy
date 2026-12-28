@@ -1,0 +1,11 @@
+# Travel in plain words: time, fuel cost and a packing list.
+import "../lib/travel.roy"
+
+set distance to 240.0
+set speed to 60.0
+say "Distance", distance_text(distance)
+say "Time", trip_time_text(trip_time_hours(distance, speed))
+say "Speed", speed_message(speed)
+say "Fuel needed", format(fuel_needed_litres(distance, 20.0), "1 decimal"), "litres"
+say trip_cost_text(distance, 20.0, 10500, 4)
+say packing_text(packing_list(3, True))

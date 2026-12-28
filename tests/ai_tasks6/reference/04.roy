@@ -1,0 +1,4 @@
+import "lib/garden.roy"
+say needs_water(3, 3)
+say watering_message(1, 3)
+say sunlight_message(8.0)

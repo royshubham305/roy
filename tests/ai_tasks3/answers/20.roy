@@ -1,0 +1,4 @@
+import "lib/health.roy"
+import "lib/school.roy"
+say day_summary(6500, 6, 8.0)
+say sleep_message(sleep_hours(22, 6))

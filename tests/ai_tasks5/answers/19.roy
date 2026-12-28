@@ -1,0 +1,5 @@
+import "lib/calendar.roy"
+
+set later to date_after_days(2026, 12, 28, 5)
+say date_text(as_int(later[0]), as_int(later[1]), as_int(later[2]))
+say festival_on_date(1, 26)

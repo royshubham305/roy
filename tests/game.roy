@@ -1,0 +1,68 @@
+# game.roy - dice, cards, scores and a timer in plain words.
+import "../lib/game.roy"
+
+seed(42)
+set roll to roll_dice(6)
+check(roll >= 1 and roll <= 6, "dice stays in range")
+seed(42)
+check(roll_dice(6) == roll, "same seed same roll")
+set two to roll_two_dice()
+check(two >= 2 and two <= 12, "two dice range")
+set flip to coin_flip()
+check(flip == "heads" or flip == "tails", "coin says heads or tails")
+
+set deck to new_deck()
+check(len(deck) == 52, "deck has 52 cards")
+check(deck[0] == "Ace of hearts", "first card")
+check(deck[51] == "King of spades", "last card")
+set seen to set()
+for card in deck:
+    add(seen, card)
+check(len(seen) == 52, "every card is different")
+
+set mixed to shuffled_deck()
+check(len(mixed) == 52, "shuffled deck still 52")
+set dealt to deal_card(mixed)
+check(len(mixed) == 51, "dealing takes one card away")
+check(contains(dealt, " of "), "dealt card has a name")
+
+check(card_value("Ace of hearts") == 1, "ace is 1")
+check(card_value("7 of clubs") == 7, "seven is 7")
+check(card_value("10 of diamonds") == 10, "ten is 10")
+check(card_value("Queen of spades") == 12, "queen is 12")
+check(card_value("King of hearts") == 13, "king is 13")
+
+def deal_from_empty() -> val:
+    return box(deal_card(list()))
+
+set answer to attempt(deal_from_empty)
+check(not as_bool(answer["ok"]), "empty deck stops plainly")
+check(contains(as_text(answer["error"]), "deck is empty"), "empty deck says why")
+
+def bad_card() -> val:
+    return box(card_value("banana"))
+
+set answer2 to attempt(bad_card)
+check(not as_bool(answer2["ok"]), "bad card name stops plainly")
+
+set board to new_scoreboard()
+check(score_of(board, "Asha") == 0, "unknown player starts at 0")
+check(score_text(board) == "no scores yet", "empty board reads kindly")
+check(winner(board) == "", "empty board has no winner")
+check(add_points(board, "Asha", 10) == 10, "first points")
+check(add_points(board, "Asha", 5) == 15, "points add up")
+check(add_points(board, "Ravi", 20) == 20, "second player")
+check(score_of(board, "Ravi") == 20, "score reads back")
+check(winner(board) == "Ravi", "highest score wins")
+check(add_points(board, "Asha", 5) == 20, "catching up")
+check(winner(board) == "tie", "equal scores tie")
+check(score_text(board) == "Asha 20, Ravi 20", "score text is plain")
+
+set start to start_timer()
+check(seconds_since(start) >= 0.0, "timer counts up")
+check(time_left(start, 60.0) > 0.0, "time left inside the limit")
+check(time_left(start, 0.0) == 0.0, "time left never goes below zero")
+check(time_up(start, 0.0), "zero limit is already up")
+check(not time_up(start, 60.0), "big limit is not up yet")
+
+say "game ok"

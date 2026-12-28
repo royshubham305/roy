@@ -1,0 +1,5 @@
+import "lib/health.roy"
+say bmi_text(70.0, 1.75)
+say water_message(4, 8)
+say glasses_left(4, 8)
+say sleep_message(to_float(sleep_hours(22, 6)))

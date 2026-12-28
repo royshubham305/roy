@@ -1,0 +1,18 @@
+# School in plain words: marks, grade, attendance, timetable, quiz.
+import "../lib/school.roy"
+
+set subjects to ["Maths", "English", "Science"]
+set marks to [72, 85, 64]
+set percent to marks_percentage(marks, 100.0)
+say "Total marks", total_marks(marks)
+say "Percentage", format(percent, "1 decimal")
+say "Grade", grade_for(percent)
+say "Best subject", best_subject(subjects, marks)
+say "Practise", subject_to_practice(subjects, marks)
+say "Attendance", format(attendance_percent(45, 50), "1 decimal"), attendance_message(45, 50)
+say timetable_text(subjects, 9, 0, 40, 5)
+say "Next subject", next_subject(subjects, 1)
+set given to ["New Delhi", "4", "blue"]
+set correct to ["new delhi", "4", "green"]
+say "Quiz score", quiz_score(given, correct), "of", len(correct)
+say quiz_message(quiz_score(given, correct), len(correct))

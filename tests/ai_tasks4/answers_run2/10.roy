@@ -1,0 +1,4 @@
+import "lib/weather.roy"
+say weather_summary(35.0, 80.0, 12.0)
+say clothes_message(35.0, 80.0)
+say india_season_message(7)

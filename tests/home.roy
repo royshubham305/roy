@@ -1,0 +1,42 @@
+# home.roy: chores, shopping, budget and reminders.
+import "../lib/home.roy"
+
+set chores to list()
+push(chores, make_chore("water the plants", "Asha"))
+push(chores, make_chore("feed the cat", "Ravi"))
+push(chores, make_chore("tidy the desk", "Asha"))
+check(chores_done(chores) == 0, "no chores done yet")
+check(chores_left(chores) == 3, "three chores left")
+check(next_chore(chores) == "water the plants for Asha", "next chore")
+set first_chore to finish_chore(chores[0])
+check(chores_done(chores) == 1, "one chore done")
+check(chores_message(chores) == "2 chores left to do", "chores message")
+set second_chore to finish_chore(chores[1])
+set third_chore to finish_chore(chores[2])
+check(chores_message(chores) == "all chores done, well done everyone", "all chores done")
+check(next_chore(chores) == "no chores left", "next chore none")
+check(chores_message(list()) == "no chores yet", "chores empty")
+
+set prices to [120, 45, 300]
+check(shopping_total(prices) == 465, "shopping total")
+check(shopping_total(list()) == 0, "shopping total empty")
+set items to ["rice", "milk", "apples"]
+check(contains(shopping_list_text(items), "2. milk"), "shopping list line")
+check(shopping_list_text(list()) == "shopping list is empty", "shopping list empty")
+
+check(budget_left(1000, 465) == 535, "budget left")
+check(budget_message(1000, 465) == "535 rupees left in the budget", "budget message")
+check(budget_message(500, 500) == "budget used exactly", "budget exact")
+check(budget_message(500, 650) == "over budget by 150 rupees", "budget over")
+check(budget_message(0, 10) == "set a budget first", "budget none")
+check(saving_goal_message(800, 1000) == "200 rupees to reach the saving goal", "saving goal left")
+check(saving_goal_message(1000, 1000) == "saving goal reached, well done", "saving goal reached")
+
+check(reminder_text("buy milk", "Saturday") == "remember on Saturday: buy milk", "reminder with day")
+check(reminder_text("buy milk", "") == "remember: buy milk", "reminder no day")
+check(days_until(10, 15) == 5, "days until")
+check(days_until(15, 10) == 0, "days until past")
+check(birthday_message("Asha", 0) == "happy birthday Asha", "birthday today")
+check(birthday_message("Asha", 1) == "Asha birthday is tomorrow", "birthday tomorrow")
+check(birthday_message("Asha", 9) == "Asha birthday is in 9 days", "birthday later")
+check(contains(family_day_summary(chores, 1000, 465), "535 rupees left"), "family summary")

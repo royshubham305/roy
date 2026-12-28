@@ -1,0 +1,10 @@
+# Money in plain words. Amounts are whole paise, so sums stay exact.
+import "../lib/money.roy"
+
+set price to rupees_to_paise(499.0)
+set offer_price to price_after_discount(price, 20.0)
+set final_price to price_with_tax(offer_price, 18.0)
+say "Price " + money_text(price)
+say "After 20 percent off " + money_text(offer_price)
+say "With tax " + money_text(final_price)
+say "Split between 3 friends " + to_text(split_bill(final_price, 3))

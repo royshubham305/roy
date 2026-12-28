@@ -1,0 +1,5 @@
+import "lib/space.roy"
+set names to planet_names()
+say as_text(names[0])
+say is_planet("Pluto")
+say planet_summary("Mars")

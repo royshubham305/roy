@@ -1,0 +1,115 @@
+# draw.roy - draw pictures in plain words, written in Roy itself.
+# Import with:  import "lib/draw.roy"
+# A drawing is an SVG picture file a browser can open. Start one,
+# add shapes, then save it:
+#   set pic to new_drawing(400, 300)
+#   draw_background(pic, "cream")
+#   draw_circle(pic, 200, 120, 60, "gold")
+#   draw_text(pic, 200, 260, "My sun", "navy")
+#   save_drawing(pic, "sun.svg")
+# Colours are plain names: blue, red, green, orange, purple, pink,
+# black, white, grey, yellow, teal, cream, navy, maroon, brown,
+# gold, silver. A colour like "#0f766e" works too.
+
+def draw_escape(words: str) -> str:
+    out = replace(words, "&", "&amp;")
+    out = replace(out, "<", "&lt;")
+    out = replace(out, ">", "&gt;")
+    out = replace(out, "\"", "&quot;")
+    return out
+
+def draw_number(v: val) -> str:
+    n = as_float(v)
+    if n == to_float(to_int(n)):
+        return to_text(to_int(n))
+    return format(n, "2 decimals")
+
+def draw_colour_value(colour: str) -> str:
+    name = lower(strip(colour))
+    if starts_with(name, "#"):
+        return name
+    if name == "blue":
+        return "#2563eb"
+    if name == "red":
+        return "#dc2626"
+    if name == "green":
+        return "#16a34a"
+    if name == "orange":
+        return "#ea580c"
+    if name == "purple":
+        return "#9333ea"
+    if name == "pink":
+        return "#ec4899"
+    if name == "black":
+        return "#111111"
+    if name == "white":
+        return "#ffffff"
+    if name == "grey" or name == "gray":
+        return "#6b7280"
+    if name == "yellow":
+        return "#facc15"
+    if name == "teal":
+        return "#0f766e"
+    if name == "cream":
+        return "#fff8ec"
+    if name == "navy":
+        return "#1e3a5f"
+    if name == "maroon":
+        return "#7f1d1d"
+    if name == "brown":
+        return "#92400e"
+    if name == "gold":
+        return "#f59e0b"
+    if name == "silver":
+        return "#c0c0c0"
+    fail("Roy does not know the colour '" + colour + "', pick one of: blue, red, green, orange, purple, pink, black, white, grey, yellow, teal, cream, navy, maroon, brown, gold, silver")
+    return "#000000"
+
+def new_drawing(width: int, height: int) -> val:
+    promise width > 0
+    promise height > 0
+    pic = dict()
+    pic["width"] = width
+    pic["height"] = height
+    pic["background"] = "#ffffff"
+    pic["pieces"] = list()
+    return box(pic)
+
+def draw_background(pic: val, colour: str):
+    pic["background"] = draw_colour_value(colour)
+
+def draw_circle(pic: val, x: val, y: val, radius: val, colour: str):
+    promise as_float(radius) > 0.0
+    piece = "<circle cx=\"" + draw_number(x) + "\" cy=\"" + draw_number(y) + "\" r=\"" + draw_number(radius) + "\" fill=\"" + draw_colour_value(colour) + "\"/>"
+    push(pic["pieces"], piece)
+
+def draw_rectangle(pic: val, x: val, y: val, width: val, height: val, colour: str):
+    promise as_float(width) > 0.0
+    promise as_float(height) > 0.0
+    piece = "<rect x=\"" + draw_number(x) + "\" y=\"" + draw_number(y) + "\" width=\"" + draw_number(width) + "\" height=\"" + draw_number(height) + "\" rx=\"6\" fill=\"" + draw_colour_value(colour) + "\"/>"
+    push(pic["pieces"], piece)
+
+def draw_line(pic: val, x1: val, y1: val, x2: val, y2: val, colour: str):
+    piece = "<line x1=\"" + draw_number(x1) + "\" y1=\"" + draw_number(y1) + "\" x2=\"" + draw_number(x2) + "\" y2=\"" + draw_number(y2) + "\" stroke=\"" + draw_colour_value(colour) + "\" stroke-width=\"4\" stroke-linecap=\"round\"/>"
+    push(pic["pieces"], piece)
+
+def draw_triangle(pic: val, x1: val, y1: val, x2: val, y2: val, x3: val, y3: val, colour: str):
+    points = draw_number(x1) + "," + draw_number(y1) + " " + draw_number(x2) + "," + draw_number(y2) + " " + draw_number(x3) + "," + draw_number(y3)
+    piece = "<polygon points=\"" + points + "\" fill=\"" + draw_colour_value(colour) + "\"/>"
+    push(pic["pieces"], piece)
+
+def draw_text(pic: val, x: val, y: val, words: str, colour: str):
+    piece = "<text x=\"" + draw_number(x) + "\" y=\"" + draw_number(y) + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"24\" fill=\"" + draw_colour_value(colour) + "\">" + draw_escape(words) + "</text>"
+    push(pic["pieces"], piece)
+
+def make_drawing(pic: val) -> str:
+    width = as_text(pic["width"])
+    height = as_text(pic["height"])
+    svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + width + "\" height=\"" + height + "\" viewBox=\"0 0 " + width + " " + height + "\">"
+    svg = svg + "<rect width=\"" + width + "\" height=\"" + height + "\" fill=\"" + as_text(pic["background"]) + "\"/>"
+    for piece in pic["pieces"]:
+        svg = svg + as_text(piece)
+    return svg + "</svg>"
+
+def save_drawing(pic: val, path: str) -> int:
+    return write_file(path, make_drawing(pic))

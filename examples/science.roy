@@ -1,0 +1,10 @@
+# Science in plain words: speed, density, gravity, weight and light.
+import "../lib/science.roy"
+
+say "36 km per hour is", kmh_to_ms(36.0), "metres per second"
+say "A 100 metre run in 10 seconds is", speed_ms(100.0, 10.0), "metres per second"
+say "Water density is", density_kg_per_m3(1000.0, 1.0), "kilograms per cubic metre"
+say "A 10 kg bag weighs", format(weight_newtons(10.0), "1 decimal"), "newtons on Earth"
+say "The same bag weighs", format(weight_on_moon_newtons(10.0), "1 decimal"), "newtons on the Moon"
+say "Light crosses 299792.458 km in", light_travel_seconds(299792.458), "second"
+say science_fact("sun")

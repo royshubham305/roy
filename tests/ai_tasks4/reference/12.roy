@@ -1,0 +1,5 @@
+import "lib/weather.roy"
+say format(celsius_to_fahrenheit(35.0), "1 decimal")
+say celsius_to_kelvin(0.0)
+say umbrella_message(80.0)
+say wind_message(12.0)

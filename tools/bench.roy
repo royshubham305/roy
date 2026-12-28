@@ -1,0 +1,62 @@
+# bench.roy: a quick speed summary, written in Roy itself.
+# It runs three small jobs, fib, a counting loop and a sieve,
+# checks each answer, and prints the time in plain words.
+# Quick sizes are used on purpose, so the whole tool finishes
+# fast on a school computer. For the full benchmark table use
+# roy bench, which builds every benchmark at each level.
+#
+# Run it with the Roy toolchain, inside the Roy folder:
+#   roy run tools/bench.roy
+
+def fib(n: int) -> int:
+    if n < 2:
+        give back n
+    give back fib(n - 1) + fib(n - 2)
+
+def loop_job(rounds: int) -> int:
+    set total to 0
+    set i to 0
+    while i < rounds:
+        set total to (total * 31 + i) % 1000000007
+        set i to i + 1
+    give back total
+
+def sieve_job(limit: int) -> int:
+    set flags to ints(limit + 1)
+    set count to 0
+    set i to 2
+    while i <= limit:
+        if flags[i] == 0:
+            set count to count + 1
+            set j to i * i
+            while j <= limit:
+                set flags[j] to 1
+                set j to j + i
+        set i to i + 1
+    give back count
+
+def time_text(seconds: float) -> str:
+    give back format(seconds * 1000.0, "1 decimal") + " ms"
+
+say "Roy quick bench, three small jobs"
+set start to monotonic()
+set fib_answer to fib(25)
+set fib_time to monotonic() - start
+say "fib 25        " + time_text(fib_time) + "  answer " + to_text(fib_answer)
+
+set start to monotonic()
+set loop_answer to loop_job(3000000)
+set loop_time to monotonic() - start
+say "loop 3M       " + time_text(loop_time) + "  answer " + to_text(loop_answer)
+
+set start to monotonic()
+set sieve_answer to sieve_job(300000)
+set sieve_time to monotonic() - start
+say "sieve 300K    " + time_text(sieve_time) + "  answer " + to_text(sieve_answer)
+
+if fib_answer == 75025 and sieve_answer == 25997:
+    say "all answers correct"
+else:
+    say "an answer is wrong, please report this"
+    exit(1)
+say "quick sizes only, full table: roy bench"

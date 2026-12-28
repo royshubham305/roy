@@ -1,0 +1,30 @@
+# charts.roy - bar and line charts as SVG pictures.
+import "../lib/charts.roy"
+
+set empty to list()
+check(contains(make_bar_chart(empty, "Marks"), "No numbers yet"), "empty bar chart is kind")
+check(contains(make_line_chart(empty, "Marks"), "No numbers yet"), "empty line chart is kind")
+
+set marks to [72, 85, 64]
+set svg to make_bar_chart(marks, "My marks")
+check(starts_with(svg, "<svg"), "bar chart is svg")
+check(contains(svg, "My marks"), "bar chart title")
+check(contains(svg, ">72<"), "bar chart labels a value")
+check(ends_with(svg, "</svg>"), "bar chart closes")
+
+set mixed to [-5, 0, 10]
+set mixed_svg to make_bar_chart(mixed, "Cold and warm")
+check(contains(mixed_svg, ">-5<"), "negative value label")
+check(contains(mixed_svg, ">0<"), "zero value label")
+check(contains(mixed_svg, ">10<"), "positive value label")
+
+set one to [7]
+check(contains(make_line_chart(one, "One day"), "<circle"), "one point line chart")
+set rain to [1.5, 2.25]
+check(contains(make_line_chart(rain, "Rain"), ">1.50<"), "decimal label")
+check(contains(make_bar_chart(marks, "A < B & C"), "A &lt; B &amp; C"), "title is escaped")
+
+check(save_bar_chart(marks, "Saved marks", "/tmp/roy-chart-test.svg") == 1, "save bar chart")
+check(contains(read_file("/tmp/roy-chart-test.svg"), "Saved marks"), "saved chart reads back")
+check(save_line_chart(marks, "Saved line", "/tmp/roy-line-test.svg") == 1, "save line chart")
+check(contains(read_file("/tmp/roy-line-test.svg"), "<polyline"), "saved line chart reads back")

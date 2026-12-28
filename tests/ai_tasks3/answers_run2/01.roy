@@ -1,0 +1,4 @@
+import "lib/story.roy"
+set story to "The brave girl ran home. She smiled."
+say word_count(story)
+say reading_time_text(story)

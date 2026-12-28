@@ -1,0 +1,8 @@
+def greet(name: str) -> str:
+    promise name is not empty
+    return "hello " + name
+def try_greet() -> val:
+    return box(greet(""))
+set result to attempt(try_greet)
+if result["ok"] == false:
+    say "caught"

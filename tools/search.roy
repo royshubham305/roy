@@ -1,0 +1,74 @@
+# search.roy - package search, written in Roy itself.
+# It reads the same registries as roy search: your own registries in
+# ~/.roy/registries.txt first, then the public Roy registry.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/search.roy
+#   roy run tools/search.roy -- hello
+# For a test with no network, point it at a local index file:
+#   ROY_SEARCH_INDEX=index.json roy run tools/search.roy -- hello
+
+set current_url to ""
+set local_index to ""
+
+def fetch_current() -> val:
+    if local_index != "":
+        return json_parse(read_file(local_index))
+    set address to current_url
+    if not ends_with(address, ".json"):
+        set address to address + "/index.json"
+    set answer to http_get(address)
+    return json_parse(as_text(answer["body"]))
+
+set word to ""
+if arg_count() > 0:
+    set word to arg(0)
+set local_index to env_var("ROY_SEARCH_INDEX")
+
+set registries to list()
+if local_index != "":
+    push(registries, local_index)
+else:
+    set home to env_var("HOME")
+    if home != "" and file_exists(home + "/.roy/registries.txt"):
+        for line in read_lines(home + "/.roy/registries.txt"):
+            set url to strip(as_text(line))
+            if url != "":
+                push(registries, url)
+    push(registries, "https://raw.githubusercontent.com/roylanguage/registry/main/index.json")
+
+set found to dict()
+for registry in registries:
+    change current_url to as_text(registry)
+    set answer to attempt(fetch_current)
+    if as_bool(answer["ok"]):
+        set index to answer["value"]
+        if has(index, "packages"):
+            set packages to index["packages"]
+            for name in keys(packages):
+                if not has(found, as_text(name)):
+                    found[as_text(name)] = packages[as_text(name)]
+
+set names to keys(found)
+sort(names)
+set shown to 0
+for name in names:
+    set entry to found[as_text(name)]
+    set version to as_text(get(entry, "version", "?"))
+    set description to as_text(get(entry, "description", ""))
+    set matches to word == "" or contains(lower(as_text(name)), lower(word)) or contains(lower(description), lower(word))
+    if matches:
+        set output_line to "  " + as_text(name) + " " + version
+        if description != "":
+            set output_line to output_line + "  " + description
+        say output_line
+        set shown to shown + 1
+
+if shown == 0:
+    if word != "":
+        say "no package matches '" + word + "' yet"
+    else:
+        say "the registry is empty so far"
+    say "publish yours: put it on GitHub, then open a pull request adding it to github.com/roylanguage/registry"
+else:
+    say "install one with `roy install <name>`"

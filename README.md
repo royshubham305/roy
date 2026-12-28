@@ -19,7 +19,7 @@
 
 </div>
 
-Roy reads like plain English and runs close to C++ on three small benchmarks, see BENCHMARKS.md. You write short lines. Roy checks them, turns them into C, and runs the result. One statement per line. Plain words. When you make a mistake, Roy tells you what went wrong and how to fix it, on the next line.
+Roy reads like plain English and runs close to C++ on plain number work and slower on list, record and text building work, see BENCHMARKS.md for the measured table. You write short lines. Roy checks them, turns them into C, and runs the result. One statement per line. Plain words. When you make a mistake, Roy tells you what went wrong and how to fix it, on the next line.
 
 Roy is free and open source under the MIT license. A 12 year old can read it.
 
@@ -111,6 +111,8 @@ roy test tests       # run the tests
 
 `roy fmt` gives every Roy program the same clean shape, whoever wrote it. Packages come from the public registry at [github.com/roylanguage/registry](https://github.com/roylanguage/registry), and installing one needs no account and no setup.
 
+Tools are also written in Roy itself, in the tools folder. `tools/fmt.roy` is the formatter in Roy, proven to match `roy fmt` on messy test programs. `tools/search.roy` is package search in Roy, reading the same registries. `tools/check.roy` checks a whole folder and counts pass and fail plainly, `tools/test.roy` runs tests, `tools/learn.roy` teaches lessons, `tools/list.roy` lists packages, `tools/info.roy` explains one package manifest in plain words, `tools/docs.roy` builds a docs page, `tools/explain.roy` summarises a Roy file in plain words and `tools/new.roy` creates a starter project and refuses to overwrite one, `tools/doctor.roy` gives a plain health report for a Roy folder, and `tools/bench.roy` runs fib, loop and sieve at quick sizes with a plain timing report, and `tools/examples.roy` lists every example with its first comment in plain words, `tools/changelog.roy` summarises a changelog or saved git log in plain words, `tools/todo.roy` finds unfinished work notes in plain words, and `tools/stats.roy` counts files, lines, words, recipes, tests, examples and library functions in plain words, and `tools/imports.roy` lists what each file imports and names missing files plainly, and `tools/size.roy` reports file sizes largest first in plain words, and `tools/clean.roy` lists build junk it would remove, dry run only, it never deletes, and `tools/release.roy` turns the unreleased changelog section into plain release notes without publishing anything, and `tools/grep.roy` finds a word in Roy files with a plain report, and `tools/replace.roy` previews a word replacement with dry run counts and never edits a file, and `tools/dupes.roy` finds files with the same content and never deletes anything, and `tools/links.roy` checks local Markdown links point at real files and never uses the internet, and `tools/spell.roy` finds common spelling mistakes in plain words and changes nothing, and `tools/tree.roy` shows a folder tree with plain folder and file counts, and `tools/hash.roy` prints SHA-256 fingerprints for files and names files with the same content, and `tools/backup.roy` previews a backup by listing files and sizes, preview only, it never copies anything. The shipped `roy` command is still the Python toolchain today, and the bootstrap compiler copy is paused, so these tools are the honest start of Roy building its own tools, not a finished self hosted toolchain.
+
 ### Promises, in plain English
 
 A recipe can promise what must be true. The promise is checked as the program runs, and a broken promise stops it with a plain sentence, never a crash.
@@ -192,7 +194,7 @@ roy web MyPortfolio.roy
 roy run MyPortfolio.roy
 ```
 
-A contact form opens the visitor mail app with the message ready to send, Roy has no server receiving it, so put your real mail address in that line. `roy web` writes `index.html`, `style.css` and `script.js` into a folder named after the website. `roy run` serves the site at `http://localhost:18080`. The full example is in [tests/website/portfolio.roy](tests/website/portfolio.roy).
+A contact form opens the visitor mail app with the message ready to send, Roy has no server receiving it, so put your real mail address in that line. `roy web` writes `index.html`, `style.css` and `script.js` into a folder named after the website. `roy run` serves the site at `http://localhost:18080`. The full example is in [tests/website/portfolio.roy](tests/website/portfolio.roy). A gallery of small sites a beginner can copy, a bakery, a football club, study notes and a birthday page, sits in [examples/gallery](examples/gallery), and every one is built and checked by tests/website_gallery.py.
 
 ### A guessing game
 
@@ -218,9 +220,27 @@ The full game is in [examples/guess.roy](examples/guess.roy).
 * Android apps, through the Kotlin backend.
 * Tools and automation, with files, commands and databases.
 * Small games, like the guessing game above.
+* Charts from a list of numbers, saved as an SVG picture with `save_bar_chart` from `lib/charts.roy`.
+* Drawings in plain words, circles, rectangles, lines and text saved as an SVG picture with `lib/draw.roy`.
+* Small games with dice, cards, a score keeper and a timer from `lib/game.roy`.
+* School work with marks, percentage, grade, attendance, timetable and quiz helpers from `lib/school.roy`.
+* Stories with word count, reading time, title case, web names, plurals and simple feeling words from `lib/story.roy`.
+* Health and habits with water, sleep, steps and streak counting in kind words, no medical claims, from `lib/health.roy`.
+* Family and home with chores, a shopping list, budget and gentle reminders from `lib/home.roy`.
+* Cricket with runs, wickets, overs, run rate and a target chase from `lib/sport.roy`.
+* Travel with distance, time, speed, fuel cost and a packing list from `lib/travel.roy`.
+* Music plans in plain text with notes, scales, chords, tempo and song parts from `lib/music.roy`. It does not play sound.
+* Weather words from numbers you give, temperature, rain chance, wind and India seasons from `lib/weather.roy`. It does not fetch live weather.
+* Secret codes and puzzles with Caesar codes, scrambled words, anagrams and number patterns from `lib/puzzle.roy`.
+* Garden and nature plans with watering, sunlight, seed spacing, growth and harvest waiting words from `lib/garden.roy`. It explains numbers you give and does not know your plant, soil or weather.
+* Pet and animal care with feeding, age, walks, grooming and kind reminders from `lib/pet.roy`. It explains a plan you give and makes no vet claims.
+* Planets and space with gravity, spin, year, distance, weight and age on each planet from `lib/space.roy`. Values are rounded school values, not live measurements.
+* India states, union territories, capitals and languages in careful plain words from `lib/india.roy`, including seasonal capitals and the 22 scheduled languages. It is a school list, not live government data.
+* Festival and birthday parties with countdown, guest list and budget from `lib/party.roy`. You give every date, moving festival dates are never guessed.
+* Local seed packages for chart, school and game helpers live in `packages/`, ready to install by folder and import by name.
 * Anything that fits in a few hundred lines and runs fast.
 
-Roy has 297 builtins and 118 library functions. `roy api` lists them all, and `roy lib` lists the standard library.
+Roy has 297 builtins and 638 library functions. `roy api` lists them all, and `roy lib` lists the standard library.
 
 ## How Roy works
 
@@ -230,15 +250,16 @@ The C backend is the default. Roy ships with its own tiny C compiler, TinyCC, so
 
 Roy can also write JavaScript, Kotlin for Android, and LLVM IR. `roy js` writes a standalone `.js` file. `roy llvm` prints the generated LLVM IR. The same checker runs for every backend, so the same program gives the same result.
 
-Roy is fast. Same algorithm, same output, best of 3 runs on Linux x86-64:
+Roy is fast on plain number work and slower on boxed list, record and text work. Same work, same output, best of 3 runs on Linux x86-64, 28 Dec 2026:
 
 ```
-fib, recursive fib(32):  Roy 7.7 ms,  C++ 7.8 ms,   Python 514 ms,   67 times faster than Python
-loop, 30M iterations:    Roy 233 ms,  C++ 234 ms,   Python 6966 ms,  30 times faster than Python
-sieve, primes to 3M:     Roy 50 ms,   C++ 49 ms,    Python 789 ms,   16 times faster than Python
+loop, 30M iterations:    Roy 147.9 ms,  C++ 150.2 ms
+sieve, primes to 3M:     Roy 33.4 ms,   C++ 35.6 ms
+fib, recursive fib(32):  Roy 30.8 ms,   C++ 5.1 ms
+sort, 200,000 list:      Roy 29.6 ms,   C++ 18.8 ms
 ```
 
-Roy finishes next to C++ every time. Full method, the programs, and how to run them yourself are in [BENCHMARKS.md](BENCHMARKS.md).
+The fib gap is the price of plain safety checks, depth counting and overflow checks. Full table, honest reading, programs and how to run them yourself are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## What Roy cannot do
 
@@ -306,7 +327,7 @@ Open an issue on GitHub. Say what you ran, what you expected, and what Roy print
 
 ## Editor support
 
-Roy has its own editor support in the editors folder. The VS Code extension gives .roy files colours and snippets for hello, a guessing game, a recipe, a website, a list, a promise and a score game. Install it from the roy-language.vsix file: in VS Code open Extensions, click the three dots menu, choose Install from VSIX, and pick the file. Publishing on the VS Code Marketplace needs a publisher account, so the file install is the way for now. Sublime Text support sits beside it in editors/sublime.
+Roy has its own editor support in the editors folder. The VS Code extension gives .roy files colours and 30 snippets, from hello, a guessing game, a recipe, a website, a list, a promise and a score game to charts, drawing, money, school, space, science, story, health, home, sport, travel, music, weather, calendar, puzzle, place, colour, shape, cooking, garden, pet and tables. Every snippet is expanded and checked by tests/snippets.py. Install it from the roy-language.vsix file: in VS Code open Extensions, click the three dots menu, choose Install from VSIX, and pick the file. Publishing on the VS Code Marketplace needs a publisher account, so the file install is the way for now. Sublime Text support sits beside it in editors/sublime.
 
 GitHub does not colour .roy files yet. That needs GitHub Linguist to accept Roy, which asks for real usage in public repos first, so it comes later as Roy grows.
 

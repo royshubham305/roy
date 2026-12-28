@@ -1,0 +1,4 @@
+import "lib/space.roy"
+say format(planet_gravity("Mars"), "1 decimals")
+say format(planet_day_hours("Jupiter"), "1 decimals")
+say format(planet_year_days("Mars"), "1 decimals")

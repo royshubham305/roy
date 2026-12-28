@@ -1,0 +1,4 @@
+import "lib/party.roy"
+say party_invite_text("Asha", "birthday party", "Sunday", "home")
+set guests to [make_guest("Asha", "coming"), make_guest("Ravi", "waiting")]
+say party_plan_text("birthday", 4, guests, 1000, [200, 300])

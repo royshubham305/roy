@@ -1,0 +1,10 @@
+# Garden helpers in plain words, using numbers you give.
+import "../lib/garden.roy"
+
+say garden_summary("Tomato", 3, 3, 8.0)
+say seed_spacing_message(20.0)
+say "Seeds for one row:", seed_count_for_row(100.0, 20.0)
+say "Plants in the bed:", plants_in_bed(100.0, 60.0, 20.0)
+say "Growth each day:", format(growth_per_day(10.0, 25.0, 5), "1 decimal"), "cm"
+say "Rain water:", format(rain_water_litres(2.0, 10.0), "1 decimal"), "litres"
+say harvest_message(40, 60)

@@ -1,0 +1,101 @@
+# dupes.roy: find files with the same content, in plain words.
+# Written in Roy itself. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/dupes.roy
+#   roy run tools/dupes.roy -- path/to/folder
+#
+# Files are grouped by size and a SHA-256 fingerprint of their text.
+# Hidden folders, package folders and build folders are skipped.
+# It never deletes anything. You choose what to keep.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set file_paths to list()
+set file_sizes to list()
+set file_hashes to list()
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                scan_folder(child)
+        or if not starts_with(name, "."):
+            if file_size(child) >= 0:
+                push(file_paths, child)
+
+def size_words(bytes: int) -> str:
+    if bytes < 1024:
+        give back to_text(bytes) + " B"
+    if bytes < 1048576:
+        give back format(to_float(bytes) / 1024.0, "1 decimals") + " KB"
+    give back format(to_float(bytes) / 1048576.0, "1 decimals") + " MB"
+
+scan_folder(root)
+sort(file_paths)
+for path_value in file_paths:
+    set path to as_text(path_value)
+    push(file_sizes, file_size(path))
+    push(file_hashes, sha256(read_file(path)))
+
+say "Duplicate files in " + root
+set groups to 0
+set duplicate_files to 0
+set wasted_bytes to 0
+set shown to list()
+set i to 0
+while i < len(file_paths):
+    set path_i to as_text(file_paths[i])
+    set already_shown to false
+    for shown_value in shown:
+        if as_text(shown_value) == path_i:
+            set already_shown to true
+    if not already_shown:
+        set matches to list()
+        set j to 0
+        while j < len(file_paths):
+            if as_int(file_sizes[j]) == as_int(file_sizes[i]) and as_text(file_hashes[j]) == as_text(file_hashes[i]):
+                push(matches, file_paths[j])
+            set j to j + 1
+        if len(matches) > 1:
+            set groups to groups + 1
+            set duplicate_files to duplicate_files + len(matches)
+            set wasted_bytes to wasted_bytes + as_int(file_sizes[i]) * (len(matches) - 1)
+            say "Same content, " + size_words(as_int(file_sizes[i])) + " each:"
+            for match_value in matches:
+                say "  " + as_text(match_value)
+                push(shown, match_value)
+    set i to i + 1
+
+if groups == 0:
+    say "No duplicate files found."
+otherwise:
+    say "Duplicate groups: " + to_text(groups)
+    say "Files in duplicate groups: " + to_text(duplicate_files)
+    say "Extra copies use about " + size_words(wasted_bytes) + " (" + to_text(wasted_bytes) + " bytes)."
+say "Files checked: " + to_text(len(file_paths))
+say "Nothing was deleted."

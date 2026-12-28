@@ -1,0 +1,37 @@
+# list.roy - package list, written in Roy itself.
+# It prints the same shape as roy list: the packages installed in
+# this project folder, one per line, name and version, sorted.
+# With none installed it says so in plain words.
+#
+# Run it with the Roy toolchain, inside your project folder:
+#   roy run tools/list.roy
+
+def manifest_version(path: str) -> str:
+    if not file_exists(path):
+        return "?"
+    set in_package to False
+    for line in read_lines(path):
+        set text_line to strip(as_text(line))
+        if starts_with(text_line, "["):
+            set in_package to text_line == "[package]"
+        or if in_package and starts_with(text_line, "version"):
+            set parts to split(text_line, "=")
+            if len(parts) == 2:
+                set value to strip(as_text(parts[1]))
+                if len(value) >= 2 and starts_with(value, "\"") and ends_with(value, "\""):
+                    return substr(value, 1, len(value) - 2)
+                return "?"
+    return "?"
+
+if not is_dir("roy_packages"):
+    say "no packages installed"
+else:
+    set names to list_dir("roy_packages")
+    sort(names)
+    if len(names) == 0:
+        say "no packages installed"
+    else:
+        for name in names:
+            set package_name to as_text(name)
+            set version to manifest_version("roy_packages/" + package_name + "/roy.toml")
+            say "  " + package_name + " " + version

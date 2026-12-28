@@ -1,0 +1,5 @@
+import "lib/game.roy"
+set board to new_scoreboard()
+add_points(board, "Asha", 10)
+add_points(board, "Ravi", 6)
+say winner(board)

@@ -1,0 +1,5 @@
+import "lib/party.roy"
+set guests to [make_guest("Asha", "coming"), make_guest("Ravi", "waiting"), make_guest("Meera", "coming")]
+say coming_guest_count(guests)
+say waiting_guest_count(guests)
+say guest_names_text(guests, "coming")

@@ -1,0 +1,103 @@
+# home.roy: family and home helpers in plain words, written in Roy.
+# Import with:  import "lib/home.roy"
+# Chores, a shopping list, a small budget and gentle reminders,
+# so a home program is a few readable lines.
+
+def make_chore(name: str, person: str) -> val:
+    promise name is not empty
+    promise person is not empty
+    set chore to dict()
+    set chore["name"] to name
+    set chore["person"] to person
+    set chore["done"] to False
+    give back box(chore)
+
+def finish_chore(chore: val) -> val:
+    set chore["done"] to True
+    give back chore
+
+def chores_done(chores: val) -> int:
+    set done to 0
+    for chore in chores:
+        if as_bool(chore["done"]):
+            set done to done + 1
+    give back done
+
+def chores_left(chores: val) -> int:
+    give back len(chores) - chores_done(chores)
+
+def chores_message(chores: val) -> str:
+    if len(chores) == 0:
+        give back "no chores yet"
+    if chores_left(chores) == 0:
+        give back "all chores done, well done everyone"
+    if chores_left(chores) == 1:
+        give back "1 chore left to do"
+    give back to_text(chores_left(chores)) + " chores left to do"
+
+def next_chore(chores: val) -> str:
+    for chore in chores:
+        if not as_bool(chore["done"]):
+            give back as_text(chore["name"]) + " for " + as_text(chore["person"])
+    give back "no chores left"
+
+def shopping_total(prices: val) -> int:
+    set total to 0
+    for price in prices:
+        if as_int(price) > 0:
+            set total to total + as_int(price)
+    give back total
+
+def shopping_list_text(items: val) -> str:
+    if len(items) == 0:
+        give back "shopping list is empty"
+    set out to ""
+    set i to 0
+    while i < len(items):
+        if out != "":
+            set out to out + "\n"
+        set out to out + to_text(i + 1) + ". " + as_text(items[i])
+        set i to i + 1
+    give back out
+
+def budget_left(budget_rupees: int, spent_rupees: int) -> int:
+    give back budget_rupees - spent_rupees
+
+def budget_message(budget_rupees: int, spent_rupees: int) -> str:
+    if budget_rupees <= 0:
+        give back "set a budget first"
+    set left to budget_left(budget_rupees, spent_rupees)
+    if left < 0:
+        give back "over budget by " + to_text(0 - left) + " rupees"
+    if left == 0:
+        give back "budget used exactly"
+    give back to_text(left) + " rupees left in the budget"
+
+def saving_goal_message(saved_rupees: int, goal_rupees: int) -> str:
+    if goal_rupees <= 0:
+        give back "set a saving goal first"
+    if saved_rupees >= goal_rupees:
+        give back "saving goal reached, well done"
+    give back to_text(goal_rupees - saved_rupees) + " rupees to reach the saving goal"
+
+def reminder_text(task: str, day: str) -> str:
+    promise task is not empty
+    if day == "":
+        give back "remember: " + task
+    give back "remember on " + day + ": " + task
+
+def days_until(today: int, target_day: int) -> int:
+    if target_day <= today:
+        give back 0
+    give back target_day - today
+
+def birthday_message(name: str, days_left: int) -> str:
+    promise name is not empty
+    if days_left <= 0:
+        give back "happy birthday " + name
+    if days_left == 1:
+        give back name + " birthday is tomorrow"
+    give back name + " birthday is in " + to_text(days_left) + " days"
+
+def family_day_summary(chores: val, budget_rupees: int, spent_rupees: int) -> str:
+    give back chores_message(chores) + ", " + budget_message(budget_rupees, spent_rupees)

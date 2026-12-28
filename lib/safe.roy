@@ -1,0 +1,182 @@
+# safe.roy: staying safe online in plain words, written in Roy.
+# Import with:  import "lib/safe.roy"
+# These helpers only look at words you give them on this computer.
+# They never store a password, never send it anywhere, and they
+# cannot prove a message or link is safe. A calm result only means
+# no warning words were found, so still stop and check with a
+# trusted adult or the real app or website.
+
+def safe_trim(s: str) -> str:
+    set start to 0
+    set end_pos to len(s)
+    while start < end_pos and contains(" \t\n", char_at(s, start)):
+        set start to start + 1
+    while end_pos > start and contains(" \t\n", char_at(s, end_pos - 1)):
+        set end_pos to end_pos - 1
+    give back substr(s, start, end_pos - start)
+
+def safe_has_lower(s: str) -> bool:
+    set i to 0
+    while i < len(s):
+        if contains("abcdefghijklmnopqrstuvwxyz", char_at(s, i)):
+            give back true
+        set i to i + 1
+    give back false
+
+def safe_has_upper(s: str) -> bool:
+    set i to 0
+    while i < len(s):
+        if contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", char_at(s, i)):
+            give back true
+        set i to i + 1
+    give back false
+
+def safe_has_digit(s: str) -> bool:
+    set i to 0
+    while i < len(s):
+        if contains("0123456789", char_at(s, i)):
+            give back true
+        set i to i + 1
+    give back false
+
+def safe_has_symbol(s: str) -> bool:
+    set i to 0
+    while i < len(s):
+        set ch to char_at(s, i)
+        if not contains("abcdefghijklmnopqrstuvwxyz", lower(ch)) and not contains("0123456789", ch) and ch != " ":
+            give back true
+        set i to i + 1
+    give back false
+
+def password_kinds(password: str) -> int:
+    set kinds to 0
+    if safe_has_lower(password):
+        set kinds to kinds + 1
+    if safe_has_upper(password):
+        set kinds to kinds + 1
+    if safe_has_digit(password):
+        set kinds to kinds + 1
+    if safe_has_symbol(password):
+        set kinds to kinds + 1
+    give back kinds
+
+def is_common_password(password: str) -> bool:
+    set small to lower(safe_trim(password))
+    set common to ["password", "123456", "12345678", "123456789", "qwerty", "abc123", "111111", "123123", "admin", "letmein", "welcome", "monkey", "dragon", "football", "iloveyou", "sunshine", "princess", "superman", "india123", "password123"]
+    for word_value in common:
+        if small == as_text(word_value):
+            give back true
+    give back false
+
+def password_score(password: str) -> int:
+    # A plain guide from 0 to 5, not a promise that a password
+    # can never be guessed. Longer and less common is better.
+    if is_common_password(password):
+        give back 0
+    set score to 0
+    if len(password) >= 8:
+        set score to score + 1
+    if len(password) >= 12:
+        set score to score + 1
+    if len(password) >= 16:
+        set score to score + 1
+    if password_kinds(password) >= 3:
+        set score to score + 1
+    if password_kinds(password) == 4:
+        set score to score + 1
+    give back score
+
+def password_words(password: str) -> str:
+    set score to password_score(password)
+    if score == 0:
+        give back "very weak, choose a different password"
+    if score == 1:
+        give back "weak, make it longer"
+    if score == 2:
+        give back "okay, longer would be better"
+    if score == 3:
+        give back "good, keep it private"
+    if score == 4:
+        give back "strong, keep it private"
+    give back "very strong, keep it private"
+
+def password_advice(password: str) -> str:
+    set advice to list()
+    if is_common_password(password):
+        push(advice, "this is a common password, choose a different one")
+    if len(password) < 12:
+        push(advice, "use at least 12 characters")
+    if password_kinds(password) < 3:
+        push(advice, "mix small letters, capital letters, numbers or symbols")
+    if contains(lower(password), "password"):
+        push(advice, "do not use the word password")
+    if len(advice) == 0:
+        give back "keep this password private and use a different one for every account"
+    give back join(advice, "; ")
+
+def passphrase_is_long(words: str) -> bool:
+    set parts to split(safe_trim(words), " ")
+    set count to 0
+    for part_value in parts:
+        if len(as_text(part_value)) > 0:
+            set count to count + 1
+    give back count >= 4 and len(words) >= 16
+
+def phishing_words_found(message: str) -> val:
+    set small to lower(message)
+    set warning_words to ["otp", "one time password", "share your password", "send your password", "bank account blocked", "account will be blocked", "click now", "urgent", "you won", "free prize", "gift card", "send money", "verify now", "login now", "kyc", "aadhaar", "pan card", "refund pending", "lottery", "double your money"]
+    set found to list()
+    for word_value in warning_words:
+        set word to as_text(word_value)
+        if contains(small, word):
+            push(found, word)
+    give back found
+
+def looks_like_phishing(message: str) -> bool:
+    give back len(phishing_words_found(message)) >= 2
+
+def message_safety_message(message: str) -> str:
+    set found to phishing_words_found(message)
+    if len(found) >= 2:
+        give back "stop, this message has warning words: " + join(found, ", ") + ". Do not click, do not share codes, and check with a trusted adult"
+    if len(found) == 1:
+        give back "be careful, this message has a warning word: " + as_text(found[0]) + ". Check in the real app or website before you act"
+    give back "no warning words found, but that does not prove the message is safe. Check who sent it before you click or share"
+
+def link_warning_words(link_text: str) -> val:
+    set small to lower(safe_trim(link_text))
+    set found to list()
+    if starts_with(small, "http://"):
+        push(found, "not https")
+    if contains(small, "@"):
+        push(found, "hidden address after @")
+    if contains(small, "bit.ly") or contains(small, "tinyurl") or contains(small, "shorturl"):
+        push(found, "short link hides where it goes")
+    if contains(small, "login") or contains(small, "verify") or contains(small, "free"):
+        push(found, "pressure words in the link")
+    if contains(small, ".zip") or contains(small, ".exe") or contains(small, ".apk"):
+        push(found, "download file")
+    give back found
+
+def link_safety_message(link_text: str) -> str:
+    set found to link_warning_words(link_text)
+    if len(found) > 0:
+        give back "be careful with this link: " + join(found, ", ") + ". Open the real app or type the real website name yourself"
+    give back "no link warning words found, but that does not prove the link is safe. Check the website name letter by letter"
+
+def otp_safety_message() -> str:
+    give back "never share an OTP, password or PIN with anyone, even if they say they are from a bank, school, game or delivery company"
+
+def sharing_safety_message(thing: str) -> str:
+    set small to lower(thing)
+    if contains(small, "password") or contains(small, "otp") or contains(small, "pin"):
+        give back "never share this"
+    if contains(small, "address") or contains(small, "school") or contains(small, "photo") or contains(small, "location"):
+        give back "ask a trusted adult before sharing this"
+    give back "think first, and ask a trusted adult if you are not sure"
+
+def stranger_message_advice() -> str:
+    give back "do not share your name, school, address, photos or location with a stranger online. Stop replying and tell a trusted adult"
+
+def privacy_checklist_text() -> str:
+    give back "use a different long password for every account, turn on two step login where you can, keep OTP and PIN private, check links letter by letter, and tell a trusted adult about strange messages"

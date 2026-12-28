@@ -1,0 +1,108 @@
+# game.roy - game helpers in plain words, written in Roy itself.
+# Import with:  import "lib/game.roy"
+# Dice, a coin, a pack of cards, a score keeper and a simple timer,
+# so a first game is a few readable lines. Call seed(42) first when
+# you want the same random answers every run, like in a test.
+
+def roll_dice(sides: int) -> int:
+    promise sides >= 2
+    return rand_int(1, sides)
+
+def roll_two_dice() -> int:
+    return roll_dice(6) + roll_dice(6)
+
+def coin_flip() -> str:
+    if rand_bool():
+        return "heads"
+    return "tails"
+
+def card_suits() -> val:
+    return ["hearts", "diamonds", "clubs", "spades"]
+
+def card_ranks() -> val:
+    return ["Ace", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Jack", "Queen", "King"]
+
+def new_deck() -> val:
+    deck = list()
+    for suit in card_suits():
+        for rank in card_ranks():
+            push(deck, as_text(rank) + " of " + as_text(suit))
+    return deck
+
+def shuffled_deck() -> val:
+    deck = new_deck()
+    shuffle(deck)
+    return deck
+
+def deal_card(deck: val) -> str:
+    if len(deck) == 0:
+        fail("the deck is empty, there are no cards left to deal")
+    return as_text(pop(deck))
+
+def card_value(card: str) -> int:
+    rank = split(card, " of ")[0]
+    if rank == "Ace":
+        return 1
+    if rank == "Jack":
+        return 11
+    if rank == "Queen":
+        return 12
+    if rank == "King":
+        return 13
+    if is_number(as_text(rank)):
+        return parse_int(as_text(rank))
+    fail("that does not look like a card name, write it like Ace of hearts")
+    return 0
+
+def new_scoreboard() -> val:
+    return dict()
+
+def add_points(board: val, player: str, points: int) -> int:
+    board[player] = score_of(board, player) + points
+    return score_of(board, player)
+
+def score_of(board: val, player: str) -> int:
+    return as_int(get(board, player, box(0)))
+
+def winner(board: val) -> str:
+    best_name = ""
+    best_score = 0
+    tied = False
+    for player in keys(board):
+        score = score_of(board, as_text(player))
+        if best_name == "" or score > best_score:
+            best_name = as_text(player)
+            best_score = score
+            tied = False
+        or if score == best_score:
+            tied = True
+    if tied:
+        return "tie"
+    return best_name
+
+def score_text(board: val) -> str:
+    names = keys(board)
+    sort(names)
+    out = ""
+    for player in names:
+        if out != "":
+            out = out + ", "
+        out = out + as_text(player) + " " + to_text(score_of(board, as_text(player)))
+    if out == "":
+        return "no scores yet"
+    return out
+
+def start_timer() -> float:
+    return now()
+
+def seconds_since(start: float) -> float:
+    return now() - start
+
+def time_left(start: float, limit: float) -> float:
+    left = limit - seconds_since(start)
+    if left < 0.0:
+        return 0.0
+    return left
+
+def time_up(start: float, limit: float) -> bool:
+    return seconds_since(start) >= limit

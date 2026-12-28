@@ -1,0 +1,11 @@
+import "../main.roy"
+
+set subjects to ["Maths", "English", "Science"]
+set marks to [72, 85, 64]
+check(school_total_marks(marks) == 221.0, "school total")
+check(school_percentage(45.0, 50.0) == 90.0, "school percentage")
+check(school_marks_percentage(marks, 100.0) > 73.6, "school marks percentage")
+check(school_grade(92.0) == "A+", "school grade top")
+check(school_grade(20.0) == "keep practising", "school grade kind")
+check(school_best_subject(subjects, marks) == "English", "school best subject")
+check(school_attendance_message(45, 50) == "great attendance", "school attendance")

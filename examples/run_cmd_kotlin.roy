@@ -1,3 +1,4 @@
+# Run a shell command and read its code and output.
 r = run_command("echo hello")
 say get(r, "code", 9)
 say get(r, "out", "?")

@@ -1,0 +1,13 @@
+# Codes and puzzles in plain words.
+import "../lib/puzzle.roy"
+
+set secret to caesar_encode("meet at the park", 3)
+say "Secret code:", secret
+say "Decoded:", caesar_decode(secret, 3)
+seed(42)
+say "Scrambled planet:", scramble_word("planet"), "hint", scramble_hint("planet")
+say anagram_text("listen", "silent")
+say "Racecar backwards is", word_backwards("racecar")
+say "Missing number in 1, 2, 4, 5 is", missing_number([1, 2, 4, 5])
+say "Pattern 3, 7, 11, 15:", pattern_text([3, 7, 11, 15])
+say "Squares:", square_numbers(5)

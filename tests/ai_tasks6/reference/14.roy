@@ -1,0 +1,4 @@
+import "lib/india.roy"
+say capital_of("Jammu and Kashmir")
+say capital_note("Uttarakhand")
+say india_union_territory_count()

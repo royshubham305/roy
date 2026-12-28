@@ -1,0 +1,9 @@
+import "lib/puzzle.roy"
+set pieces to list()
+for x in square_numbers(5):
+    push(pieces, to_text(as_int(x)))
+say join(pieces, ", ")
+set pieces2 to list()
+for x in fibonacci_numbers(7):
+    push(pieces2, to_text(as_int(x)))
+say join(pieces2, ", ")

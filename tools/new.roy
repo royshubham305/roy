@@ -1,0 +1,86 @@
+# new.roy: new starter project, written in Roy itself.
+# It creates a small project folder with a hello program, one helper,
+# one test and a README. It refuses to overwrite anything.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/new.roy -- myapp
+
+if arg_count() == 0:
+    say "usage: roy run tools/new.roy -- myapp"
+    say "fix: give the project a name, like myapp"
+    exit(2)
+
+set project_name to arg(0)
+set name_ok to len(project_name) > 0 and is_alpha(char_at(project_name, 0))
+set i to 0
+while i < len(project_name):
+    set ch to char_at(project_name, i)
+    if not is_alpha(ch) and not is_digit(ch) and ch != "-" and ch != "_":
+        set name_ok to false
+    set i to i + 1
+
+if not name_ok:
+    say "'" + project_name + "' is not a project name"
+    say "fix: start with a letter; use letters, digits, - and _"
+    exit(1)
+
+if is_dir(project_name) or file_exists(project_name):
+    say "'" + project_name + "' already exists"
+    say "fix: choose another name, or edit the files already there"
+    exit(1)
+
+if make_dir(project_name) != 1:
+    say "could not create the folder '" + project_name + "'"
+    say "fix: check this folder can be written to, then try again"
+    exit(1)
+if make_dir(project_name + "/lib") != 1 or make_dir(project_name + "/tests") != 1:
+    say "could not create the project folders"
+    say "fix: check this folder can be written to, then try again"
+    exit(1)
+
+set main_text to "# main.roy: the start of the " + project_name + " project.\n"
+set main_text to main_text + "import \"lib/helpers.roy\"\n\n"
+set main_text to main_text + "say \"Welcome to " + project_name + ".\"\n"
+set main_text to main_text + "say shout(\"roy\")\n"
+
+set helpers_text to "# helpers.roy: small recipes used by main.roy.\n"
+set helpers_text to helpers_text + "def shout(word: str) -> str:\n"
+set helpers_text to helpers_text + "    give back upper(word) + \"!\"\n"
+
+set test_text to "# tests/main.roy: run with roy test tests\n"
+set test_text to test_text + "import \"../lib/helpers.roy\"\n\n"
+set test_text to test_text + "check(shout(\"hi\") == \"HI!\", \"shout adds an exclamation mark\")\n"
+
+set readme_text to "# " + project_name + "\n\n"
+set readme_text to readme_text + "A Roy project, made with tools/new.roy.\n\n"
+set readme_text to readme_text + "    roy run main.roy     run the hello program\n"
+set readme_text to readme_text + "    roy test tests       run the checks\n"
+set readme_text to readme_text + "    roy check main.roy   check without running\n\n"
+set readme_text to readme_text + "Files: main.roy is the program, lib/helpers.roy holds small recipes, "
+set readme_text to readme_text + "and tests/main.roy holds checks that must pass.\n"
+
+set toml_text to "[package]\nname = \"" + project_name + "\"\nversion = \"0.1.0\"\n"
+set toml_text to toml_text + "description = \"\"\n\n[dependencies]\n"
+
+set wrote to 0
+set wrote to wrote + write_file(project_name + "/main.roy", main_text)
+set wrote to wrote + write_file(project_name + "/lib/helpers.roy", helpers_text)
+set wrote to wrote + write_file(project_name + "/tests/main.roy", test_text)
+set wrote to wrote + write_file(project_name + "/README.md", readme_text)
+set wrote to wrote + write_file(project_name + "/roy.toml", toml_text)
+if wrote != 5:
+    say "some project files could not be written"
+    say "fix: check this folder can be written to, then choose a new name and try again"
+    exit(1)
+
+say "created " + project_name + "/"
+say "  README.md"
+say "  lib/helpers.roy"
+say "  main.roy"
+say "  roy.toml"
+say "  tests/main.roy"
+say ""
+say "next:"
+say "  cd " + project_name
+say "  roy run main.roy"
+say "  roy test tests"

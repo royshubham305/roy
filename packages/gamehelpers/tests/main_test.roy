@@ -1,0 +1,12 @@
+import "../main.roy"
+
+seed(42)
+set roll to game_roll_dice(6)
+check(roll >= 1 and roll <= 6, "game dice range")
+set coin to game_coin_flip()
+check(coin == "heads" or coin == "tails", "game coin")
+check(game_winner_text("Asha", 9, "Ravi", 6) == "Asha wins", "game winner")
+check(game_winner_text("Asha", 6, "Ravi", 6) == "tie", "game tie")
+check(game_score_text("Asha", 1) == "Asha has 1 point", "game one point")
+check(game_score_text("Asha", 9) == "Asha has 9 points", "game points")
+check(game_level_message(100) == "star player", "game level")

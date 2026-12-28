@@ -1,0 +1,4 @@
+import "lib/space.roy"
+say is_planet("Pluto")
+say planet_summary("Mars")
+say planet_fact("Saturn")

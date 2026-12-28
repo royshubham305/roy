@@ -1,0 +1,192 @@
+# party.roy: festival and birthday party helpers in plain words.
+# Import with:  import "lib/party.roy"
+# You give every date yourself. Moving festivals such as Diwali
+# and Eid change date each year, so Roy never guesses those dates.
+# Check a trusted calendar, then pass the date you found.
+
+def party_is_leap_year(year: int) -> bool:
+    promise year >= 1
+    if year % 400 == 0:
+        give back True
+    if year % 100 == 0:
+        give back False
+    give back year % 4 == 0
+
+def party_month_days(year: int, month: int) -> int:
+    promise year >= 1
+    promise month >= 1
+    promise month <= 12
+    if month == 2:
+        if party_is_leap_year(year):
+            give back 29
+        give back 28
+    if month == 4 or month == 6 or month == 9 or month == 11:
+        give back 30
+    give back 31
+
+def party_valid_date(year: int, month: int, day: int) -> bool:
+    if year < 1 or month < 1 or month > 12:
+        give back False
+    give back day >= 1 and day <= party_month_days(year, month)
+
+def party_day_count(year: int, month: int, day: int) -> int:
+    promise party_valid_date(year, month, day)
+    set years_before to year - 1
+    set total to years_before * 365
+    set total to total + years_before // 4
+    set total to total - years_before // 100
+    set total to total + years_before // 400
+    set current_month to 1
+    while current_month < month:
+        set total to total + party_month_days(year, current_month)
+        set current_month to current_month + 1
+    give back total + day - 1
+
+def party_days_until(today_year: int, today_month: int, today_day: int, event_year: int, event_month: int, event_day: int) -> int:
+    give back party_day_count(event_year, event_month, event_day) - party_day_count(today_year, today_month, today_day)
+
+def party_countdown_text(event_name: str, days_left: int) -> str:
+    set name to strip(event_name)
+    if name == "":
+        set name to "the party"
+    if days_left == 0:
+        give back name + " is today"
+    if days_left == 1:
+        give back name + " is tomorrow"
+    if days_left > 1:
+        give back to_text(days_left) + " days until " + name
+    if days_left == 0 - 1:
+        give back name + " was yesterday"
+    give back name + " was " + to_text(0 - days_left) + " days ago"
+
+def festival_countdown_text(festival_name: str, today_year: int, today_month: int, today_day: int, festival_year: int, festival_month: int, festival_day: int) -> str:
+    promise strip(festival_name) is not empty
+    set days_left to party_days_until(today_year, today_month, today_day, festival_year, festival_month, festival_day)
+    give back party_countdown_text(festival_name, days_left) + ". Date given by you, moving festival dates are not guessed"
+
+def birthday_party_days_left(today_year: int, today_month: int, today_day: int, birth_month: int, birth_day: int) -> int:
+    promise party_valid_date(today_year, today_month, today_day)
+    promise birth_month >= 1
+    promise birth_month <= 12
+    promise birth_day >= 1
+    promise birth_day <= party_month_days(2024, birth_month)
+    set year to today_year
+    set month to birth_month
+    set day to birth_day
+    if birth_month == 2 and birth_day == 29 and not party_is_leap_year(year):
+        set month to 3
+        set day to 1
+    set left to party_days_until(today_year, today_month, today_day, year, month, day)
+    if left < 0:
+        set year to year + 1
+        set month to birth_month
+        set day to birth_day
+        if birth_month == 2 and birth_day == 29 and not party_is_leap_year(year):
+            set month to 3
+            set day to 1
+        set left to party_days_until(today_year, today_month, today_day, year, month, day)
+    give back left
+
+def age_turning_on_birthday(birth_year: int, party_year: int) -> int:
+    promise birth_year >= 1
+    promise party_year >= birth_year
+    give back party_year - birth_year
+
+def make_guest(name: str, status: str) -> val:
+    promise strip(name) is not empty
+    set clean_status to lower(strip(status))
+    promise clean_status == "coming" or clean_status == "not coming" or clean_status == "waiting"
+    set guest to dict()
+    set guest["name"] to strip(name)
+    set guest["status"] to clean_status
+    give back box(guest)
+
+def guest_count(guests: val) -> int:
+    give back len(guests)
+
+def guests_with_status(guests: val, status: str) -> int:
+    set clean_status to lower(strip(status))
+    set total to 0
+    for guest in guests:
+        if as_text(guest["status"]) == clean_status:
+            set total to total + 1
+    give back total
+
+def coming_guest_count(guests: val) -> int:
+    give back guests_with_status(guests, "coming")
+
+def waiting_guest_count(guests: val) -> int:
+    give back guests_with_status(guests, "waiting")
+
+def guest_names_text(guests: val, status: str) -> str:
+    set clean_status to lower(strip(status))
+    set out to ""
+    for guest in guests:
+        if clean_status == "" or as_text(guest["status"]) == clean_status:
+            if out != "":
+                set out to out + ", "
+            set out to out + as_text(guest["name"])
+    if out == "":
+        give back "no guests yet"
+    give back out
+
+def guest_list_text(guests: val) -> str:
+    if len(guests) == 0:
+        give back "guest list is empty"
+    set out to ""
+    set i to 0
+    while i < len(guests):
+        if out != "":
+            set out to out + "\n"
+        set guest to guests[i]
+        set out to out + to_text(i + 1) + ". " + as_text(guest["name"]) + " is " + as_text(guest["status"])
+        set i to i + 1
+    give back out
+
+def party_budget_total(costs_rupees: val) -> int:
+    set total to 0
+    for cost in costs_rupees:
+        promise as_int(cost) >= 0
+        set total to total + as_int(cost)
+    give back total
+
+def party_budget_left(budget_rupees: int, costs_rupees: val) -> int:
+    promise budget_rupees >= 0
+    give back budget_rupees - party_budget_total(costs_rupees)
+
+def party_budget_message(budget_rupees: int, costs_rupees: val) -> str:
+    if budget_rupees <= 0:
+        give back "set a party budget first"
+    set left to party_budget_left(budget_rupees, costs_rupees)
+    if left < 0:
+        give back "over party budget by " + to_text(0 - left) + " rupees"
+    if left == 0:
+        give back "party budget used exactly"
+    give back to_text(left) + " rupees left in the party budget"
+
+def party_cost_per_guest(total_rupees: int, guest_total: int) -> int:
+    promise total_rupees >= 0
+    if guest_total <= 0:
+        give back 0
+    give back (total_rupees + guest_total - 1) // guest_total
+
+def cakes_needed(guest_total: int, slices_per_cake: int) -> int:
+    promise slices_per_cake > 0
+    if guest_total <= 0:
+        give back 0
+    give back (guest_total + slices_per_cake - 1) // slices_per_cake
+
+def party_invite_text(host_name: str, event_name: str, date_words: str, place: str) -> str:
+    promise strip(host_name) is not empty
+    promise strip(event_name) is not empty
+    promise strip(date_words) is not empty
+    set out to strip(host_name) + " invites you to " + strip(event_name) + " on " + strip(date_words)
+    if strip(place) != "":
+        set out to out + " at " + strip(place)
+    give back out + ". Please tell us if you are coming"
+
+def party_plan_text(event_name: str, days_left: int, guests: val, budget_rupees: int, costs_rupees: val) -> str:
+    set out to party_countdown_text(event_name, days_left)
+    set out to out + "\nGuests: " + to_text(coming_guest_count(guests)) + " coming, " + to_text(waiting_guest_count(guests)) + " waiting"
+    set out to out + "\nBudget: " + party_budget_message(budget_rupees, costs_rupees)
+    give back out

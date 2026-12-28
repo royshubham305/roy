@@ -1,0 +1,6 @@
+import "lib/weather.roy"
+say format(average_temperature([28, 31, 35, 33]), "%.1f")
+say hottest_temperature([28, 31, 35, 33])
+say coldest_temperature([28, 31, 35, 33])
+say rainy_days([0, 20, 40, 90])
+say dry_days([0, 20, 40, 90])

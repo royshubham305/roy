@@ -1,0 +1,4 @@
+import "lib/travel.roy"
+say trip_time_text(trip_time_hours(240.0, 60.0))
+say distance_text(0.5)
+say speed_message(45.0)

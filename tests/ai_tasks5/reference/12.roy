@@ -1,0 +1,4 @@
+import "lib/puzzle.roy"
+say caesar_encode("hello", 3)
+say caesar_decode("khoor", 3)
+say rot13_text("hello")

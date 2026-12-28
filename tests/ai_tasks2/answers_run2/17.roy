@@ -1,0 +1,5 @@
+def try_it() -> val:
+    return box(10 / 0)
+set result to attempt(try_it)
+if not as_bool(result["ok"]):
+    say "caught"

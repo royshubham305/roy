@@ -1,0 +1,150 @@
+# place.roy: maps and places in plain words, written in Roy.
+# Import with:  import "lib/place.roy"
+# A place is a name with latitude and longitude numbers.
+# These helpers work out distance and direction from numbers
+# you give them. Roy does not fetch live maps or live places.
+
+def valid_latitude(latitude: float) -> bool:
+    give back latitude >= 0.0 - 90.0 and latitude <= 90.0
+
+def valid_longitude(longitude: float) -> bool:
+    give back longitude >= 0.0 - 180.0 and longitude <= 180.0
+
+def make_place(name: str, latitude: float, longitude: float) -> val:
+    promise name is not empty
+    promise valid_latitude(latitude)
+    promise valid_longitude(longitude)
+    set place to dict()
+    set place["name"] to name
+    set place["latitude"] to latitude
+    set place["longitude"] to longitude
+    give back box(place)
+
+def place_name(place: val) -> str:
+    give back as_text(place["name"])
+
+def place_latitude(place: val) -> float:
+    give back as_float(place["latitude"])
+
+def place_longitude(place: val) -> float:
+    give back as_float(place["longitude"])
+
+def place_radians(degrees: float) -> float:
+    give back degrees * pi() / 180.0
+
+def distance_km(first: val, second: val) -> float:
+    set lat_one to place_radians(place_latitude(first))
+    set lat_two to place_radians(place_latitude(second))
+    set lat_change to lat_two - lat_one
+    set lon_change to place_radians(place_longitude(second) - place_longitude(first))
+    set half_lat to sin(lat_change / 2.0)
+    set half_lon to sin(lon_change / 2.0)
+    set part to half_lat * half_lat + cos(lat_one) * cos(lat_two) * half_lon * half_lon
+    if part < 0.0:
+        set part to 0.0
+    if part > 1.0:
+        set part to 1.0
+    give back 6371.0 * 2.0 * asin(sqrt(part))
+
+def distance_metres(first: val, second: val) -> float:
+    give back distance_km(first, second) * 1000.0
+
+def place_distance_text(first: val, second: val) -> str:
+    set km to distance_km(first, second)
+    if km < 0.001:
+        give back "same place"
+    if km < 1.0:
+        give back to_text(to_int(km * 1000.0 + 0.5)) + " metres"
+    give back format(km, "1 decimal") + " km"
+
+def bearing_degrees(first: val, second: val) -> float:
+    if distance_km(first, second) < 0.001:
+        give back 0.0
+    set lat_one to place_radians(place_latitude(first))
+    set lat_two to place_radians(place_latitude(second))
+    set lon_change to place_radians(place_longitude(second) - place_longitude(first))
+    set y_part to sin(lon_change) * cos(lat_two)
+    set x_part to cos(lat_one) * sin(lat_two) - sin(lat_one) * cos(lat_two) * cos(lon_change)
+    set degrees to atan2(y_part, x_part) * 180.0 / pi()
+    while degrees < 0.0:
+        set degrees to degrees + 360.0
+    while degrees >= 360.0:
+        set degrees to degrees - 360.0
+    give back degrees
+
+def compass_direction(degrees: float) -> str:
+    set clean to degrees
+    while clean < 0.0:
+        set clean to clean + 360.0
+    while clean >= 360.0:
+        set clean to clean - 360.0
+    if clean < 22.5 or clean >= 337.5:
+        give back "north"
+    if clean < 67.5:
+        give back "north east"
+    if clean < 112.5:
+        give back "east"
+    if clean < 157.5:
+        give back "south east"
+    if clean < 202.5:
+        give back "south"
+    if clean < 247.5:
+        give back "south west"
+    if clean < 292.5:
+        give back "west"
+    give back "north west"
+
+def direction_to(first: val, second: val) -> str:
+    if distance_km(first, second) < 0.001:
+        give back "here"
+    give back compass_direction(bearing_degrees(first, second))
+
+def direction_text(first: val, second: val) -> str:
+    if direction_to(first, second) == "here":
+        give back place_name(second) + " is here"
+    give back place_name(second) + " is " + place_distance_text(first, second) + " to the " + direction_to(first, second)
+
+def nearby_places(home: val, places: val, max_km: float) -> val:
+    promise max_km >= 0.0
+    set found to list()
+    for place in places:
+        set same_name to place_name(place) == place_name(home)
+        set same_point to distance_km(home, place) < 0.001
+        if not same_name or not same_point:
+            if distance_km(home, place) <= max_km:
+                push(found, place)
+    give back box(found)
+
+def nearest_place(home: val, places: val) -> val:
+    set best to box(dict())
+    set best_km to 0.0 - 1.0
+    for place in places:
+        set same_name to place_name(place) == place_name(home)
+        set same_point to distance_km(home, place) < 0.001
+        if not same_name or not same_point:
+            set km to distance_km(home, place)
+            if best_km < 0.0 or km < best_km:
+                set best to place
+                set best_km to km
+    give back box(best)
+
+def nearby_text(home: val, places: val, max_km: float) -> str:
+    set found to nearby_places(home, places, max_km)
+    if len(found) == 0:
+        give back "no places within " + format(max_km, "1 decimal") + " km"
+    set text_out to "Places near " + place_name(home) + ":"
+    for place in found:
+        set text_out to text_out + "\n" + direction_text(home, place)
+    give back text_out
+
+def midpoint_place(name: str, first: val, second: val) -> val:
+    set latitude to (place_latitude(first) + place_latitude(second)) / 2.0
+    set longitude to (place_longitude(first) + place_longitude(second)) / 2.0
+    give back make_place(name, latitude, longitude)
+
+def journey_minutes(first: val, second: val, speed_kmh: float) -> float:
+    promise speed_kmh > 0.0
+    give back distance_km(first, second) / speed_kmh * 60.0
+
+def place_text(place: val) -> str:
+    give back place_name(place) + " at " + format(place_latitude(place), "2 decimals") + ", " + format(place_longitude(place), "2 decimals")

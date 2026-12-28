@@ -1,0 +1,2 @@
+set person to {"name": "Asha", "age": 12}
+say person["name"], person["age"]

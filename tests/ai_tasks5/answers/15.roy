@@ -1,0 +1,4 @@
+import "lib/puzzle.roy"
+
+say join(square_numbers(5), ", ")
+say join(fibonacci_numbers(7), ", ")

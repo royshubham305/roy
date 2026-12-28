@@ -1,0 +1,11 @@
+set n to 17
+set ok to true
+set divisor to 2
+while divisor * divisor <= n:
+    if n % divisor == 0:
+        ok = false
+    increase divisor by 1
+if ok:
+    say "prime"
+otherwise:
+    say "not prime"

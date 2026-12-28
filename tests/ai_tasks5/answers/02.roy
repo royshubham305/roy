@@ -1,0 +1,5 @@
+import "lib/colour.roy"
+
+say mix_colours("#000000", "#ffffff", 50.0)
+say invert_colour("#ff0000")
+say best_text_colour("#000000")

@@ -1,0 +1,174 @@
+# music.roy: music helpers in plain words, written in Roy.
+# Import with:  import "lib/music.roy"
+# Notes, scales, chords, tempo, beats and song parts as plain text.
+# This library plans and explains music. It does not play sound.
+
+def note_names() -> val:
+    give back ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+def clean_note(name: str) -> str:
+    set clean to upper(strip(name))
+    if clean == "DB":
+        give back "C#"
+    if clean == "EB":
+        give back "D#"
+    if clean == "GB":
+        give back "F#"
+    if clean == "AB":
+        give back "G#"
+    if clean == "BB":
+        give back "A#"
+    give back clean
+
+def is_note(name: str) -> bool:
+    give back contains_item(note_names(), clean_note(name))
+
+def note_step(name: str) -> int:
+    set clean to clean_note(name)
+    set names to note_names()
+    set i to 0
+    while i < len(names):
+        if as_text(names[i]) == clean:
+            give back i
+        set i to i + 1
+    give back 0 - 1
+
+def note_name(step: int) -> str:
+    set wrapped to step % 12
+    if wrapped < 0:
+        set wrapped to wrapped + 12
+    give back as_text(note_names()[wrapped])
+
+def transpose_note(name: str, steps: int) -> str:
+    if not is_note(name):
+        give back ""
+    give back note_name(note_step(name) + steps)
+
+def major_scale(root: str) -> val:
+    set notes to list()
+    if not is_note(root):
+        give back notes
+    set steps to [0, 2, 4, 5, 7, 9, 11, 12]
+    for step in steps:
+        push(notes, transpose_note(root, as_int(step)))
+    give back notes
+
+def minor_scale(root: str) -> val:
+    set notes to list()
+    if not is_note(root):
+        give back notes
+    set steps to [0, 2, 3, 5, 7, 8, 10, 12]
+    for step in steps:
+        push(notes, transpose_note(root, as_int(step)))
+    give back notes
+
+def notes_text(notes: val) -> str:
+    if len(notes) == 0:
+        give back "no notes yet"
+    give back join(notes, " ")
+
+def chord_notes(root: str, kind: str) -> val:
+    set notes to list()
+    if not is_note(root):
+        give back notes
+    set clean_kind to lower(strip(kind))
+    if clean_kind == "minor":
+        set steps to [0, 3, 7]
+    or if clean_kind == "major":
+        set steps to [0, 4, 7]
+    otherwise:
+        give back notes
+    for step in steps:
+        push(notes, transpose_note(root, as_int(step)))
+    give back notes
+
+def chord_text(root: str, kind: str) -> str:
+    set notes to chord_notes(root, kind)
+    if len(notes) == 0:
+        give back "unknown chord"
+    give back clean_note(root) + " " + lower(strip(kind)) + ": " + notes_text(notes)
+
+def beat_seconds(tempo: int) -> float:
+    if tempo <= 0:
+        give back 0.0
+    give back 60.0 / to_float(tempo)
+
+def bar_seconds(tempo: int, beats_in_bar: int) -> float:
+    if beats_in_bar <= 0:
+        give back 0.0
+    give back beat_seconds(tempo) * to_float(beats_in_bar)
+
+def song_seconds(bars: int, tempo: int, beats_in_bar: int) -> float:
+    if bars <= 0:
+        give back 0.0
+    give back bar_seconds(tempo, beats_in_bar) * to_float(bars)
+
+def tempo_word(tempo: int) -> str:
+    if tempo <= 0:
+        give back "no tempo yet"
+    if tempo < 70:
+        give back "slow"
+    if tempo < 110:
+        give back "steady"
+    if tempo < 150:
+        give back "lively"
+    give back "fast"
+
+def count_in_text(beats_in_bar: int) -> str:
+    if beats_in_bar <= 0:
+        give back "no beats yet"
+    set words to list()
+    set i to 1
+    while i <= beats_in_bar:
+        push(words, to_text(i))
+        set i to i + 1
+    give back join(words, " ")
+
+def rhythm_text(pattern: str) -> str:
+    set clean to strip(pattern)
+    if clean == "":
+        give back "no rhythm yet"
+    set words to list()
+    set i to 0
+    while i < len(clean):
+        set mark to char_at(clean, i)
+        if mark == "x" or mark == "X":
+            push(words, "clap")
+        or if mark == "-":
+            push(words, "rest")
+        or if mark != " ":
+            give back "use x for clap and a short line for rest"
+        set i to i + 1
+    if len(words) == 0:
+        give back "no rhythm yet"
+    give back join(words, ", ")
+
+def song_structure_text(parts: val) -> str:
+    if len(parts) == 0:
+        give back "no song parts yet"
+    give back join(parts, " then ")
+
+def make_song(title: str, tempo: int, parts: val) -> val:
+    set song to dict()
+    set song["title"] to strip(title)
+    set song["tempo"] to tempo
+    set song["parts"] to parts
+    give back box(song)
+
+def song_summary(song: val) -> str:
+    set title to as_text(song["title"])
+    if title == "":
+        set title to "Untitled song"
+    set tempo to as_int(song["tempo"])
+    give back title + " at " + to_text(tempo) + " beats a minute, " + tempo_word(tempo) + ": " + song_structure_text(song["parts"])
+
+def practice_minutes(minutes_each_day: int, days: int) -> int:
+    if minutes_each_day <= 0 or days <= 0:
+        give back 0
+    give back minutes_each_day * days
+
+def practice_text(minutes_each_day: int, days: int) -> str:
+    set total to practice_minutes(minutes_each_day, days)
+    if total == 0:
+        give back "pick minutes and days to practise"
+    give back to_text(minutes_each_day) + " minutes for " + to_text(days) + " days makes " + to_text(total) + " minutes"

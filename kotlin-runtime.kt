@@ -337,7 +337,9 @@ object Roy {
     }
 
     fun containsItem(xs: Any?, v: Any?): Boolean = when (xs) {
+        is String -> xs.contains(text(v))
         is List<*> -> xs.any { eq(it, v) }
+        is Set<*> -> xs.any { eq(it, v) }
         else -> false
     }
 

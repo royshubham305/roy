@@ -1,0 +1,3 @@
+import "lib/pet.roy"
+say pet_summary("Moti", "dog", 30, 1, 2)
+say animal_fact("dog")

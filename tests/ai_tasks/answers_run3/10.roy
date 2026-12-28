@@ -1,0 +1,7 @@
+set word to "roy"
+set reversed_word to ""
+set i to len(word) - 1
+while i >= 0:
+    reversed_word = reversed_word + char_at(word, i)
+    i = i - 1
+say reversed_word

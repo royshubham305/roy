@@ -1,0 +1,83 @@
+# size.roy: file sizes in plain words, largest first.
+# Written in Roy itself. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/size.roy
+#   roy run tools/size.roy -- path/to/folder
+#
+# Hidden folders, package folders and build folders are skipped.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set file_paths to list()
+set file_sizes to list()
+set total_bytes to 0
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                scan_folder(child)
+        otherwise:
+            set size to file_size(child)
+            if size >= 0:
+                push(file_paths, child)
+                push(file_sizes, size)
+                change total_bytes to total_bytes + size
+
+def size_words(bytes: int) -> str:
+    if bytes < 1024:
+        give back to_text(bytes) + " B"
+    if bytes < 1048576:
+        give back format(to_float(bytes) / 1024.0, "1 decimals") + " KB"
+    give back format(to_float(bytes) / 1048576.0, "1 decimals") + " MB"
+
+scan_folder(root)
+
+say "File sizes in " + root
+if len(file_paths) == 0:
+    say "No files found."
+otherwise:
+    say "Largest files:"
+    set shown to 0
+    set limit to len(file_paths)
+    if limit > 10:
+        set limit to 10
+    while shown < limit:
+        set best to 0 - 1
+        set best_size to 0 - 1
+        set i to 0
+        while i < len(file_paths):
+            if as_int(file_sizes[i]) > best_size:
+                set best_size to as_int(file_sizes[i])
+                set best to i
+            set i to i + 1
+        say "  " + size_words(best_size) + "  " + as_text(file_paths[best])
+        set file_sizes[best] to 0 - 1
+        set shown to shown + 1
+say "Files counted: " + to_text(len(file_paths))
+say "Total size: " + size_words(total_bytes) + " (" + to_text(total_bytes) + " bytes)"

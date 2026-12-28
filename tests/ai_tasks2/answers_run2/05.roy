@@ -1,0 +1,3 @@
+import "lib/tables.roy"
+set rows to csv_dicts(csv_parse("name,age\nAsha,12\nRavi,14"))
+say as_int(sum_column(rows, "age"))

@@ -1,0 +1,49 @@
+# charthelpers: small plain text charts, written in Roy.
+
+def chart_total(values: val) -> float:
+    set total to 0.0
+    for value in values:
+        set total to total + as_float(value)
+    give back total
+
+def chart_average(values: val) -> float:
+    if len(values) == 0:
+        give back 0.0
+    give back chart_total(values) / to_float(len(values))
+
+def chart_biggest_label(labels: val, values: val) -> str:
+    if len(labels) == 0 or len(values) == 0:
+        give back ""
+    set best_index to 0
+    set i to 1
+    while i < len(values) and i < len(labels):
+        if as_float(values[i]) > as_float(values[best_index]):
+            set best_index to i
+        set i to i + 1
+    give back as_text(labels[best_index])
+
+def chart_bar_text(labels: val, values: val) -> str:
+    if len(labels) == 0 or len(values) == 0:
+        give back "no chart numbers yet"
+    set biggest to 0.0
+    for value in values:
+        if as_float(value) > biggest:
+            set biggest to as_float(value)
+    set out to ""
+    set i to 0
+    while i < len(labels) and i < len(values):
+        if out != "":
+            set out to out + "\n"
+        set blocks to 0
+        if biggest > 0.0 and as_float(values[i]) > 0.0:
+            set blocks to to_int(as_float(values[i]) / biggest * 20.0 + 0.5)
+            if blocks < 1:
+                set blocks to 1
+        set bar to ""
+        set j to 0
+        while j < blocks:
+            set bar to bar + "#"
+            set j to j + 1
+        set out to out + as_text(labels[i]) + " " + bar + " " + to_text(values[i])
+        set i to i + 1
+    give back out

@@ -86,5 +86,308 @@
       "say \"final\", score",
       "$0"
     ]
+  },
+  "Roy chart": {
+    "prefix": "chart",
+    "description": "Bar chart of marks saved as a picture",
+    "body": [
+      "import \"lib/charts.roy\"",
+      "",
+      "set marks to [72, 85, 64, 91]",
+      "save_bar_chart(marks, \"My marks\", \"marks.svg\")",
+      "say \"Open marks.svg in your browser\"",
+      "$0"
+    ]
+  },
+  "Roy dice game": {
+    "prefix": "dice",
+    "description": "Dice race game",
+    "body": [
+      "import \"lib/game.roy\"",
+      "",
+      "seed(7)",
+      "set board to new_scoreboard()",
+      "add_points(board, \"Asha\", roll_dice(6))",
+      "add_points(board, \"Ravi\", roll_dice(6))",
+      "say score_text(board)",
+      "say \"winner:\", winner(board)",
+      "$0"
+    ]
+  },
+  "Roy money": {
+    "prefix": "money",
+    "description": "Price with discount, tax and split",
+    "body": [
+      "import \"lib/money.roy\"",
+      "",
+      "set price to rupees_to_paise(499.0)",
+      "set offer_price to price_after_discount(price, 20.0)",
+      "set final_price to price_with_tax(offer_price, 18.0)",
+      "say \"Price\", money_text(price)",
+      "say \"Final\", money_text(final_price)",
+      "$0"
+    ]
+  },
+  "Roy drawing": {
+    "prefix": "drawing",
+    "description": "Draw a house and sun as a picture",
+    "body": [
+      "import \"lib/draw.roy\"",
+      "",
+      "set pic to new_drawing(400, 300)",
+      "draw_background(pic, \"cream\")",
+      "draw_circle(pic, 330, 60, 35, \"gold\")",
+      "draw_rectangle(pic, 150, 170, 120, 90, \"teal\")",
+      "draw_triangle(pic, 135, 170, 285, 170, 210, 110, \"maroon\")",
+      "draw_text(pic, 200, 45, \"My house\", \"navy\")",
+      "save_drawing(pic, \"house.svg\")",
+      "say \"Open house.svg in your browser\"",
+      "$0"
+    ]
+  },
+  "Roy school": {
+    "prefix": "school",
+    "description": "Marks, percentage, grade and quiz",
+    "body": [
+      "import \"lib/school.roy\"",
+      "",
+      "set subjects to [\"Maths\", \"English\", \"Science\"]",
+      "set marks to [72, 85, 64]",
+      "set percent to marks_percentage(marks, 100.0)",
+      "say \"Percentage\", format(percent, \"1 decimal\")",
+      "say \"Grade\", grade_for(percent)",
+      "say \"Best subject\", best_subject(subjects, marks)",
+      "say timetable_text(subjects, 9, 0, 40, 5)",
+      "$0"
+    ]
+  },
+  "Roy space": {
+    "prefix": "space",
+    "description": "Planets, gravity, spin, year and age",
+    "body": [
+      "import \"lib/space.roy\"",
+      "",
+      "say planet_summary(\"Mars\")",
+      "say \"Age on Mars\", format(age_on_planet(12.0, \"Mars\"), \"1 decimal\")",
+      "say planet_fact(\"Saturn\")",
+      "$0"
+    ]
+  },
+  "Roy science": {
+    "prefix": "science",
+    "description": "Speed, gravity, weight and light",
+    "body": [
+      "import \"lib/science.roy\"",
+      "",
+      "say \"Speed\", speed_ms(100.0, 10.0), \"metres per second\"",
+      "say \"Bag weight\", format(weight_newtons(10.0), \"1 decimal\"), \"newtons\"",
+      "say science_fact(\"sun\")",
+      "$0"
+    ]
+  },
+  "Roy story": {
+    "prefix": "story",
+    "description": "Word count, reading time and title",
+    "body": [
+      "import \"lib/story.roy\"",
+      "",
+      "set story to \"Asha found a small bright stone near the river.\"",
+      "say \"Words\", word_count(story)",
+      "say reading_time_text(story)",
+      "say title_case(\"the brave girl\")",
+      "say count_text(3, \"story\")",
+      "$0"
+    ]
+  },
+  "Roy health": {
+    "prefix": "health",
+    "description": "Water, sleep, steps and kind habit words",
+    "body": [
+      "import \"lib/health.roy\"",
+      "",
+      "say water_message(5, 8)",
+      "say sleep_message(8.0)",
+      "say steps_message(6500)",
+      "say day_summary(6500, 5, 8.0)",
+      "$0"
+    ]
+  },
+  "Roy home": {
+    "prefix": "home",
+    "description": "Chores, shopping and budget",
+    "body": [
+      "import \"lib/home.roy\"",
+      "",
+      "set chores to [make_chore(\"water the plants\", \"Asha\")]",
+      "say next_chore(chores)",
+      "say shopping_list_text([\"milk\", \"rice\"])",
+      "say budget_message(1000, 465)",
+      "$0"
+    ]
+  },
+  "Roy sport": {
+    "prefix": "sport",
+    "description": "Cricket score and chase helpers",
+    "body": [
+      "import \"lib/sport.roy\"",
+      "",
+      "set game to new_match(\"India\", \"Australia\", 20)",
+      "add_ball(game, 4, false)",
+      "say match_score_text(game)",
+      "say chase_message(187, 120, 3, 60)",
+      "$0"
+    ]
+  },
+  "Roy travel": {
+    "prefix": "travel",
+    "description": "Trip time, fuel and packing list",
+    "body": [
+      "import \"lib/travel.roy\"",
+      "",
+      "say trip_time_text(trip_time_hours(120.0, 60.0))",
+      "say \"Fuel litres\", fuel_needed_litres(200.0, 20.0)",
+      "say packing_text(packing_list(3, true))",
+      "$0"
+    ]
+  },
+  "Roy music": {
+    "prefix": "music",
+    "description": "Notes, scale, chord and tempo in plain text",
+    "body": [
+      "import \"lib/music.roy\"",
+      "",
+      "say notes_text(major_scale(\"C\"))",
+      "say chord_text(\"C\", \"major\")",
+      "say \"Beat seconds\", beat_seconds(90)",
+      "say tempo_word(90)",
+      "$0"
+    ]
+  },
+  "Roy weather": {
+    "prefix": "weather",
+    "description": "Weather words from numbers you give",
+    "body": [
+      "import \"lib/weather.roy\"",
+      "",
+      "say weather_summary(35.0, 80.0, 12.0)",
+      "say umbrella_message(80.0)",
+      "say india_season_message(7)",
+      "$0"
+    ]
+  },
+  "Roy calendar": {
+    "prefix": "calendar",
+    "description": "Date words, countdown and fixed festivals",
+    "body": [
+      "import \"lib/calendar.roy\"",
+      "",
+      "say date_text(2026, 12, 28)",
+      "say countdown_text(29, \"Republic Day\")",
+      "say next_festival_text(2026, 12, 28)",
+      "$0"
+    ]
+  },
+  "Roy puzzle": {
+    "prefix": "puzzle",
+    "description": "Secret code, scramble and anagram",
+    "body": [
+      "import \"lib/puzzle.roy\"",
+      "",
+      "seed(42)",
+      "say caesar_encode(\"hello\", 3)",
+      "say scramble_hint(\"planet\")",
+      "say anagram_text(\"listen\", \"silent\")",
+      "$0"
+    ]
+  },
+  "Roy place": {
+    "prefix": "place",
+    "description": "Distance and direction between places",
+    "body": [
+      "import \"lib/place.roy\"",
+      "",
+      "set home to make_place(\"Home\", 22.72, 75.86)",
+      "set school to make_place(\"School\", 22.73, 75.87)",
+      "say direction_text(home, school)",
+      "say place_text(home)",
+      "$0"
+    ]
+  },
+  "Roy colour": {
+    "prefix": "colour",
+    "description": "Colour names, mixing and readable text",
+    "body": [
+      "import \"lib/colour.roy\"",
+      "",
+      "say name_to_hex(\"red\")",
+      "say mix_colours(\"#ff0000\", \"#0000ff\", 50.0)",
+      "say best_text_colour(\"#111827\")",
+      "say contrast_word(\"#111827\", \"#ffffff\")",
+      "$0"
+    ]
+  },
+  "Roy shape": {
+    "prefix": "shape",
+    "description": "Area, circle and triangle helpers",
+    "body": [
+      "import \"lib/shape.roy\"",
+      "",
+      "say \"Rectangle area\", rectangle_area(4.0, 3.0)",
+      "say \"Circle area\", format(circle_area(7.0), \"2 decimals\")",
+      "say triangle_kind(5.0, 5.0, 5.0)",
+      "say shape_fact(\"triangle\")",
+      "$0"
+    ]
+  },
+  "Roy cook": {
+    "prefix": "cook",
+    "description": "Recipe scale, cups, oven and ingredients",
+    "body": [
+      "import \"lib/cook.roy\"",
+      "",
+      "say \"Flour grams\", scale_amount(200.0, 4, 6)",
+      "say ingredient_text(\"milk\", 1.5, \"cups\")",
+      "say \"Oven Fahrenheit\", oven_fahrenheit(180.0)",
+      "say cook_minutes_text(90)",
+      "$0"
+    ]
+  },
+  "Roy garden": {
+    "prefix": "garden",
+    "description": "Watering, sunlight, seeds and harvest words",
+    "body": [
+      "import \"lib/garden.roy\"",
+      "",
+      "say watering_message(3, 3)",
+      "say sunlight_message(8.0)",
+      "say \"Seeds in row\", seed_count_for_row(100.0, 20.0)",
+      "say harvest_message(40, 60)",
+      "$0"
+    ]
+  },
+  "Roy pet": {
+    "prefix": "pet",
+    "description": "Pet feeding, age and kind care reminders",
+    "body": [
+      "import \"lib/pet.roy\"",
+      "",
+      "say pet_summary(\"Moti\", \"dog\", 30, 1, 2)",
+      "say feeding_message(1, 2)",
+      "say animal_fact(\"dog\")",
+      "$0"
+    ]
+  },
+  "Roy tables": {
+    "prefix": "tables",
+    "description": "CSV rows, columns, averages and counts",
+    "body": [
+      "import \"lib/tables.roy\"",
+      "",
+      "set rows to csv_dicts(csv_parse(\"name,age,city\\nAsha,12,Patna\\nRavi,14,Patna\"))",
+      "say \"Names\", column(rows, \"name\")",
+      "say \"Average age\", average_column(rows, \"age\")",
+      "say \"Cities\", count_by(rows, \"city\")",
+      "$0"
+    ]
   }
 }

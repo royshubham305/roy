@@ -1,0 +1,3 @@
+import "lib/story.roy"
+say title_case("the brave girl")
+say slug_text("My First Story!")

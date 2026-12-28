@@ -1,0 +1,4 @@
+import "lib/shape.roy"
+say format(hypotenuse(3.0, 4.0), "%.1f")
+say is_right_triangle(3.0, 4.0, 5.0)
+say angle_kind(90.0)

@@ -1,0 +1,4 @@
+import "lib/colour.roy"
+say name_to_hex("red")
+say rgb_text("#ff0000")
+say is_colour("navy")

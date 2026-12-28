@@ -1,0 +1,117 @@
+# charts.roy - simple charts as SVG pictures, written in Roy itself.
+# Import with:  import "lib/charts.roy"
+# A chart is a picture file a browser can open. Give it a list of
+# numbers and a title. Empty lists and negative numbers are fine.
+
+def chart_escape(title: str) -> str:
+    out = replace(title, "&", "&amp;")
+    out = replace(out, "<", "&lt;")
+    out = replace(out, ">", "&gt;")
+    out = replace(out, "\"", "&quot;")
+    return out
+
+def chart_number(v: float) -> str:
+    if v == to_float(to_int(v)):
+        return to_text(to_int(v))
+    return format(v, "2 decimals")
+
+def chart_range(values: val) -> val:
+    lo = 0.0
+    hi = 0.0
+    for item in values:
+        v = as_float(item)
+        if v < lo:
+            lo = v
+        if v > hi:
+            hi = v
+    if hi == lo:
+        hi = lo + 1.0
+    return [lo, hi]
+
+def chart_head(title: str) -> str:
+    svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"640\" height=\"400\" viewBox=\"0 0 640 400\">"
+    svg = svg + "<rect width=\"640\" height=\"400\" fill=\"#fff8ec\"/>"
+    svg = svg + "<text x=\"320\" y=\"36\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"24\" fill=\"#173f35\">"
+    svg = svg + chart_escape(title) + "</text>"
+    return svg
+
+def make_bar_chart(values: val, title: str) -> str:
+    svg = chart_head(title)
+    if len(values) == 0:
+        svg = svg + "<text x=\"320\" y=\"205\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"20\" fill=\"#173f35\">No numbers yet</text>"
+        return svg + "</svg>"
+    span = chart_range(values)
+    lo = as_float(span[0])
+    hi = as_float(span[1])
+    top = 60.0
+    bottom = 350.0
+    zero_y = bottom - (0.0 - lo) / (hi - lo) * (bottom - top)
+    slot = 560.0 / to_float(len(values))
+    bar_w = slot * 0.62
+    if bar_w > 72.0:
+        bar_w = 72.0
+    i = 0
+    for item in values:
+        v = as_float(item)
+        y = bottom - (v - lo) / (hi - lo) * (bottom - top)
+        x = 40.0 + slot * to_float(i) + (slot - bar_w) / 2.0
+        if v >= 0.0:
+            rect_y = y
+            rect_h = zero_y - y
+            label_y = y - 8.0
+        else:
+            rect_y = zero_y
+            rect_h = y - zero_y
+            label_y = y + 20.0
+        if rect_h < 2.0:
+            rect_h = 2.0
+        svg = svg + "<rect x=\"" + format(x, "2 decimals") + "\" y=\"" + format(rect_y, "2 decimals") + "\" width=\"" + format(bar_w, "2 decimals") + "\" height=\"" + format(rect_h, "2 decimals") + "\" rx=\"6\" fill=\"#0f766e\"/>"
+        svg = svg + "<text x=\"" + format(x + bar_w / 2.0, "2 decimals") + "\" y=\"" + format(label_y, "2 decimals") + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"16\" fill=\"#173f35\">" + chart_number(v) + "</text>"
+        i = i + 1
+    svg = svg + "<line x1=\"40\" y1=\"" + format(zero_y, "2 decimals") + "\" x2=\"600\" y2=\"" + format(zero_y, "2 decimals") + "\" stroke=\"#173f35\" stroke-width=\"2\"/>"
+    return svg + "</svg>"
+
+def make_line_chart(values: val, title: str) -> str:
+    svg = chart_head(title)
+    if len(values) == 0:
+        svg = svg + "<text x=\"320\" y=\"205\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"20\" fill=\"#173f35\">No numbers yet</text>"
+        return svg + "</svg>"
+    span = chart_range(values)
+    lo = as_float(span[0])
+    hi = as_float(span[1])
+    top = 60.0
+    bottom = 350.0
+    zero_y = bottom - (0.0 - lo) / (hi - lo) * (bottom - top)
+    points = ""
+    i = 0
+    for item in values:
+        v = as_float(item)
+        if len(values) == 1:
+            x = 320.0
+        else:
+            x = 60.0 + 520.0 * to_float(i) / to_float(len(values) - 1)
+        y = bottom - (v - lo) / (hi - lo) * (bottom - top)
+        if i > 0:
+            points = points + " "
+        points = points + format(x, "2 decimals") + "," + format(y, "2 decimals")
+        i = i + 1
+    svg = svg + "<line x1=\"40\" y1=\"" + format(zero_y, "2 decimals") + "\" x2=\"600\" y2=\"" + format(zero_y, "2 decimals") + "\" stroke=\"#173f35\" stroke-width=\"2\"/>"
+    svg = svg + "<polyline points=\"" + points + "\" fill=\"none\" stroke=\"#0f766e\" stroke-width=\"4\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>"
+    i = 0
+    for item in values:
+        v = as_float(item)
+        if len(values) == 1:
+            x = 320.0
+        else:
+            x = 60.0 + 520.0 * to_float(i) / to_float(len(values) - 1)
+        y = bottom - (v - lo) / (hi - lo) * (bottom - top)
+        svg = svg + "<circle cx=\"" + format(x, "2 decimals") + "\" cy=\"" + format(y, "2 decimals") + "\" r=\"6\" fill=\"#f59e0b\"/>"
+        svg = svg + "<text x=\"" + format(x, "2 decimals") + "\" y=\"" + format(y - 14.0, "2 decimals") + "\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"16\" fill=\"#173f35\">" + chart_number(v) + "</text>"
+        i = i + 1
+    return svg + "</svg>"
+
+def save_bar_chart(values: val, title: str, path: str) -> int:
+    return write_file(path, make_bar_chart(values, title))
+
+def save_line_chart(values: val, title: str, path: str) -> int:
+    return write_file(path, make_line_chart(values, title))

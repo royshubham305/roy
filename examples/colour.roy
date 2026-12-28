@@ -1,0 +1,11 @@
+# Colour in plain words: mix paint colours and keep words easy to read.
+import "../lib/colour.roy"
+
+say "Blue is", rgb_text("blue")
+say "Red and blue half and half:", mix_colours("red", "blue", 50.0)
+say "Light blue:", lighten("blue", 40.0)
+say "Dark blue:", darken("blue", 40.0)
+say "Opposite of red:", complementary_colour("#ff0000")
+say "Best words on navy:", best_text_colour("navy")
+say "Black on white is", contrast_word("#000000", "#ffffff")
+say "My palette:", palette_text(["cream", "navy", "gold"])

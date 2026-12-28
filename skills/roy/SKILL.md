@@ -52,7 +52,7 @@ THE ONE OFFICIAL STYLE
         say "grown up"
     repeat 3 times:
         say "hip"
-    for i in 1..5:
+    for i in 1..5:               # 1, 2, 3, 4, 5, both ends included
         say i
     while age is less than 100:
         increase age by 1
@@ -86,6 +86,8 @@ OTHER FORMS STILL WORK
     for i in range(n):   for x in xs:   for each i from 1 to n by 2:
     add 5 to x      subtract 2 from x      multiply x by 3
     decrease x by 1     x plus y, x times y, x divided by y
+    half of x, double x, square of x, 50% of x, first of xs, last of xs,
+    count of xs, remove 2 from xs, xs is empty, age is between 12 and 15
     if s contains "good":    s starts with "he":    s ends with "lo":
 
 SYNTAX FROM OTHER LANGUAGES IS ACCEPTED
@@ -95,6 +97,9 @@ SYNTAX FROM OTHER LANGUAGES IS ACCEPTED
     say "x";                      # a trailing ; is ignored
     f"text {x}"                    # a Python f-string, braces kept
     `text ${x}`                    # a JavaScript template literal
+    append(xs, v)  input("name? ")  # the same as push(xs, v) and ask
+    2 in [1, 2, 3]  "ell" in "hello"  7 mod 3
+    // a note on its own line      # // between numbers is whole division
     roy fix file.roy              # rewrites all of the above into house Roy
 
 TYPES
@@ -142,6 +147,22 @@ WEBSITES IN PLAIN WORDS
     add a card "Shop site", "A small shop that sells online."
     add a gallery "shop.jpg", "cafe.jpg"
     add a contact form to "me@example.com"
+    add title "My Site"          # title, text and subheading also work
+    add text "Words here."
+    add a subheading "About me"
+    add a video "clip.mp4"
+    add a line
+    add my email "me@example.com"
+    add a footer "Made by Asha"
+    add a page called about
+    on contact page              # the word the may be left out
+    make background pink
+    make the heading big
+    make the text big
+    make the buttons green
+    centre the text
+    use a light design
+    use a colourful design
     make the background cream
     make the text navy
     make the text centred
@@ -203,6 +224,7 @@ RECORDS, LISTS AND JSON (no imports needed)
     s = set(); add(s, v); discard(s, v); union(a, b); intersect(a, b)
     diff(a, b); to_list(s); has(s, v); kind_of(s) -> set
     split(text, sep), join(xs, sep), box(x)
+    Build long text with pieces and join(pieces, ""), plus in a loop copies the whole story each time. join takes text pieces, convert numbers first with to_text(as_int(x)) or format(x, "%.1f") for 1 decimal.
     map(xs, f), filter(xs, f), reduce(xs, f, start), any(xs, f), all(xs, f),
     sort_by(xs, f): f is a function name or a lambda, e.g. map(xs, double_it)
     or map(xs, x => x * 2)
@@ -213,8 +235,7 @@ RECORDS, LISTS AND JSON (no imports needed)
     match day: with case "Monday": and otherwise:, or choose day: with when 1:.
     format(1234.5, "money") -> "$1,234.56"; "rupees", "percent", "commas",
     "2 decimals" and C patterns like "%.2f" also work.
-    rows = csv_parse("a,b
-1,2"); csv_dicts(rows); csv_text(rows); csv_read(path);
+    rows = csv_parse("a,b\n1,2"); csv_dicts(rows); csv_text(rows); csv_read(path);
     csv_write(path, rows) gives 1 when it worked.
     describe(v) explains any value in plain words.
     Errors are values, not a crash: r = attempt(try_it) gives back a record
@@ -319,7 +340,7 @@ RECORDS, LISTS AND JSON (no imports needed)
 SCRIPTS (like a Python .py file)
     roy new tool.roy        creates tool.roy with #!/usr/bin/env roy, chmod +x
     ./tool.roy a b           runs it;  roy tool.roy a b  also works
-    arg_count()  arg(i)     command-line arguments as text
+    arg_count()  arg(i)     command-line arguments as text; after --, flags belong to the program
     read_line()  read_stdin()   one line / all of stdin
     write_append(path, text)    add to the end of a file
     line_count(path)  line_at(path, i)  file_size(path)
@@ -327,10 +348,12 @@ SCRIPTS (like a Python .py file)
     exit(code)              stop the script
 
 RULES THAT PREVENT MOST ERRORS
-    1. Top-level variables are NOT visible inside functions: pass arguments.
+    1. A top-level variable is readable inside a recipe. Change it only with change score to score + 10. Pass other values as arguments.
     2. A function must be defined before it is called (or recursively).
     3. No 'else if': use 'elif'. No '&&': use 'and'. No '!': use 'not'.
     4. Type a variable once; convert with to_int / to_float / to_text.
+       A whole number fits where a decimal is expected: square_area(5)
+       and half(5) work, no need to write 5.0.
     5. A block must have at least one statement (use 'pass').
     6. print() is a statement and cannot be used as a value.
     7. A one-line body after ':' is allowed:  if n < 2: return n
@@ -346,13 +369,19 @@ RULES THAT PREVENT MOST ERRORS
    14. No dot calls: `xs.append(v)`, `json.loads(t)`, `d.get("k")` are errors
        that answer with the Roy way (`push(xs, v)`, `json_parse(t)`,
        `get(d, "k", spare)`). Roy has no objects, only values and functions.
-   15. `{}` / `[]` literals do not exist: write dict(), list(), ints(n).
+   15. Lists and records are written literally: friends = ["Asha", "Ravi"],
+       person = {"name": "Asha", "age": 12}. [] is an empty list and {}
+       is an empty record, and a trailing comma is fine. dict(), list()
+       and ints(n) still work.
    16. Only double quotes substitute `{value}` inside text. JSON belongs in
        single quotes or a '''...''' block, so its braces stay exactly as typed.
    17. A yes/no answer reads as `true` / `false` everywhere: in `say`, in
        `to_text`, and when joined into text.
    18. f"text {x}" and `text ${x}` are read as Roy text instead of rejected,
        so code carried over from Python or JavaScript works as written.
+   19. To update a name inside a loop, set it again there: set total to 0
+       before the loop, then set total to total + i inside it. Writing
+       add i to total inside the loop means the same thing.
 
 LIBRARY (pure Roy, import by path)
     import "lib/text.roy"          13 text helpers: trim, capitalize, pad_left
@@ -361,8 +390,322 @@ LIBRARY (pure Roy, import by path)
     import "lib/stats.roy"          7 statistics: mean, median, stddev, spread
     import "lib/dates.roy"          7 calendar: is_leap, days_in_month, day_of_week
     import "lib/validate.roy"       7 checks: only_digits, is_username, looks_like_email
-    import "lib/collections.roy"   13 list and set helpers: take, drop, unique_list
-    import "lib/tables.roy"         5 table helpers: column, sum_column, filter_by
+    import "lib/collections.roy"   21 list and set helpers: take, drop, unique_list
+    import "lib/tables.roy"         11 table helpers for CSV records
+    import "lib/charts.roy"         8 chart helpers, SVG pictures
+    import "lib/draw.roy"           12 drawing helpers, SVG pictures
+    import "lib/game.roy"           18 game helpers: dice, cards, scores, timer
+    import "lib/money.roy"          16 money and unit helpers: rupees, paise, tax, split bill
+    import "lib/school.roy"         17 school and quiz helpers: marks, grade, attendance, timetable
+    import "lib/story.roy"          16 story helpers: word count, reading time, title, slug, plural, feeling
+    import "lib/health.roy"         16 health and habit helpers: water, sleep, steps, streaks, kind words only
+    import "lib/home.roy"           15 family and home helpers: chores, shopping, budget, reminders
+    import "lib/sport.roy"          21 cricket helpers: runs, wickets, overs, run rate, chase
+    import "lib/travel.roy"         16 travel helpers: distance, time, speed, fuel cost, packing
+    import "lib/music.roy"          22 music helpers: notes, scales, chords, tempo, song parts, plain text only
+    import "lib/weather.roy"        19 weather helpers: temperature, rain chance, wind, India seasons, no live data
+    import "lib/calendar.roy"       23 calendar helpers: leap year, weekday, countdown, fixed festivals
+    import "lib/puzzle.roy"         18 puzzle helpers: secret codes, scramble, anagrams, patterns
+    import "lib/place.roy"          20 place helpers: distance, direction, compass, nearby
+    import "lib/science.roy"        18 science helpers: speed, density, gravity, weight, light
+    import "lib/colour.roy"         29 colour helpers: hex, rgb, mix, lighten, contrast, best text colour
+    import "lib/shape.roy"          20 shape helpers: area, perimeter, circle, triangle, angles
+    import "lib/cook.roy"           18 cooking helpers: recipe scale, cups, grams, oven
+    import "lib/garden.roy"         18 garden helpers: watering, sunlight, seed spacing, growth
+    import "lib/pet.roy"            18 pet helpers: feeding, age, walks, kind care, no vet claims
+    import "lib/space.roy"          18 space helpers: planets, gravity, spin, year, distance, age
+    import "lib/india.roy"          19 India helpers: states, capitals, languages, quiz
+    import "lib/study.roy"          18 study helpers: revision plan, pomodoro, flashcards
+    import "lib/party.roy"          23 party helpers: festival and birthday countdown, guests, budget
+    import "lib/clock.roy"          20 clock helpers: 12 and 24 hour text, add minutes, durations
+    import "lib/safe.roy"           20 safety helpers: password guide, phishing warning words, no storage
+    import "lib/kind.roy"           18 kindness helpers: gratitude, mood words, breathing, kind acts, no therapy claim
+    Games: roll_dice(6) gives 1 to 6, coin_flip() gives heads or
+    tails, deck = shuffled_deck(), card = deal_card(deck) takes one
+    card away, card_value(card) gives 1 to 13, board =
+    new_scoreboard(), add_points(board, "Asha", 10), winner(board)
+    gives the top name, tie, or empty, start = start_timer(),
+    time_left(start, 60.0) and time_up(start, 60.0). seed(42)
+    first for the same random answers every run.
+    Money is whole paise: price = rupees_to_paise(499.0),
+    price_after_discount(price, 20.0), price_with_tax(price, 18.0),
+    money_text(price) gives ₹499.00, split_bill(price, 3) gives
+    back a list of paise shares, so money_text(as_int(shares[0]))
+    prints the first share.
+    School: marks = [72, 85, 64], total_marks(marks) gives 221.0,
+    marks_percentage(marks, 100.0) gives 73.66, grade_for(73.66)
+    gives B, best_subject(subjects, marks) and
+    subject_to_practice(subjects, marks) name subjects,
+    attendance_percent(45, 50) gives 90.0, timetable_text(subjects,
+    9, 0, 40, 5) lists period start times, next_subject(subjects, 1)
+    gives the second subject. Quiz: make_question(question, answer)
+    keeps one question, check_answer(given, answer) ignores case and
+    end spaces, quiz_score(given, correct) counts right answers,
+    quiz_message(score, total) gives kind words.
+    Study: revision_plan_text(subjects, 6) lists one subject a day,
+    topics_per_day(10, 3) gives 4, pomodoro_plan_text(2, 25, 5) lists
+    focus rounds with rests, pomodoro_rounds(60, 25, 5) gives 2,
+    card = make_flashcard(front, answer), flashcard_answer_right(card,
+    given) ignores case and end spaces, mark_flashcard_known(card, true),
+    flashcards_left(cards) counts cards not known yet,
+    next_card = next_flashcard(cards) gives back one card record,
+    so print flashcard_front(next_card) for its question and
+    flashcard_back(next_card) for its answer, never the card itself,
+    exam_countdown_text(days) and study_streak_text(days) give kind
+    words, confidence_message(known, total) encourages in plain words.
+    Party dates are given by you, moving festival dates are never
+    guessed: party_days_until(today_year, today_month, today_day,
+    event_year, event_month, event_day) counts days,
+    festival_countdown_text(name, today_year, today_month, today_day,
+    festival_year, festival_month, festival_day) says the date was
+    given by you, birthday_party_days_left(today_year, today_month,
+    today_day, birth_month, birth_day) counts to the next birthday,
+    age_turning_on_birthday(birth_year, party_year) gives the new
+    age, guests = [make_guest("Asha", "coming")],
+    coming_guest_count(guests) and waiting_guest_count(guests)
+    count them, guest_names_text(guests, "coming") names guests with
+    that status, guest_list_text(guests) lists every guest,
+    party_budget_left(budget_rupees, costs_list) and
+    party_budget_message(budget_rupees, costs_list) take costs as a
+    list like [200, 300], party_cost_per_guest(total_rupees,
+    guest_total), cakes_needed(guest_total, slices_per_cake),
+    party_invite_text(host_name, event_name, date_words, place) and
+    party_plan_text(event_name, days_left, guests, budget_rupees,
+    costs_list) plan the day in plain words.
+    Home: chores = [make_chore("water the plants", "Asha")],
+    finish_chore(chores[0]) marks it done, chores_left(chores)
+    counts what remains, next_chore(chores) names the next job
+    and person, shopping_total([120, 45]) gives 165,
+    shopping_list_text(items) numbers the list,
+    chores_message(chores) counts chores left in plain words,
+    budget_message(1000, 465) gives rupees left in plain words,
+    saving_goal_message(saved, goal) says rupees to reach goal,
+    reminder_text("buy milk", "Saturday") and
+    birthday_message("Asha", 9) give gentle reminder words.
+    Sport: game = new_match("India", "Australia", 20), then
+    add_ball(game, 4, false) adds a legal ball with 4 runs and no
+    wicket, add_runs(game, 1) adds a wide with no ball,
+    match_score_text(game) reads India 4/0 in 0.1 overs. The word
+    match is reserved, so call the record game. run_rate(runs,
+    balls), required_run_rate(target, runs, balls_left),
+    chase_message(target, runs, wickets, balls_left),
+    batting_average(runs, times_out), strike_rate(runs, balls),
+    bowling_average(runs_given, wickets) and economy_rate(runs,
+    balls) give plain numbers, target_from_score(186) gives 187,
+    runs_needed(target, runs) and match_winner(team_a, score_a,
+    team_b, score_b) finish a chase. overs_text(111) gives 18.3.
+    Travel: trip_time_hours(120.0, 60.0) gives 2.0,
+    trip_time_text(2.5) gives 2 hours 30 minutes,
+    distance_text(0.5) gives 500 metres, speed_message(45.0)
+    gives city driving speed, fuel_needed_litres(200.0, 20.0)
+    gives 10.0, fuel_cost_paise(distance, km_per_litre,
+    price_paise_per_litre) and cost_per_person_paise(total,
+    people) keep money in whole paise, trip_cost_text(distance,
+    km_per_litre, price_paise_per_litre, people) joins fuel and
+    share in words, packing_list(days, rainy)
+    gives a list, packing_text(items) numbers it. Checklist:
+    bag = [make_packing_item("ticket")], pack_item(bag[0]),
+    packing_left(bag) and packing_message(bag).
+    Music is plain text and does not play sound: notes_text(
+    major_scale("C")) gives C D E F G A B C, minor_scale("A"),
+    chord_text("C", "major") gives C major: C E G, transpose_note(
+    "C", 4) gives E, beat_seconds(90), bar_seconds(90, 4),
+    song_seconds(8, 90, 4), tempo_word(90) gives steady,
+    count_in_text(4) gives 1 2 3 4, rhythm_text("x-x") gives
+    clap, rest, clap, song = make_song("Morning Song", 90,
+    ["verse", "chorus"]), song_summary(song) reads the plan,
+    song_structure_text(parts) joins parts with then,
+    practice_minutes(minutes_each_day, days) and
+    practice_text(minutes_each_day, days) count practice.
+    Calendar dates are year, month, day: is_leap_year(2024) gives
+    true, month_days(2024, 2) gives 29, valid_date(2026, 2, 29)
+    gives false, weekday_name(2026, 12, 28) gives Monday,
+    date_text(2026, 12, 28) gives Monday, 28 December 2026,
+    days_until_date(2026, 12, 28, 2027, 1, 26) gives 29,
+    countdown_text(29, "Republic Day") gives 29 days until
+    Republic Day, date_after_days gives back a list of year,
+    month, day so read it with as_int(later[0]), age_on_date and
+    birthday_days_left count birthdays,
+    date_after_days_text(year, month, day, days) gives the later
+    date in words, festival_on_date(month, day) names a fixed
+    festival or gives empty text, and
+    next_festival_text cover fixed dates only and never guess
+    moving festivals like Diwali or Eid, month_calendar_text
+    gives a plain month page.
+    Weather explains numbers you give, it never fetches live
+    weather: celsius_to_fahrenheit(35.0) gives 95.0,
+    temperature_message(35.0) gives hot, drink water,
+    rain_message(80.0) gives rain is very likely,
+    umbrella_message(80.0) gives take an umbrella,
+    wind_message(12.0) gives a light breeze,
+    india_season(7) gives monsoon, india_season_message(7)
+    says usually, weather_summary(35.0, 80.0, 12.0) joins
+    temperature, rain and wind in plain words,
+    celsius_to_kelvin(0.0) gives 273.15, clothes_message(celsius,
+    rain_chance) adds umbrella words, average_temperature(list),
+    hottest_temperature(list), coldest_temperature(list),
+    rainy_days(chances) and dry_days(chances) summarise lists.
+    Tables: rows = csv_dicts(csv_parse("name,age\nAsha,12\nRavi,14"))
+    Write \n inside one line of text for a new line, never a real
+    line break inside quotes. column(rows, "age") gives a list,
+    sum_column(rows, "age") and average_column(rows, "age") give
+    decimals, sort_table(rows, "age") gives back a new sorted list,
+    count_by(rows, "city") gives a record of counts, filter_by(rows,
+    "city", box("Patna")) keeps matching rows, read_table(path) and
+    write_table(path, rows) read and write CSV files.
+    Charts take values first, title second: make_bar_chart([72, 85],
+    "Marks") and make_line_chart(values, title) give back SVG text,
+    save_bar_chart(values, title, path) and save_line_chart(values,
+    title, path) save it and give back 1.
+    Drawing: pic = new_drawing(400, 300); draw_background(pic,
+    "cream"); draw_circle(pic, 200, 110, 55, "gold");
+    draw_rectangle(pic, 150, 190, 100, 60, "teal");
+    draw_triangle(pic, 140, 190, 260, 190, 200, 140, "maroon");
+    draw_line(pic, 40, 280, 360, 280, "green");
+    draw_text(pic, 200, 40, "My house", "navy");
+    save_drawing(pic, "house.svg") gives back 1, make_drawing(pic)
+    gives back the SVG text. Shape numbers may be whole or decimal.
+    Colours are plain names like gold, teal, navy, cream, maroon.
+    Puzzle: caesar_encode("hello", 3) gives khoor,
+    caesar_decode("khoor", 3) gives hello back, rot13_text(words)
+    shifts by 13, scramble_word("planet") mixes letters, call
+    seed(42) first for the same scramble, scramble_hint("planet")
+    gives p _ _ _ _ _, is_anagram("listen", "silent") gives true,
+    anagram_text(first, second) says it in words,
+    is_palindrome("racecar") gives true, missing_number([1, 2, 4])
+    gives 3, number_pattern(3, 4, 5) gives 3, 7, 11, 15, 19,
+    square_numbers(5), triangle_numbers(5) and
+    fibonacci_numbers(7) give lists, pattern_text([3, 7, 11])
+    gives add 4 each time.
+    Story: word_count(story) counts words, sentence_count(story)
+    counts sentences, reading_time_text(story) gives about 1 minute
+    to read, title_case("the brave girl") gives The Brave Girl,
+    slug_text("My First Story!") gives my-first-story,
+    plural_word("city") gives cities, count_text(3, "story") gives
+    3 stories, sentiment_text(story) gives mostly happy, mostly sad
+    or mixed or calm from simple happy and sad word lists.
+    Health counts and encourages, never medical advice:
+    bmi(weight_kg, height_m) gives a decimal number,
+    bmi_text(70.0, 1.75) gives BMI 22.9 with kind words,
+    glasses_left(done, goal) and water_message(done, goal) count
+    water, sleep_hours(bed_hour, wake_hour) counts hours across
+    midnight, sleep_message(sleep_hours(22, 6)) gives kind words,
+    steps_to_km(steps) gives about kilometres, steps_message(steps),
+    active_minutes_total(minutes_list), habit_streak(days) counts
+    true days from the end, habit_message(streak),
+    break_message(screen_minutes), breathing_text(rounds),
+    fruit_message(count), walk_message(minutes) and
+    day_summary(steps, glasses, sleep) give plain kind text.
+    Place uses numbers you give, never live maps: home =
+    make_place("Home", 22.72, 75.86), school = make_place("School",
+    22.73, 75.87), distance_km(home, school) gives about 1.5,
+    direction_text(home, school) says School is 1.5 km to the
+    north east, compass_direction(90.0) gives east,
+    nearby_places(home, places, 2.0) gives a list,
+    nearby_text(home, places, 2.0) lists them in words,
+    place_text(home) gives Home at 22.72, 75.86,
+    nearest_place(home, places) gives one place record, read its name with nearest["name"], and
+    journey_minutes(home, school, 5.0) gives walking minutes.
+    Science uses careful constants: kmh_to_ms(36.0) gives 10.0,
+    speed_ms(100.0, 10.0) gives 10.0, density_kg_per_m3(1000.0, 1.0)
+    gives 1000.0, gravity_of("earth") gives 9.80665, moon and mars
+    give rounded school values 1.62 and 3.71, weight_newtons(10.0)
+    gives about 98.1, weight_on_moon_newtons(10.0) gives 16.2,
+    light_travel_seconds(299792.458) gives 1.0,
+    force_newtons(mass, acceleration) and
+    kinetic_energy_joules(mass, speed) give plain numbers, and
+    science_fact("sun") gives a plain careful fact.
+    Space uses rounded school values, not live measurements:
+    planet_names() gives the eight planets in order, is_planet("Pluto") gives false,
+    planet_gravity("Mars") gives 3.7, planet_day_hours("Jupiter")
+    gives 9.9 for one full spin, planet_year_days("Mars") gives
+    687.0, planet_distance_au("Earth") gives 1.0,
+    weight_on_planet_newtons(10.0, "Mars") gives 37.0,
+    age_on_planet(12.0, "Mars") gives about 6.4,
+    planet_summary("Mars") and planet_fact("Saturn") give plain
+    careful words. Day hours means one spin, a solar day can differ.
+    India uses careful school facts, not live data:
+    india_state_names() gives 28 states, india_state_count() gives 28, india_union_territory_names()
+    gives 8 union territories, india_union_territory_count() gives 8, capital_of("Bihar") gives Patna,
+    capital_of("Keralam") gives Thiruvananthapuram, Kerala is accepted
+    as the old name, capital_of("Jammu and Kashmir") names Srinagar in
+    summer and Jammu in winter, capital_note(place) explains seasonal
+    and shared capitals, state_for_capital("Patna") gives Bihar,
+    scheduled_languages() gives 22 languages, scheduled_language_count() gives 22, is_scheduled_language(
+    "Maithili") gives true, india_language_note() says India has no
+    national language and Hindi and English are used for Union work.
+    Colour: name_to_hex("red") gives #dc2626, rgb_text("#ff0000")
+    gives rgb(255, 0, 0), is_colour("navy") gives true,
+    mix_colours(first, second, percent) mixes two hex colours,
+    invert_colour(hex), lighten(hex, percent) and darken(hex,
+    percent) change brightness, best_text_colour(background)
+    gives the readable text hex, contrast_word(first, second)
+    gives words like very easy to read, palette_text(hex_list)
+    joins hex colours with commas, complementary_colour(hex)
+    gives the opposite colour, is_dark_colour(hex) and
+    is_light_colour(hex) give true or false.
+    Shape: square_area(5) gives 25.0, rectangle_area(4, 3)
+    gives 12.0, rectangle_perimeter(4, 3) gives 14.0,
+    triangle_area(10, 4) gives 20.0, circle_area(1) gives
+    about 3.14, circle_circumference(1) gives about 6.28,
+    hypotenuse(3, 4) gives 5.0, is_right_triangle(3, 4, 5)
+    gives true, can_make_triangle(1, 2, 10) gives false,
+    triangle_kind(5, 5, 5) gives equilateral, angle_kind(90)
+    gives right, third_angle(50, 60) gives 70.0,
+    cube_volume(3) gives 27.0, shape_fact("triangle") gives a
+    plain fact, area_text(12) gives 12.00 square units. Sizes
+    may be whole numbers or decimals, 5 and 5.0 both work.
+    Cooking: scale_amount(200, 4, 6) gives 300.0 grams for
+    6 people instead of 4, flour_cups_to_grams(2) gives 240.0,
+    sugar_cups_to_grams, rice_cups_to_grams and
+    butter_cups_to_grams use level cup guides, cups_to_ml(2)
+    gives 480.0, tablespoons_to_ml and teaspoons_to_ml convert
+    spoons, oven_fahrenheit(180) gives 356.0, oven_celsius
+    converts back, gas_mark(180) gives gas mark 4,
+    cook_minutes_text(90) gives 1 hour 30 minutes,
+    ingredient_text("milk", 1.5, "cups") gives 1.5 cups milk,
+    dough_water_percent(350, 500) gives 70.0.
+    Garden explains numbers you give, it does not know your plant,
+    soil or weather: needs_water(3, 3) gives true,
+    watering_message(3, 3) says check the soil, sunlight_message(8.0)
+    gives lots of direct sunlight, seed_count_for_row(100.0, 20.0)
+    gives 6 seeds counting both ends, plants_in_bed(100.0, 60.0,
+    20.0) gives 24, growth_per_day(10.0, 25.0, 5) gives 3.0,
+    rain_water_litres(2.0, 10.0) gives 20.0, harvest_message(40, 60)
+    gives about 20 days of waiting left, and garden_summary(name,
+    days_since_water, water_every_days, sunlight_hours) joins the
+    watering and sunlight words. Always check the real plant too.
+    Pet care explains a plan you give, it is not a vet:
+    pet_summary("Moti", "dog", 30, 1, 2) reads Moti the dog is
+    2 years and 6 months old, 1 planned meal is left today,
+    feeding_message(done, planned), food_message(grams_left,
+    grams_each_day), water_bowl_message(hours_since_fresh),
+    walk_message(minutes_done, minutes_goal), grooming_message(
+    days_since, every_days), vet_reminder_message(days_since,
+    remind_after_days) only reminds, animal_fact("dog") gives a
+    plain fact, care_score_message(done, total) counts care
+    tasks. If a pet looks unwell, ask a vet or a grown up.
+    Safe online: password_score(password) gives a plain guide
+    from 0 to 5, password_words(password) and
+    password_advice(password) explain it, is_common_password(
+    password) catches common choices, passphrase_is_long(words)
+    checks four or more words, looks_like_phishing(message) and
+    phishing_words_found(message) name warning words,
+    message_safety_message(message) and link_safety_message(
+    link_text) give careful plain words, otp_safety_message(),
+    sharing_safety_message(thing), stranger_message_advice()
+    and privacy_checklist_text() teach safe habits. These
+    helpers never store or send a password and cannot prove a
+    message or link is safe.
+    Clock: clock_text_12(15, 30) gives 3:30 pm,
+    clock_text_24(9, 5) gives 09:05, valid_clock(hour, minute)
+    checks a time, add_minutes_text(23, 45, 30) gives 12:15 am,
+    minutes_left_until(9, 0, 9, 45) gives 45,
+    duration_minutes_text(135) gives 2 hours 15 minutes,
+    duration_seconds_text(61) gives 1 minute 1 second,
+    hours_to_minutes(1.5) gives 90, minutes_to_hours(90) gives
+    1.5, clock_part_of_day(18) gives evening and
+    clock_summary(15, 30) gives 3:30 pm in the afternoon.
     roy lib                      list every module (all written in Roy)
     roy lib stats                signatures for one module
     roy project myapp            starter project: main, lib, tests, AGENTS.md
@@ -373,7 +716,7 @@ AGENT CHANNEL (prefer this over scraping terminal text)
     {"id":1,"cmd":"check","source":"say 1"}     -> every problem in the file
     {"id":1,"cmd":"run","file":"a.roy","args":[],"stdin":"","timeout":5}
     {"id":1,"cmd":"test","file":"t.roy"}         -> {"failures": ["FAIL: x"]}
-    {"id":1,"cmd":"api"}                        -> the whole surface, 171 names
+    {"id":1,"cmd":"api"}                        -> the whole surface, 935 names
     {"id":1,"cmd":"api","name":"get"}           -> one builtin or lib function
     other cmds: build, emit, explain, fix, lib, prompt, agents, doctor,
     version, help
@@ -411,3 +754,4 @@ EXAMPLE
 
     for i in range(10):
         print(i, fib(i))
+

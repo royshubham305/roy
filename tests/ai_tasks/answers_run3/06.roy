@@ -1,0 +1,9 @@
+def largest(a, b, c):
+    if a >= b and a >= c:
+        give back a
+    or if b >= c:
+        give back b
+    otherwise:
+        give back c
+
+say largest(4, 9, 2)

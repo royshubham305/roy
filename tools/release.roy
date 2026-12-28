@@ -1,0 +1,83 @@
+# release.roy: plain release notes from the unreleased changelog part.
+# It reads CHANGELOG.md, finds the first heading with Unreleased in
+# it, and prints only that section in plain words. It changes nothing
+# and it does not publish a release.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/release.roy
+#   roy run tools/release.roy -- CHANGELOG.md
+#   roy run tools/release.roy -- CHANGELOG.md "Roy next"
+
+set path to "CHANGELOG.md"
+set release_name to "Roy next release"
+if arg_count() > 0:
+    set path to arg(0)
+if arg_count() > 1:
+    set release_name to arg(1)
+
+if not file_exists(path):
+    say "no changelog file found at " + path
+    say "fix: pass the changelog file, for example roy run tools/release.roy -- CHANGELOG.md"
+    exit(5)
+
+def clean_line(line: str) -> str:
+    give back trim_start(trim_end(line))
+
+def heading_text(line: str) -> str:
+    set clean to clean_line(line)
+    while starts_with(clean, "#"):
+        set clean to clean_line(substr(clean, 1, len(clean) - 1))
+    give back clean
+
+def bullet_text(line: str) -> str:
+    set clean to clean_line(line)
+    if starts_with(clean, "- ") or starts_with(clean, "* "):
+        give back clean_line(substr(clean, 2, len(clean) - 2))
+    give back ""
+
+set body to read_file(path)
+set in_unreleased to False
+set found_unreleased to False
+set section_name to ""
+set changes to list()
+
+for line_value in lines(body):
+    set line to as_text(line_value)
+    set clean to clean_line(line)
+    if starts_with(clean, "##"):
+        set heading to heading_text(clean)
+        if contains(lower(heading), "unreleased") and not found_unreleased:
+            set in_unreleased to True
+            set found_unreleased to True
+            set section_name to heading
+        otherwise:
+            set in_unreleased to False
+    or if in_unreleased:
+        set bullet to bullet_text(clean)
+        if bullet != "":
+            push(changes, bullet)
+        or if clean != "" and len(changes) > 0:
+            set last to len(changes) - 1
+            set joined to as_text(changes[last]) + " " + clean
+            set changes[last] to box(joined)
+
+if not found_unreleased:
+    say "no unreleased section found in " + path
+    say "fix: add a heading like ## Unreleased, then bullet lines under it"
+    exit(4)
+
+if len(changes) == 0:
+    say "the unreleased section has no changes yet"
+    say "fix: add bullet lines under the unreleased heading"
+    exit(4)
+
+say release_name + " notes in plain words"
+say "  from: " + section_name
+say "  status: local work, not pushed and not in a download yet"
+say "  changes: " + to_text(len(changes))
+say ""
+say "What changed:"
+for change_value in changes:
+    say "  - " + as_text(change_value)
+say ""
+say "Before release: run the full checks, build every download, and verify each file."

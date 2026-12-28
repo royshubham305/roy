@@ -1,0 +1,4 @@
+import "lib/school.roy"
+set subjects to ["Maths", "English", "Science"]
+say to_int(attendance_percent(45, 50))
+say next_subject(subjects, 1)

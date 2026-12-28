@@ -1,0 +1,2 @@
+set parts to ["hello", "roy"]
+say join(parts, " ")

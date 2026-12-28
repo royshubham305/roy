@@ -1,0 +1,6 @@
+set lives to 3
+def lose():
+    change lives to lives - 1
+lose()
+lose()
+say lives

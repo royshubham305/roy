@@ -1,0 +1,232 @@
+# colour.roy: art and colour helpers in plain words, written in Roy.
+# Import with:  import "lib/colour.roy"
+# A colour is hex text like "#2563eb", or a plain name like "blue".
+# Mix, lighten, darken and check that words stay easy to read.
+
+def colour_names() -> val:
+    give back ["black", "white", "red", "green", "blue", "yellow", "orange", "purple", "pink", "grey", "teal", "cream", "navy", "maroon", "brown", "gold", "silver"]
+
+def name_to_hex(name: str) -> str:
+    set clean to lower(strip(name))
+    if clean == "black":
+        give back "#111111"
+    if clean == "white":
+        give back "#ffffff"
+    if clean == "red":
+        give back "#dc2626"
+    if clean == "green":
+        give back "#16a34a"
+    if clean == "blue":
+        give back "#2563eb"
+    if clean == "yellow":
+        give back "#facc15"
+    if clean == "orange":
+        give back "#ea580c"
+    if clean == "purple":
+        give back "#9333ea"
+    if clean == "pink":
+        give back "#ec4899"
+    if clean == "grey" or clean == "gray":
+        give back "#6b7280"
+    if clean == "teal":
+        give back "#0f766e"
+    if clean == "cream":
+        give back "#fff8ec"
+    if clean == "navy":
+        give back "#1e3a5f"
+    if clean == "maroon":
+        give back "#7f1d1d"
+    if clean == "brown":
+        give back "#92400e"
+    if clean == "gold":
+        give back "#d4af37"
+    if clean == "silver":
+        give back "#c0c0c0"
+    give back ""
+
+def hex_digit_value(letter: str) -> int:
+    set clean to lower(letter)
+    if clean >= "0" and clean <= "9":
+        give back parse_int(clean)
+    if clean == "a":
+        give back 10
+    if clean == "b":
+        give back 11
+    if clean == "c":
+        give back 12
+    if clean == "d":
+        give back 13
+    if clean == "e":
+        give back 14
+    if clean == "f":
+        give back 15
+    give back 0 - 1
+
+def clean_hex(colour: str) -> str:
+    set clean to lower(strip(colour))
+    set named to name_to_hex(clean)
+    if named != "":
+        give back named
+    if starts_with(clean, "#"):
+        set clean to substr(clean, 1, len(clean) - 1)
+    if len(clean) == 3:
+        set clean to clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2]
+    if len(clean) != 6:
+        give back ""
+    set i to 0
+    while i < 6:
+        if hex_digit_value(clean[i]) < 0:
+            give back ""
+        set i to i + 1
+    give back "#" + clean
+
+def is_colour(colour: str) -> bool:
+    give back clean_hex(colour) != ""
+
+def hex_part(colour: str, start: int) -> int:
+    set clean to clean_hex(colour)
+    if clean == "":
+        give back 0
+    give back hex_digit_value(clean[start]) * 16 + hex_digit_value(clean[start + 1])
+
+def hex_red(colour: str) -> int:
+    give back hex_part(colour, 1)
+
+def hex_green(colour: str) -> int:
+    give back hex_part(colour, 3)
+
+def hex_blue(colour: str) -> int:
+    give back hex_part(colour, 5)
+
+def clamp_colour_part(value: int) -> int:
+    if value < 0:
+        give back 0
+    if value > 255:
+        give back 255
+    give back value
+
+def hex_pair(value: int) -> str:
+    set digits to "0123456789abcdef"
+    set clean to clamp_colour_part(value)
+    give back digits[clean / 16] + digits[clean % 16]
+
+def rgb_to_hex(red: int, green: int, blue: int) -> str:
+    give back "#" + hex_pair(red) + hex_pair(green) + hex_pair(blue)
+
+def rgb_text(colour: str) -> str:
+    if not is_colour(colour):
+        give back "unknown colour"
+    give back "rgb(" + to_text(hex_red(colour)) + ", " + to_text(hex_green(colour)) + ", " + to_text(hex_blue(colour)) + ")"
+
+def mix_part(first: int, second: int, percent: float) -> int:
+    set clean_percent to percent
+    if clean_percent < 0.0:
+        set clean_percent to 0.0
+    if clean_percent > 100.0:
+        set clean_percent to 100.0
+    give back round(to_float(first) + (to_float(second - first) * clean_percent / 100.0))
+
+def mix_colours(first: str, second: str, percent: float) -> str:
+    if not is_colour(first) or not is_colour(second):
+        give back ""
+    give back rgb_to_hex(mix_part(hex_red(first), hex_red(second), percent), mix_part(hex_green(first), hex_green(second), percent), mix_part(hex_blue(first), hex_blue(second), percent))
+
+def lighten(colour: str, percent: float) -> str:
+    give back mix_colours(colour, "#ffffff", percent)
+
+def darken(colour: str, percent: float) -> str:
+    give back mix_colours(colour, "#000000", percent)
+
+def invert_colour(colour: str) -> str:
+    if not is_colour(colour):
+        give back ""
+    give back rgb_to_hex(255 - hex_red(colour), 255 - hex_green(colour), 255 - hex_blue(colour))
+
+def grey_colour(colour: str) -> str:
+    if not is_colour(colour):
+        give back ""
+    set grey to round(to_float(hex_red(colour)) * 0.299 + to_float(hex_green(colour)) * 0.587 + to_float(hex_blue(colour)) * 0.114)
+    give back rgb_to_hex(grey, grey, grey)
+
+def brightness(colour: str) -> float:
+    if not is_colour(colour):
+        give back 0.0
+    give back to_float(hex_red(colour)) * 0.299 + to_float(hex_green(colour)) * 0.587 + to_float(hex_blue(colour)) * 0.114
+
+def is_dark_colour(colour: str) -> bool:
+    give back is_colour(colour) and brightness(colour) < 128.0
+
+def is_light_colour(colour: str) -> bool:
+    give back is_colour(colour) and brightness(colour) >= 128.0
+
+def channel_light(value: int) -> float:
+    set part to to_float(value) / 255.0
+    if part <= 0.03928:
+        give back part / 12.92
+    give back pow((part + 0.055) / 1.055, 2.4)
+
+def colour_luminance(colour: str) -> float:
+    if not is_colour(colour):
+        give back 0.0
+    give back 0.2126 * channel_light(hex_red(colour)) + 0.7152 * channel_light(hex_green(colour)) + 0.0722 * channel_light(hex_blue(colour))
+
+def contrast_ratio(first: str, second: str) -> float:
+    if not is_colour(first) or not is_colour(second):
+        give back 0.0
+    set light_one to colour_luminance(first)
+    set light_two to colour_luminance(second)
+    if light_one < light_two:
+        set swap to light_one
+        set light_one to light_two
+        set light_two to swap
+    give back (light_one + 0.05) / (light_two + 0.05)
+
+def contrast_word(first: str, second: str) -> str:
+    set ratio to contrast_ratio(first, second)
+    if ratio >= 7.0:
+        give back "very easy to read"
+    if ratio >= 4.5:
+        give back "easy to read"
+    if ratio >= 3.0:
+        give back "only for big words"
+    if ratio > 0.0:
+        give back "hard to read"
+    give back "unknown colour"
+
+def best_text_colour(background: str) -> str:
+    if not is_colour(background):
+        give back ""
+    if contrast_ratio(background, "#111111") >= contrast_ratio(background, "#ffffff"):
+        give back "#111111"
+    give back "#ffffff"
+
+def complementary_colour(colour: str) -> str:
+    if not is_colour(colour):
+        give back ""
+    set red to hex_red(colour)
+    set green to hex_green(colour)
+    set blue to hex_blue(colour)
+    set high to red
+    if green > high:
+        set high to green
+    if blue > high:
+        set high to blue
+    set low to red
+    if green < low:
+        set low to green
+    if blue < low:
+        set low to blue
+    set total to high + low
+    give back rgb_to_hex(total - red, total - green, total - blue)
+
+def palette_text(colours: val) -> str:
+    if len(colours) == 0:
+        give back "no colours yet"
+    set parts to list()
+    for colour in colours:
+        set clean to clean_hex(as_text(colour))
+        if clean == "":
+            push(parts, "unknown")
+        otherwise:
+            push(parts, clean)
+    give back join(parts, ", ")

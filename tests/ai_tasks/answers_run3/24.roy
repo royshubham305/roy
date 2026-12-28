@@ -1,0 +1,2 @@
+set scores to {"maths": 90, "english": 80}
+say scores["maths"] + scores["english"]

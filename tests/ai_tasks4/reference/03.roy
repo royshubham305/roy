@@ -1,0 +1,4 @@
+import "lib/sport.roy"
+say format(batting_average(450, 10), "1 decimal")
+say format(strike_rate(50, 25), "1 decimal")
+say format(economy_rate(36, 24), "1 decimal")

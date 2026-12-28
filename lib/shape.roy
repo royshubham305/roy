@@ -1,0 +1,125 @@
+# shape.roy: shape and geometry helpers in plain words, in Roy.
+# Import with:  import "lib/shape.roy"
+# Area, perimeter, circle, triangle, rectangle, square and angles.
+# Sizes must be zero or more. A negative size stops with a promise.
+
+def square_area(side: float) -> float:
+    promise side >= 0.0
+    give back side * side
+
+def square_perimeter(side: float) -> float:
+    promise side >= 0.0
+    give back 4.0 * side
+
+def rectangle_area(length: float, width: float) -> float:
+    promise length >= 0.0
+    promise width >= 0.0
+    give back length * width
+
+def rectangle_perimeter(length: float, width: float) -> float:
+    promise length >= 0.0
+    promise width >= 0.0
+    give back 2.0 * (length + width)
+
+def triangle_area(base: float, height: float) -> float:
+    promise base >= 0.0
+    promise height >= 0.0
+    give back base * height / 2.0
+
+def triangle_perimeter(side_a: float, side_b: float, side_c: float) -> float:
+    promise side_a >= 0.0
+    promise side_b >= 0.0
+    promise side_c >= 0.0
+    give back side_a + side_b + side_c
+
+def circle_area(radius: float) -> float:
+    promise radius >= 0.0
+    give back 3.141592653589793 * radius * radius
+
+def circle_circumference(radius: float) -> float:
+    promise radius >= 0.0
+    give back 2.0 * 3.141592653589793 * radius
+
+def circle_diameter(radius: float) -> float:
+    promise radius >= 0.0
+    give back 2.0 * radius
+
+def radius_from_diameter(diameter: float) -> float:
+    promise diameter >= 0.0
+    give back diameter / 2.0
+
+def hypotenuse(side_a: float, side_b: float) -> float:
+    promise side_a >= 0.0
+    promise side_b >= 0.0
+    give back sqrt(side_a * side_a + side_b * side_b)
+
+def is_right_triangle(side_a: float, side_b: float, side_c: float) -> bool:
+    set longest to side_a
+    set other_a to side_b
+    set other_b to side_c
+    if side_b > longest:
+        set longest to side_b
+        set other_a to side_a
+        set other_b to side_c
+    if side_c > longest:
+        set longest to side_c
+        set other_a to side_a
+        set other_b to side_b
+    set gap to longest * longest - other_a * other_a - other_b * other_b
+    if gap < 0.0:
+        set gap to 0.0 - gap
+    give back gap < 0.000001
+
+def can_make_triangle(side_a: float, side_b: float, side_c: float) -> bool:
+    if side_a <= 0.0 or side_b <= 0.0 or side_c <= 0.0:
+        give back false
+    give back side_a + side_b > side_c and side_a + side_c > side_b and side_b + side_c > side_a
+
+def triangle_kind(side_a: float, side_b: float, side_c: float) -> str:
+    if not can_make_triangle(side_a, side_b, side_c):
+        give back "not a triangle"
+    if side_a == side_b and side_b == side_c:
+        give back "equilateral"
+    if side_a == side_b or side_b == side_c or side_a == side_c:
+        give back "isosceles"
+    give back "scalene"
+
+def angle_kind(degrees: float) -> str:
+    if degrees <= 0.0 or degrees >= 180.0:
+        give back "not a triangle angle"
+    if degrees < 90.0:
+        give back "acute"
+    if degrees == 90.0:
+        give back "right"
+    give back "obtuse"
+
+def third_angle(angle_a: float, angle_b: float) -> float:
+    promise angle_a > 0.0
+    promise angle_b > 0.0
+    promise angle_a + angle_b < 180.0
+    give back 180.0 - angle_a - angle_b
+
+def cube_volume(side: float) -> float:
+    promise side >= 0.0
+    give back side * side * side
+
+def box_volume(length: float, width: float, height: float) -> float:
+    promise length >= 0.0
+    promise width >= 0.0
+    promise height >= 0.0
+    give back length * width * height
+
+def shape_fact(name: str) -> str:
+    set word to lower(replace(name, " ", ""))
+    if word == "circle":
+        give back "A circle has no corners. Its area is pi times radius times radius."
+    if word == "triangle":
+        give back "The three angles of a triangle add up to 180 degrees."
+    if word == "square":
+        give back "A square has four equal sides and four right angles."
+    if word == "rectangle":
+        give back "A rectangle has four right angles and opposite sides equal."
+    give back "Roy does not know that shape yet. Try circle, triangle, square or rectangle."
+
+def area_text(area: float) -> str:
+    give back format(area, "2 decimals") + " square units"

@@ -1,0 +1,10 @@
+import "../main.roy"
+
+set labels to ["Maths", "English", "Science"]
+set values to [8, 6, 10]
+check(chart_total(values) == 24.0, "chart total")
+check(chart_average(values) == 8.0, "chart average")
+check(chart_average(list()) == 0.0, "chart average empty")
+check(chart_biggest_label(labels, values) == "Science", "chart biggest")
+check(contains(chart_bar_text(labels, values), "Science #################### 10"), "chart bar line")
+check(chart_bar_text(list(), list()) == "no chart numbers yet", "chart empty")

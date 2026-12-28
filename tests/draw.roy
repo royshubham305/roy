@@ -1,0 +1,52 @@
+# draw.roy - pictures in plain words, as SVG a browser can open.
+import "../lib/draw.roy"
+
+set empty to new_drawing(200, 100)
+set empty_svg to make_drawing(empty)
+check(starts_with(empty_svg, "<svg"), "empty drawing is svg")
+check(contains(empty_svg, "width=\"200\""), "empty drawing keeps its size")
+check(ends_with(empty_svg, "</svg>"), "empty drawing closes")
+
+set pic to new_drawing(400, 300)
+draw_background(pic, "cream")
+draw_circle(pic, 200, 110, 55, "gold")
+draw_circle(pic, 80.5, 60.25, 20, "#0f766e")
+draw_rectangle(pic, 150, 190, 100, 60, "teal")
+draw_triangle(pic, 140, 190, 260, 190, 200, 140, "maroon")
+draw_line(pic, 40, 280, 360, 280, "green")
+draw_text(pic, 200, 40, "My house & sun <3", "navy")
+set svg to make_drawing(pic)
+check(contains(svg, "#fff8ec"), "cream background")
+check(contains(svg, "<circle cx=\"200\" cy=\"110\" r=\"55\""), "whole numbers work for a circle")
+check(contains(svg, "cx=\"80.50\""), "decimal numbers work for a circle")
+check(contains(svg, "<rect x=\"150\""), "rectangle drawn")
+check(contains(svg, "<polygon points=\"140,190"), "triangle drawn")
+check(contains(svg, "<line x1=\"40\""), "line drawn")
+check(contains(svg, "My house &amp; sun &lt;3"), "text is escaped")
+check(contains(svg, "#1e3a5f"), "navy text colour")
+
+check(save_drawing(pic, "/tmp/roy-draw-test.svg") == 1, "save drawing")
+check(contains(read_file("/tmp/roy-draw-test.svg"), "My house"), "saved drawing reads back")
+
+def bad_colour() -> val:
+    set p to new_drawing(100, 100)
+    draw_circle(p, 50, 50, 10, "sparkly")
+    return box(0)
+
+set answer to attempt(bad_colour)
+check(not as_bool(answer["ok"]), "unknown colour is refused")
+check(contains(as_text(answer["error"]), "does not know the colour"), "unknown colour says so plainly")
+
+def bad_radius() -> val:
+    set p to new_drawing(100, 100)
+    draw_circle(p, 50, 50, 0 - 5, "red")
+    return box(0)
+
+set answer2 to attempt(bad_radius)
+check(not as_bool(answer2["ok"]), "negative radius is refused")
+
+def bad_size() -> val:
+    return new_drawing(0, 100)
+
+set answer3 to attempt(bad_size)
+check(not as_bool(answer3["ok"]), "zero width drawing is refused")

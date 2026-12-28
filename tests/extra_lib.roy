@@ -65,3 +65,28 @@ check(password_strength("Abcdefg1!") == 4, "strong password")
 check(is_strong_password("Abcdefg1") and not is_strong_password("abc"), "is_strong_password")
 
 say "extra lib ok"
+
+# ---- money and units ------------------------------------------------
+import "../lib/money.roy"
+check(rupees_to_paise(12.50) == 1250, "rupees to paise")
+check(rupees_to_paise(0.0) == 0, "zero rupees")
+check(rupees_to_paise(-1.25) == -125, "negative rupees")
+check(paise_to_rupees(1250) == 12.5, "paise to rupees")
+check(money_text(0) == "₹0.00", "money zero")
+check(money_text(5) == "₹0.05", "money small paise")
+check(money_text(12345678) == "₹1,23,456.78", "money indian grouping")
+check(money_text(-250) == "-₹2.50", "money negative")
+check(percent_of(10000, 10.0) == 1000, "percent of")
+check(percent_of(999, 10.0) == 100, "percent rounds half up")
+check(price_after_discount(10000, 25.0) == 7500, "discount price")
+check(price_after_discount(10000, 100.0) == 0, "full discount")
+check(price_with_tax(10000, 18.0) == 11800, "price with tax")
+check(tax_amount(0, 18.0) == 0, "tax on zero")
+set shares to split_bill(10000, 3)
+check(len(shares) == 3 and as_int(shares[0]) == 3334 and as_int(shares[2]) == 3333, "split bill remainder")
+check(len(split_bill(10000, 0)) == 0, "split bill nobody")
+check(share_each(10000, 4) == 2500, "share each")
+check(km_to_metres(1.5) == 1500.0 and metres_to_km(1500.0) == 1.5, "km and metres")
+check(kg_to_grams(2.0) == 2000.0 and grams_to_kg(500.0) == 0.5, "kg and grams")
+check(litres_to_ml(1.0) == 1000.0 and ml_to_litres(250.0) == 0.25, "litres and ml")
+say "money ok"

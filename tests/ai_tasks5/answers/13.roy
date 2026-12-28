@@ -1,0 +1,5 @@
+import "lib/puzzle.roy"
+
+say anagram_text("listen", "silent")
+say is_palindrome("racecar")
+say scramble_hint("planet")

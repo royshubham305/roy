@@ -1,0 +1,99 @@
+# explain.roy: a plain summary of a Roy file, written in Roy itself.
+# It counts lines, recipes, lists and website lines, then says
+# what the file holds in kind plain words.
+#
+# Run it with the Roy toolchain, inside the Roy folder:
+#   roy run tools/explain.roy -- examples/hello.roy
+# With no file named it explains examples/hello.roy.
+
+def recipe_name(line: str) -> str:
+    set rest to strip(substr(line, 4, len(line)))
+    set name to ""
+    set i to 0
+    while i < len(rest):
+        set ch to char_at(rest, i)
+        if contains("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_", ch):
+            set name to name + ch
+            set i to i + 1
+        else:
+            give back name
+    give back name
+
+def is_website_line(line: str) -> bool:
+    if starts_with(line, "create a website"):
+        give back true
+    if starts_with(line, "add a ") or starts_with(line, "add an "):
+        give back true
+    if starts_with(line, "make the ") or starts_with(line, "make it "):
+        give back true
+    if starts_with(line, "on the ") and ends_with(line, "page"):
+        give back true
+    if starts_with(line, "when someone clicks"):
+        give back true
+    if starts_with(line, "open the ") and ends_with(line, "page"):
+        give back true
+    if line == "start the website":
+        give back true
+    give back false
+
+set target to "examples/hello.roy"
+if arg_count() > 0:
+    set target to arg(0)
+
+if not file_exists(target):
+    say "I cannot find " + target
+    say "fix: name a Roy file that exists, like examples/hello.roy"
+    exit(5)
+
+set all_lines to read_lines(target)
+set code_lines to 0
+set comment_lines to 0
+set blank_lines to 0
+set recipes to list()
+set list_count to 0
+set website_lines to 0
+set say_lines to 0
+set import_lines to 0
+set promise_lines to 0
+set change_lines to 0
+
+for raw in all_lines:
+    set line to strip(as_text(raw))
+    if line == "":
+        set blank_lines to blank_lines + 1
+    else:
+        if starts_with(line, "#"):
+            set comment_lines to comment_lines + 1
+        else:
+            set code_lines to code_lines + 1
+            if starts_with(line, "def "):
+                push(recipes, recipe_name(line))
+            if contains(line, " to [") or contains(line, "= ["):
+                set list_count to list_count + 1
+            if is_website_line(line):
+                set website_lines to website_lines + 1
+            if starts_with(line, "say ") or line == "say":
+                set say_lines to say_lines + 1
+            if starts_with(line, "import "):
+                set import_lines to import_lines + 1
+            if starts_with(line, "promise "):
+                set promise_lines to promise_lines + 1
+            if starts_with(line, "change "):
+                set change_lines to change_lines + 1
+
+say target + ", in plain words:"
+say "  " + to_text(len(all_lines)) + " lines in all, " + to_text(code_lines) + " lines of code, " + to_text(comment_lines) + " comment lines, " + to_text(blank_lines) + " blank lines"
+if len(recipes) == 0:
+    say "  no recipes yet"
+else:
+    say "  " + to_text(len(recipes)) + " recipes: " + join(recipes, ", ")
+say "  " + to_text(list_count) + " lists made with square brackets"
+say "  " + to_text(website_lines) + " website lines"
+say "  " + to_text(say_lines) + " say lines, " + to_text(import_lines) + " imports, " + to_text(promise_lines) + " promises, " + to_text(change_lines) + " change lines"
+if website_lines > 0:
+    say "  this file describes a website in plain words"
+else:
+    if len(recipes) > 0:
+        say "  this file teaches the computer new recipes"
+    else:
+        say "  this file is a short program that runs top to bottom"

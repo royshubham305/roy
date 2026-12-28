@@ -1,0 +1,6 @@
+[package]
+name = "gamehelpers"
+version = "0.1.0"
+description = "dice coin and score helpers for beginners"
+
+[dependencies]

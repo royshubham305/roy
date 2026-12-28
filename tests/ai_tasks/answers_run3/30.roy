@@ -1,0 +1,4 @@
+set i to 10
+while i >= 6:
+    say i
+    i = i - 1

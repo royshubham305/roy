@@ -1,0 +1,6 @@
+import "lib/home.roy"
+prices = [120, 45, 300]
+total = shopping_total(prices)
+say total
+say budget_message(1000, total)
+say saving_goal_message(800, 1000)

@@ -1,0 +1,10 @@
+set word to "level"
+set reversed_word to ""
+set i to len(word) - 1
+while i >= 0:
+    reversed_word = reversed_word + char_at(word, i)
+    i = i - 1
+if reversed_word == word:
+    say "yes"
+otherwise:
+    say "no"

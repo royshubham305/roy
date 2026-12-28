@@ -1,0 +1,14 @@
+# Places in plain words, from numbers you give Roy.
+# This is not a live map.
+import "../lib/place.roy"
+
+set home to make_place("Home", 22.72, 75.86)
+set school to make_place("School", 22.73, 75.87)
+set park to make_place("Park", 22.71, 75.85)
+set places to [home, school, park]
+say place_text(home)
+say direction_text(home, school)
+say direction_text(home, park)
+say nearby_text(home, places, 2.0)
+say "Nearest:", place_name(nearest_place(home, places))
+say "Walking minutes:", format(journey_minutes(home, school, 5.0), "1 decimal")

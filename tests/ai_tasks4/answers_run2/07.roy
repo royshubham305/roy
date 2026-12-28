@@ -1,0 +1,4 @@
+import "lib/music.roy"
+say notes_text(major_scale("C"))
+say chord_text("A", "minor")
+say transpose_note("C", 4)

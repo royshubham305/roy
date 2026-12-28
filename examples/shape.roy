@@ -1,0 +1,8 @@
+# Shapes in plain words: area, perimeter, circle and triangle.
+import "../lib/shape.roy"
+
+say "A square side 5 has area", square_area(5)
+say "A rectangle 4 by 3 has perimeter", rectangle_perimeter(4, 3)
+say "A circle radius 7 has area", format(circle_area(7), "2 decimals")
+say "Sides 3, 4, 5 make a", triangle_kind(3, 4, 5), "triangle"
+say shape_fact("triangle")

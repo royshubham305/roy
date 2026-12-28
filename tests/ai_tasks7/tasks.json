@@ -1,0 +1,140 @@
+[
+ {
+  "id": "01",
+  "kind": "run",
+  "task": "Import lib/study.roy. Print revision plan text for subjects Maths and Science over 4 days, topics per day for 10 topics in 3 days, and pomodoro rounds for 60 total minutes, 25 focus, 5 break.",
+  "expect": "Day 1: Maths\nDay 2: Science\nDay 3: Maths\nDay 4: Science\n4\n2\n"
+ },
+ {
+  "id": "02",
+  "kind": "run",
+  "task": "Import lib/study.roy. Print pomodoro plan text for 2 rounds, 25 focus, 5 break. Print exam countdown text for 1 day left and study streak text for 3 days.",
+  "expect": "Round 1: study 25 minutes, then rest 5 minutes\nRound 2: study 25 minutes\nexam is tomorrow, revise lightly and sleep early\n3 days in a row, keep going\n"
+ },
+ {
+  "id": "03",
+  "kind": "run",
+  "task": "Import lib/study.roy. Make flashcards for capital of Bihar answer Patna and 2 plus 2 answer 4. Print whether first answer right for patna with spaces, mark first known true, print flashcards left and next flashcard front.",
+  "expect": "true\n1\n2 plus 2\n"
+ },
+ {
+  "id": "04",
+  "kind": "run",
+  "task": "Import lib/party.roy. Print party days until from 2026,12,28 to 2027,1,1, birthday party days left from 2026,12,28 to birth month 1 day 5, and age turning on birthday for birth year 2012 in 2027.",
+  "expect": "4\n8\n15\n"
+ },
+ {
+  "id": "05",
+  "kind": "run",
+  "task": "Import lib/party.roy. Make guests Asha coming, Ravi waiting, Meera coming. Print coming guest count, waiting guest count, and guest names text for coming.",
+  "expect": "2\n1\nAsha, Meera\n"
+ },
+ {
+  "id": "06",
+  "kind": "run",
+  "task": "Import lib/party.roy. Print party budget left for budget 1000 costs 200 and 300, party budget message for same, party cost per guest for 900 and 3 guests, cakes needed for 25 guests and 12 slices each.",
+  "expect": "500\n500 rupees left in the party budget\n300\n3\n"
+ },
+ {
+  "id": "07",
+  "kind": "contains",
+  "task": "Import lib/party.roy. Print party invite text host Asha, event birthday party, date Sunday, place home. Print party plan text event birthday, 4 days left, guests Asha coming and Ravi waiting, budget 1000, costs 200 and 300.",
+  "contains": [
+   "Asha invites you",
+   "birthday",
+   "Sunday",
+   "home"
+  ]
+ },
+ {
+  "id": "08",
+  "kind": "run",
+  "task": "Import lib/india.roy. Print capital of Bihar, capital of Keralam, and state for capital Patna.",
+  "expect": "Patna\nThiruvananthapuram\nBihar\n"
+ },
+ {
+  "id": "09",
+  "kind": "run",
+  "task": "Import lib/india.roy. Print India state count, union territory count, scheduled language count, and whether Maithili is a scheduled language.",
+  "expect": "28\n8\n22\ntrue\n"
+ },
+ {
+  "id": "10",
+  "kind": "contains",
+  "task": "Import lib/india.roy. Print capital note for Jammu and Kashmir and India language note.",
+  "contains": [
+   "Srinagar",
+   "Jammu",
+   "no national language",
+   "22 scheduled languages"
+  ]
+ },
+ {
+  "id": "11",
+  "kind": "run",
+  "task": "Import lib/space.roy. Print planet gravity Mars with 1 decimal, planet day hours Jupiter with 1 decimal, planet year days Mars with 1 decimal.",
+  "expect": "3.7\n9.9\n687.0\n"
+ },
+ {
+  "id": "12",
+  "kind": "run",
+  "task": "Import lib/space.roy. Print planet distance AU Earth with 1 decimal, weight on planet newtons for 10.0 kg on Mars with 1 decimal, age on planet for 12.0 Earth years on Mars with 1 decimal.",
+  "expect": "1.0\n37.0\n6.4\n"
+ },
+ {
+  "id": "13",
+  "kind": "contains",
+  "task": "Import lib/space.roy. Print whether Pluto is a planet, planet summary for Mars, and planet fact for Saturn.",
+  "contains": [
+   "false",
+   "Mars is planet 4",
+   "687.0",
+   "Saturn has wide rings"
+  ]
+ },
+ {
+  "id": "14",
+  "kind": "run",
+  "task": "Import lib/cook.roy. Print scale amount 200.0 from 4 servings to 6 with 1 decimal, flour cups to grams for 2.0 with 1 decimal, cups to ml for 2.0 with 1 decimal.",
+  "expect": "300.0\n240.0\n480.0\n"
+ },
+ {
+  "id": "15",
+  "kind": "run",
+  "task": "Import lib/cook.roy. Print oven fahrenheit for 180.0 with 1 decimal, gas mark for 180.0, cook minutes text for 90.",
+  "expect": "356.0\ngas mark 4\n1 hour 30 minutes\n"
+ },
+ {
+  "id": "16",
+  "kind": "run",
+  "task": "Import lib/cook.roy. Print ingredient text for milk amount 1.5 unit cups, dough water percent for 350.0 and 500.0 with 1 decimal, tablespoons to ml for 2.0 with 1 decimal.",
+  "expect": "1.5 cups milk\n70.0\n30.0\n"
+ },
+ {
+  "id": "17",
+  "kind": "run",
+  "task": "Import lib/shape.roy. Print square area side 5, rectangle area 4 by 3, triangle area base 10 height 4, each with 1 decimal.",
+  "expect": "25.0\n12.0\n20.0\n"
+ },
+ {
+  "id": "18",
+  "kind": "run",
+  "task": "Import lib/shape.roy. Print circle area radius 1 with 2 decimals, circle circumference radius 1 with 2 decimals, hypotenuse 3 and 4 with 1 decimal.",
+  "expect": "3.14\n6.28\n5.0\n"
+ },
+ {
+  "id": "19",
+  "kind": "run",
+  "task": "Import lib/shape.roy. Print triangle kind 5,5,5, angle kind 90, third angle 50 and 60 with 1 decimal, whether can make triangle 1,2,10.",
+  "expect": "equilateral\nright\n70.0\nfalse\n"
+ },
+ {
+  "id": "20",
+  "kind": "contains",
+  "task": "Import lib/shape.roy and lib/study.roy. Print shape fact for triangle, area text for 12, and confidence message for 3 known of 4.",
+  "contains": [
+   "triangle",
+   "12.00 square units"
+  ]
+ }
+]

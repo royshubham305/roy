@@ -1,0 +1,64 @@
+# doctor.roy: plain health report for a Roy folder, written in Roy.
+# It checks the Roy version line and the folders a healthy Roy
+# project has, then says plainly what looks fine and what is missing.
+#
+# Run it with the Roy toolchain, inside the Roy folder:
+#   roy run tools/doctor.roy
+#   roy run tools/doctor.roy -- path/to/folder
+# Set ROY to choose the toolchain command, for example
+# ROY="python3 roy.py". With no ROY set it uses python3 roy.py
+# when roy.py sits in this folder, else the roy command.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+set roy_cmd to env_var("ROY")
+if roy_cmd == "":
+    if file_exists(root + "/roy.py"):
+        set roy_cmd to "python3 " + root + "/roy.py"
+    else:
+        set roy_cmd to "roy"
+
+set problems to 0
+say "Roy doctor"
+set answer to run_command(roy_cmd + " --version < /dev/null")
+set version_text to strip(as_text(answer["out"]) + as_text(answer["err"]))
+if as_int(answer["code"]) == 0 and version_text != "":
+    say "ok   version: " + version_text
+else:
+    say "FAIL version: the roy command did not answer"
+    say "  fix: run this inside the Roy folder, or set ROY to your roy command"
+    set problems to problems + 1
+
+set folders to ["lib", "tools", "examples", "tests"]
+for folder_value in folders:
+    set folder to as_text(folder_value)
+    set path to root + "/" + folder
+    if is_dir(path):
+        set count to 0
+        for name in list_dir(path):
+            if ends_with(as_text(name), ".roy"):
+                set count to count + 1
+        say "ok   " + folder + ": " + to_text(count) + " Roy files"
+        if count == 0:
+            say "FAIL " + folder + ": folder is here but holds no Roy files"
+            set problems to problems + 1
+    else:
+        say "FAIL " + folder + ": folder is missing"
+        say "  fix: run this inside the Roy folder, the one holding roy.py"
+        set problems to problems + 1
+
+if file_exists(root + "/skills/roy/SKILL.md"):
+    say "ok   agent skill: skills/roy/SKILL.md"
+else:
+    say "FAIL agent skill: skills/roy/SKILL.md is missing"
+    say "  fix: the skill file teaches an AI the whole language, restore it"
+    set problems to problems + 1
+
+say ""
+if problems == 0:
+    say "Roy looks healthy here"
+else:
+    say to_text(problems) + " problems found, each fix line says how"
+    exit(4)

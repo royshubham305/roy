@@ -1,0 +1,4 @@
+def double(n):
+    promise n >= 0
+    give back n * 2
+say double(21)

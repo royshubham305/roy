@@ -1,0 +1,7 @@
+def make_error() -> val:
+    fail("too small")
+    return box(0)
+def try_it() -> val:
+    return make_error()
+set result to attempt(try_it)
+say as_text(result["error"])

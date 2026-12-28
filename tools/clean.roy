@@ -1,0 +1,115 @@
+# clean.roy: lists build junk it would remove, dry run only.
+# Written in Roy itself. It never deletes anything, ever.
+# It only reads folder names and file sizes and reports.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/clean.roy
+#   roy run tools/clean.roy -- path/to/folder
+#
+# Junk means build folders, cache folders and generated files
+# that a fresh build makes again. Your own files are never listed.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set junk_paths to list()
+set junk_sizes to list()
+set total_bytes to 0
+
+def junk_folder(folder_name: str) -> bool:
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == ".pytest_cache":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "dist":
+        give back true
+    if folder_name == "out":
+        give back true
+    if folder_name == "target":
+        give back true
+    give back false
+
+def junk_file(file_name: str) -> bool:
+    if ends_with(file_name, ".pyc"):
+        give back true
+    if ends_with(file_name, ".o"):
+        give back true
+    if ends_with(file_name, ".obj"):
+        give back true
+    if ends_with(file_name, ".class"):
+        give back true
+    if ends_with(file_name, ".log"):
+        give back true
+    if ends_with(file_name, ".tmp"):
+        give back true
+    if file_name == ".DS_Store":
+        give back true
+    if file_name == "Thumbs.db":
+        give back true
+    give back false
+
+def folder_bytes(path: str) -> int:
+    set total to 0
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            set total to total + folder_bytes(child)
+        otherwise:
+            set size to file_size(child)
+            if size > 0:
+                set total to total + size
+    give back total
+
+def note_junk(path: str, size: int):
+    push(junk_paths, path)
+    push(junk_sizes, size)
+    change total_bytes to total_bytes + size
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if junk_folder(name):
+                note_junk(child, folder_bytes(child))
+            otherwise:
+                if not starts_with(name, "."):
+                    scan_folder(child)
+        otherwise:
+            if junk_file(name):
+                set size to file_size(child)
+                if size < 0:
+                    set size to 0
+                note_junk(child, size)
+
+def size_words(bytes: int) -> str:
+    if bytes < 1024:
+        give back to_text(bytes) + " B"
+    if bytes < 1048576:
+        give back format(to_float(bytes) / 1024.0, "1 decimals") + " KB"
+    give back format(to_float(bytes) / 1048576.0, "1 decimals") + " MB"
+
+scan_folder(root)
+
+say "Clean report for " + root + " (dry run, nothing deleted)"
+if len(junk_paths) == 0:
+    say "No build junk found. This folder is already clean."
+otherwise:
+    say "Would remove:"
+    set i to 0
+    while i < len(junk_paths):
+        say "  " + size_words(as_int(junk_sizes[i])) + "  " + as_text(junk_paths[i])
+        set i to i + 1
+    say "Junk found: " + to_text(len(junk_paths)) + " items, " + size_words(total_bytes) + " in total"
+say "This was a dry run. Nothing was deleted."

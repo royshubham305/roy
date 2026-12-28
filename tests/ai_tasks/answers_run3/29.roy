@@ -1,0 +1,2 @@
+set numbers_list to [7, 3, 9, 3]
+say min_of(numbers_list)

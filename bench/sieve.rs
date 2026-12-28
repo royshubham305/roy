@@ -1,0 +1,1 @@
+fn main() { let n = 3000000usize; let mut flags = vec![0i64; n + 1]; let mut count = 0i64; for i in 2..=n { if flags[i] == 0 { count += 1; let mut j = i * i; while j <= n { flags[j] = 1; j += i; } } } println!("{}", count); }

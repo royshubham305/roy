@@ -1,0 +1,4 @@
+import "lib/science.roy"
+
+say format(light_travel_seconds(299792.458), "%.1f")
+say science_fact("sun")

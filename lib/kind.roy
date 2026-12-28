@@ -1,0 +1,125 @@
+# kind.roy: kindness and feelings helpers in plain words, written in Roy.
+# Import with:  import "lib/kind.roy"
+# Gratitude, mood words and slow breathing lines for a friendly program.
+# These helpers are for kind words only. They do not diagnose, treat or
+# replace a trusted person, a doctor or any other real help.
+
+def clean_name(name: str) -> str:
+    set cleaned to strip(name)
+    if cleaned == "":
+        give back "friend"
+    give back cleaned
+
+def gratitude_line(name: str, thing: str) -> str:
+    set cleaned_thing to strip(thing)
+    if cleaned_thing == "":
+        give back "Thank you, " + clean_name(name) + "."
+    give back "Thank you, " + clean_name(name) + ", for " + cleaned_thing + "."
+
+def thank_you_note(name: str, thing: str) -> str:
+    give back gratitude_line(name, thing) + " I noticed it, and it helped my day."
+
+def gratitude_list(things: val) -> str:
+    if len(things) == 0:
+        give back "No good things written yet. One small thing is enough to start."
+    set out to "Good things I noticed:"
+    set i to 0
+    while i < len(things):
+        set out to out + "\n" + to_text(i + 1) + ". " + as_text(things[i])
+        set i to i + 1
+    give back out
+
+def three_good_things(first: str, second: str, third: str) -> str:
+    set things to list()
+    if strip(first) != "":
+        push(things, strip(first))
+    if strip(second) != "":
+        push(things, strip(second))
+    if strip(third) != "":
+        push(things, strip(third))
+    give back gratitude_list(things)
+
+def compliment_for(name: str, quality: str) -> str:
+    set cleaned_quality to strip(quality)
+    if cleaned_quality == "":
+        give back clean_name(name) + ", you did something kind today."
+    give back clean_name(name) + ", I like how " + cleaned_quality + " you are."
+
+def encouragement_for(name: str) -> str:
+    give back clean_name(name) + ", one small step is still a step. You can try the next one."
+
+def self_kind_line() -> str:
+    give back "I can be patient with myself while I learn."
+
+def sorry_note(name: str, thing: str) -> str:
+    set cleaned_thing to strip(thing)
+    if cleaned_thing == "":
+        give back "Sorry, " + clean_name(name) + ". I will try to do better."
+    give back "Sorry, " + clean_name(name) + ", for " + cleaned_thing + ". I will try to do better."
+
+def help_offer(name: str, task: str) -> str:
+    set cleaned_task to strip(task)
+    if cleaned_task == "":
+        give back clean_name(name) + ", would you like some help?"
+    give back clean_name(name) + ", would you like help with " + cleaned_task + "?"
+
+def feeling_words() -> val:
+    give back ["calm", "happy", "proud", "tired", "sad", "angry", "worried", "lonely", "excited", "quiet"]
+
+def is_feeling_word(word: str) -> bool:
+    set wanted to lower(strip(word))
+    for feeling in feeling_words():
+        if as_text(feeling) == wanted:
+            give back true
+    give back false
+
+def mood_word(score: int) -> str:
+    if score <= 1:
+        give back "very low"
+    if score == 2:
+        give back "low"
+    if score == 3:
+        give back "okay"
+    if score == 4:
+        give back "good"
+    give back "great"
+
+def mood_message(mood: str) -> str:
+    set cleaned to lower(strip(mood))
+    if cleaned == "happy" or cleaned == "excited" or cleaned == "proud":
+        give back "That sounds bright. You can share the good news with someone you trust."
+    if cleaned == "calm" or cleaned == "quiet" or cleaned == "okay" or cleaned == "good" or cleaned == "great":
+        give back "That sounds steady. A kind note or a short walk can keep the day gentle."
+    if cleaned == "tired":
+        give back "Rest can help. Drink some water and take a small break if you can."
+    if cleaned == "sad" or cleaned == "lonely" or cleaned == "worried" or cleaned == "angry" or cleaned == "low" or cleaned == "very low":
+        give back "That sounds hard. Please tell a trusted adult or a person you trust, especially if you feel unsafe."
+    give back "Thank you for naming the feeling. You can also pick calm, happy, tired, sad, angry, worried, lonely, excited, proud or quiet."
+
+def breathing_steps() -> str:
+    give back "Sit comfortably. Breathe in slowly while you count to 4. Breathe out slowly while you count to 4. Rest for one normal breath."
+
+def breathing_plan(rounds: int) -> str:
+    if rounds < 1:
+        set rounds to 1
+    if rounds > 10:
+        set rounds to 10
+    set out to "Slow breathing, " + to_text(rounds) + " rounds:"
+    set i to 1
+    while i <= rounds:
+        set out to out + "\nRound " + to_text(i) + ": breathe in for 4, breathe out for 4."
+        set i to i + 1
+    set out to out + "\nStop if you feel dizzy, and breathe normally."
+    give back out
+
+def pause_message(seconds: int) -> str:
+    if seconds < 1:
+        set seconds to 1
+    give back "Pause for " + to_text(seconds) + " seconds. Look away from the screen, relax your shoulders, then choose one small next step."
+
+def kind_act_idea(day_number: int) -> str:
+    set ideas to ["Thank someone for one small thing.", "Share a kind note with a friend.", "Help tidy one small place.", "Ask someone how their day is going.", "Leave a kind message for your future self.", "Offer help before someone has to ask.", "Notice one good thing and write it down."]
+    set index to day_number % len(ideas)
+    if index < 0:
+        set index to 0 - index
+    give back as_text(ideas[index])

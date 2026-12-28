@@ -1,0 +1,128 @@
+# travel.roy: travel helpers in plain words, written in Roy.
+# Import with:  import "lib/travel.roy"
+# Distance, time, speed, fuel cost and a packing list,
+# so a trip program is a few readable lines.
+
+def trip_time_hours(distance_km: float, speed_kmh: float) -> float:
+    promise speed_kmh > 0.0
+    promise distance_km >= 0.0
+    give back distance_km / speed_kmh
+
+def trip_distance_km(speed_kmh: float, hours: float) -> float:
+    promise speed_kmh >= 0.0
+    promise hours >= 0.0
+    give back speed_kmh * hours
+
+def average_speed_kmh(distance_km: float, hours: float) -> float:
+    promise hours > 0.0
+    promise distance_km >= 0.0
+    give back distance_km / hours
+
+def trip_time_text(hours: float) -> str:
+    if hours < 0.0:
+        give back "no time yet"
+    set total_minutes to to_int(hours * 60.0 + 0.5)
+    set whole_hours to total_minutes // 60
+    set minutes to total_minutes % 60
+    if whole_hours == 0:
+        if minutes == 1:
+            give back "1 minute"
+        give back to_text(minutes) + " minutes"
+    if minutes == 0:
+        if whole_hours == 1:
+            give back "1 hour"
+        give back to_text(whole_hours) + " hours"
+    set hour_word to "hours"
+    if whole_hours == 1:
+        set hour_word to "hour"
+    set minute_word to "minutes"
+    if minutes == 1:
+        set minute_word to "minute"
+    give back to_text(whole_hours) + " " + hour_word + " " + to_text(minutes) + " " + minute_word
+
+def distance_text(distance_km: float) -> str:
+    if distance_km < 0.0:
+        give back "no distance yet"
+    if distance_km < 1.0:
+        give back to_text(to_int(distance_km * 1000.0 + 0.5)) + " metres"
+    give back format(distance_km, "1 decimal") + " km"
+
+def speed_message(speed_kmh: float) -> str:
+    if speed_kmh <= 0.0:
+        give back "not moving yet"
+    if speed_kmh <= 6.0:
+        give back "walking speed"
+    if speed_kmh <= 25.0:
+        give back "cycling speed"
+    if speed_kmh <= 60.0:
+        give back "city driving speed"
+    give back "highway speed, drive safely"
+
+def fuel_needed_litres(distance_km: float, km_per_litre: float) -> float:
+    promise km_per_litre > 0.0
+    promise distance_km >= 0.0
+    give back distance_km / km_per_litre
+
+def fuel_cost_paise(distance_km: float, km_per_litre: float, price_paise_per_litre: int) -> int:
+    promise price_paise_per_litre >= 0
+    set litres to fuel_needed_litres(distance_km, km_per_litre)
+    give back to_int(litres * to_float(price_paise_per_litre) + 0.5)
+
+def cost_per_person_paise(total_paise: int, people: int) -> int:
+    promise people > 0
+    promise total_paise >= 0
+    give back to_int(to_float(total_paise) / to_float(people) + 0.5)
+
+def trip_cost_text(distance_km: float, km_per_litre: float, price_paise_per_litre: int, people: int) -> str:
+    set total to fuel_cost_paise(distance_km, km_per_litre, price_paise_per_litre)
+    set share to cost_per_person_paise(total, people)
+    give back "fuel " + format(to_float(total) / 100.0, "rupees") + ", each person " + format(to_float(share) / 100.0, "rupees")
+
+def packing_list(days: int, rainy: bool) -> val:
+    promise days >= 1
+    set items to ["ticket", "water bottle", "phone charger", "toothbrush"]
+    if days >= 2:
+        push(items, "extra clothes")
+    if days >= 4:
+        push(items, "soap and towel")
+    if rainy:
+        push(items, "umbrella")
+    push(items, "snacks")
+    give back box(items)
+
+def packing_text(items: val) -> str:
+    if len(items) == 0:
+        give back "nothing to pack yet"
+    set lines_out to "Pack these:"
+    set count_no to 1
+    for item in items:
+        set lines_out to lines_out + "\n" + to_text(count_no) + ". " + as_text(item)
+        set count_no to count_no + 1
+    give back lines_out
+
+def make_packing_item(name: str) -> val:
+    promise name is not empty
+    set item to dict()
+    set item["name"] to name
+    set item["packed"] to False
+    give back box(item)
+
+def pack_item(item: val) -> val:
+    set item["packed"] to True
+    give back item
+
+def packing_left(items: val) -> int:
+    set left to 0
+    for item in items:
+        if not as_bool(item["packed"]):
+            set left to left + 1
+    give back left
+
+def packing_message(items: val) -> str:
+    if len(items) == 0:
+        give back "nothing to pack yet"
+    if packing_left(items) == 0:
+        give back "all packed, have a good trip"
+    if packing_left(items) == 1:
+        give back "1 thing still to pack"
+    give back to_text(packing_left(items)) + " things still to pack"

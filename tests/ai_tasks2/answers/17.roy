@@ -1,0 +1,7 @@
+def try_divide() -> val:
+    set a to 10
+    set b to 0
+    return box(a / b)
+set result to attempt(try_divide)
+if result["ok"] == false:
+    say "caught"

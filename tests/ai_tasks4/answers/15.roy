@@ -1,0 +1,4 @@
+import "lib/home.roy"
+say reminder_text("buy milk", "Saturday")
+say birthday_message("Asha", 9)
+say shopping_list_text(["rice", "milk", "apples"])

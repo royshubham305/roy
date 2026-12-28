@@ -1,0 +1,152 @@
+[
+ {
+  "id": "01",
+  "kind": "run",
+  "task": "Import lib/story.roy. For the story \"The brave girl ran home. She smiled.\" print the word count, then print the reading time text.",
+  "expect": "7\nabout 1 minute to read\n"
+ },
+ {
+  "id": "02",
+  "kind": "run",
+  "task": "Import lib/story.roy. Print the title case of \"the brave girl\", then print the slug text of \"My First Story!\".",
+  "expect": "The Brave Girl\nmy-first-story\n"
+ },
+ {
+  "id": "03",
+  "kind": "run",
+  "task": "Import lib/story.roy. Print count_text for 3 stories, then print the sentiment text of \"I am happy and glad today\".",
+  "expect": "3 stories\nmostly happy\n"
+ },
+ {
+  "id": "04",
+  "kind": "run",
+  "task": "Import lib/school.roy. Marks are 72, 85, 64 out of 100 each. Print the total marks as a whole number, then print the grade for the marks percentage.",
+  "expect": "221\nB\n"
+ },
+ {
+  "id": "05",
+  "kind": "run",
+  "task": "Import lib/school.roy. Subjects are Maths, English, Science. Print the attendance percent for 45 present days of 50 as a whole number, then print the next subject after 1 finished period.",
+  "expect": "90\nEnglish\n"
+ },
+ {
+  "id": "06",
+  "kind": "run",
+  "task": "Import lib/school.roy. Given answers are New Delhi, 4, blue. Correct answers are new delhi, 4, green. Print the quiz score, then print the quiz message for that score out of 3.",
+  "expect": "2\ngood try, practise the tricky ones\n"
+ },
+ {
+  "id": "07",
+  "kind": "run",
+  "task": "Import lib/money.roy. A price is 499 rupees. Print the money text after a 20 percent discount, then print the money text with 18 percent tax added to the full price.",
+  "expect": "₹399.20\n₹588.82\n"
+ },
+ {
+  "id": "08",
+  "kind": "run",
+  "task": "Import lib/money.roy. Split a 300 rupee bill between 3 people. Print the first share as money text.",
+  "expect": "₹100.00\n"
+ },
+ {
+  "id": "09",
+  "kind": "run",
+  "task": "Import lib/game.roy. Make a scoreboard, add 10 points for Asha and 6 points for Ravi, then print the winner.",
+  "expect": "Asha\n"
+ },
+ {
+  "id": "10",
+  "kind": "run",
+  "task": "Import lib/game.roy. Seed the random numbers with 42, roll a six sided dice and print it. Then shuffle a deck, deal one card, print the card, print its value, and print how many cards are left in the deck.",
+  "expect": "5\n8 of hearts\n8\n51\n"
+ },
+ {
+  "id": "11",
+  "kind": "contains",
+  "task": "Import lib/draw.roy. Make a drawing 400 wide and 300 high with a cream background, a gold circle in the middle, and the text My house in navy. Print the drawing SVG text.",
+  "contains": [
+   "<svg",
+   "<circle",
+   "My house"
+  ]
+ },
+ {
+  "id": "12",
+  "kind": "contains",
+  "task": "Import lib/draw.roy. Make a drawing 200 wide and 200 high with a teal rectangle and a maroon triangle. Print the drawing SVG text.",
+  "contains": [
+   "<svg",
+   "<rect",
+   "<polygon",
+   "</svg>"
+  ]
+ },
+ {
+  "id": "13",
+  "kind": "contains",
+  "task": "Import lib/charts.roy. Make a bar chart of marks 72, 85, 64 with title My marks and print the chart.",
+  "contains": [
+   "<svg",
+   "My marks",
+   ">85<",
+   "</svg>"
+  ]
+ },
+ {
+  "id": "14",
+  "kind": "contains",
+  "task": "Import lib/charts.roy. Make a line chart of steps 3000, 5000, 6500 with title My steps and print the chart.",
+  "contains": [
+   "<polyline",
+   "My steps",
+   ">6500<"
+  ]
+ },
+ {
+  "id": "15",
+  "kind": "website",
+  "task": "Write a website program called MySite with a homepage heading Welcome, a paragraph I build things, a photo me.jpg saying A photo of me, cream background and navy text, then a contact page with heading Contact me. Start the website.",
+  "contains": [
+   "Welcome",
+   "me.jpg",
+   "Contact me"
+  ],
+  "source_contains": [
+   "cream",
+   "navy"
+  ]
+ },
+ {
+  "id": "16",
+  "kind": "website",
+  "task": "Write a website program called MyShop with a homepage heading My shop, a card Cake, Fresh cakes every day, then a contact page with heading Order and a contact form to me@example.com. Start the website.",
+  "contains": [
+   "My shop",
+   "Cake",
+   "me@example.com"
+  ]
+ },
+ {
+  "id": "17",
+  "kind": "run",
+  "task": "Import lib/health.roy. Print the water message for 4 glasses done of an 8 glass goal, then print how many glasses are left.",
+  "expect": "halfway to your water goal, keep sipping\n4\n"
+ },
+ {
+  "id": "18",
+  "kind": "run",
+  "task": "Import lib/health.roy. Print the BMI text for 70.0 kg and 1.75 m, then print the steps message for 6500 steps.",
+  "expect": "BMI 22.9, just a number, not medical advice\ngood walking today\n"
+ },
+ {
+  "id": "19",
+  "kind": "run",
+  "task": "Import lib/health.roy. Habit days are true, true, false, true, true. Print the habit streak, then print the habit message for that streak, then print the breathing text for 2 rounds.",
+  "expect": "2\na growing streak, keep going\nbreathe in, breathe out, breathe in, breathe out\n"
+ },
+ {
+  "id": "20",
+  "kind": "run",
+  "task": "Import lib/health.roy and lib/school.roy. Print the day summary for 6500 steps, 6 glasses and 8.0 hours of sleep, then print the sleep message for sleeping from hour 22 to hour 6.",
+  "expect": "6500 steps, 6 glasses of water, 8.0 hours of sleep\na long rest, nice work\n"
+ }
+]

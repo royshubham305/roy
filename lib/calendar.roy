@@ -1,0 +1,225 @@
+# calendar.roy: calendar and fixed date festivals in plain words.
+# Import with:  import "lib/calendar.roy"
+# Dates use year, month, day in that order. Festival dates here
+# never move, so moving festivals like Diwali and Eid are not
+# guessed. Check a trusted calendar for those dates each year.
+
+def is_leap_year(year: int) -> bool:
+    promise year >= 1
+    if year % 400 == 0:
+        give back True
+    if year % 100 == 0:
+        give back False
+    give back year % 4 == 0
+
+def month_days(year: int, month: int) -> int:
+    promise year >= 1
+    promise month >= 1
+    promise month <= 12
+    if month == 2:
+        if is_leap_year(year):
+            give back 29
+        give back 28
+    if month == 4 or month == 6 or month == 9 or month == 11:
+        give back 30
+    give back 31
+
+def year_days(year: int) -> int:
+    if is_leap_year(year):
+        give back 366
+    give back 365
+
+def valid_date(year: int, month: int, day: int) -> bool:
+    if year < 1 or month < 1 or month > 12:
+        give back False
+    give back day >= 1 and day <= month_days(year, month)
+
+def calendar_month_name(month: int) -> str:
+    promise month >= 1
+    promise month <= 12
+    set names to ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    give back as_text(names[month - 1])
+
+def day_number_in_year(year: int, month: int, day: int) -> int:
+    promise valid_date(year, month, day)
+    set total to day
+    set current_month to 1
+    while current_month < month:
+        set total to total + month_days(year, current_month)
+        set current_month to current_month + 1
+    give back total
+
+def date_day_count(year: int, month: int, day: int) -> int:
+    promise valid_date(year, month, day)
+    set years_before to year - 1
+    set total to years_before * 365
+    set total to total + years_before // 4
+    set total to total - years_before // 100
+    set total to total + years_before // 400
+    give back total + day_number_in_year(year, month, day) - 1
+
+def weekday_number(year: int, month: int, day: int) -> int:
+    give back (date_day_count(year, month, day) + 1) % 7
+
+def weekday_name(year: int, month: int, day: int) -> str:
+    set names to ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    give back as_text(names[weekday_number(year, month, day)])
+
+def date_text(year: int, month: int, day: int) -> str:
+    promise valid_date(year, month, day)
+    give back weekday_name(year, month, day) + ", " + to_text(day) + " " + calendar_month_name(month) + " " + to_text(year)
+
+def two_digit_text(value: int) -> str:
+    if value < 10:
+        give back "0" + to_text(value)
+    give back to_text(value)
+
+def short_date_text(year: int, month: int, day: int) -> str:
+    promise valid_date(year, month, day)
+    give back to_text(year) + "-" + two_digit_text(month) + "-" + two_digit_text(day)
+
+def days_between_dates(year_a: int, month_a: int, day_a: int, year_b: int, month_b: int, day_b: int) -> int:
+    give back date_day_count(year_b, month_b, day_b) - date_day_count(year_a, month_a, day_a)
+
+def days_until_date(today_year: int, today_month: int, today_day: int, year: int, month: int, day: int) -> int:
+    give back days_between_dates(today_year, today_month, today_day, year, month, day)
+
+def countdown_text(days_left: int, event_name: str) -> str:
+    set name to strip(event_name)
+    if name == "":
+        set name to "the event"
+    if days_left == 0:
+        give back name + " is today"
+    if days_left == 1:
+        give back name + " is tomorrow"
+    if days_left > 1:
+        give back to_text(days_left) + " days until " + name
+    if days_left == 0 - 1:
+        give back name + " was yesterday"
+    give back name + " was " + to_text(0 - days_left) + " days ago"
+
+def date_after_days(year: int, month: int, day: int, days_to_add: int) -> val:
+    set target to date_day_count(year, month, day) + days_to_add
+    promise target >= 0
+    set new_year to target // 365 + 1
+    while date_day_count(new_year, 1, 1) > target:
+        set new_year to new_year - 1
+    while date_day_count(new_year + 1, 1, 1) <= target:
+        set new_year to new_year + 1
+    set day_left to target - date_day_count(new_year, 1, 1) + 1
+    set new_month to 1
+    while day_left > month_days(new_year, new_month):
+        set day_left to day_left - month_days(new_year, new_month)
+        set new_month to new_month + 1
+    give back [new_year, new_month, day_left]
+
+def date_after_days_text(year: int, month: int, day: int, days_to_add: int) -> str:
+    set later to date_after_days(year, month, day, days_to_add)
+    give back date_text(as_int(later[0]), as_int(later[1]), as_int(later[2]))
+
+def age_on_date(birth_year: int, birth_month: int, birth_day: int, year: int, month: int, day: int) -> int:
+    promise days_between_dates(birth_year, birth_month, birth_day, year, month, day) >= 0
+    set age to year - birth_year
+    set birthday_month to birth_month
+    set birthday_day to birth_day
+    if birth_month == 2 and birth_day == 29 and not is_leap_year(year):
+        set birthday_month to 3
+        set birthday_day to 1
+    if month < birthday_month or (month == birthday_month and day < birthday_day):
+        set age to age - 1
+    give back age
+
+def birthday_days_left(today_year: int, today_month: int, today_day: int, birth_month: int, birth_day: int) -> int:
+    promise valid_date(today_year, today_month, today_day)
+    promise birth_month >= 1
+    promise birth_month <= 12
+    promise birth_day >= 1
+    promise birth_day <= month_days(2024, birth_month)
+    set year to today_year
+    set month to birth_month
+    set day to birth_day
+    if birth_month == 2 and birth_day == 29 and not is_leap_year(year):
+        set month to 3
+        set day to 1
+    set left to days_between_dates(today_year, today_month, today_day, year, month, day)
+    if left < 0:
+        set year to year + 1
+        set month to birth_month
+        set day to birth_day
+        if birth_month == 2 and birth_day == 29 and not is_leap_year(year):
+            set month to 3
+            set day to 1
+        set left to days_between_dates(today_year, today_month, today_day, year, month, day)
+    give back left
+
+def festival_on_date(month: int, day: int) -> str:
+    promise month >= 1
+    promise month <= 12
+    promise day >= 1
+    promise day <= month_days(2024, month)
+    if month == 1 and day == 1:
+        give back "New Year Day"
+    if month == 1 and day == 26:
+        give back "Republic Day"
+    if month == 8 and day == 15:
+        give back "Independence Day"
+    if month == 9 and day == 5:
+        give back "Teachers Day"
+    if month == 10 and day == 2:
+        give back "Gandhi Jayanti"
+    if month == 11 and day == 14:
+        give back "Children Day"
+    if month == 12 and day == 25:
+        give back "Christmas"
+    give back ""
+
+def next_festival_text(year: int, month: int, day: int) -> str:
+    promise valid_date(year, month, day)
+    set months to [1, 1, 8, 9, 10, 11, 12]
+    set days to [1, 26, 15, 5, 2, 14, 25]
+    set best_name to ""
+    set best_left to 10000
+    set i to 0
+    while i < len(months):
+        set festival_month to as_int(months[i])
+        set festival_day to as_int(days[i])
+        set left to days_between_dates(year, month, day, year, festival_month, festival_day)
+        if left < 0:
+            set left to days_between_dates(year, month, day, year + 1, festival_month, festival_day)
+        if left < best_left:
+            set best_left to left
+            set best_name to festival_on_date(festival_month, festival_day)
+        set i to i + 1
+    give back countdown_text(best_left, best_name)
+
+def weekend_message(year: int, month: int, day: int) -> str:
+    set weekday_no to weekday_number(year, month, day)
+    if weekday_no == 0 or weekday_no == 6:
+        give back date_text(year, month, day) + " is a weekend"
+    give back date_text(year, month, day) + " is a weekday"
+
+def month_calendar_text(year: int, month: int) -> str:
+    promise year >= 1
+    promise month >= 1
+    promise month <= 12
+    set out to calendar_month_name(month) + " " + to_text(year) + "\nSu Mo Tu We Th Fr Sa"
+    set first_weekday to weekday_number(year, month, 1)
+    set line to ""
+    set blank to 0
+    while blank < first_weekday:
+        set line to line + "   "
+        set blank to blank + 1
+    set day to 1
+    while day <= month_days(year, month):
+        if day < 10:
+            set line to line + " " + to_text(day)
+        otherwise:
+            set line to line + to_text(day)
+        set weekday to weekday_number(year, month, day)
+        if weekday == 6 or day == month_days(year, month):
+            set out to out + "\n" + line
+            set line to ""
+        otherwise:
+            set line to line + " "
+        set day to day + 1
+    give back out

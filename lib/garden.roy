@@ -1,0 +1,123 @@
+# garden.roy: garden and nature helpers in plain words, written in Roy.
+# Import with:  import "lib/garden.roy"
+# These helpers explain numbers you give them. They do not know your
+# plant, soil or weather, so always check the real plant too.
+
+def needs_water(days_since_water: int, water_every_days: int) -> bool:
+    promise days_since_water >= 0
+    promise water_every_days > 0
+    give back days_since_water >= water_every_days
+
+def days_until_water(days_since_water: int, water_every_days: int) -> int:
+    promise days_since_water >= 0
+    promise water_every_days > 0
+    if days_since_water >= water_every_days:
+        give back 0
+    give back water_every_days - days_since_water
+
+def watering_message(days_since_water: int, water_every_days: int) -> str:
+    if needs_water(days_since_water, water_every_days):
+        give back "check the soil, it may be time to water"
+    set left to days_until_water(days_since_water, water_every_days)
+    if left == 1:
+        give back "check again tomorrow"
+    give back "check again in " + to_text(left) + " days"
+
+def sunlight_message(hours: float) -> str:
+    promise hours >= 0.0
+    promise hours <= 24.0
+    if hours < 2.0:
+        give back "very little direct sunlight"
+    if hours < 4.0:
+        give back "some direct sunlight"
+    if hours < 6.0:
+        give back "half a day of direct sunlight"
+    give back "lots of direct sunlight"
+
+def sunlight_is_enough(hours: float, hours_needed: float) -> bool:
+    promise hours >= 0.0
+    promise hours <= 24.0
+    promise hours_needed >= 0.0
+    promise hours_needed <= 24.0
+    give back hours >= hours_needed
+
+def seed_spacing_message(spacing_cm: float) -> str:
+    promise spacing_cm > 0.0
+    give back "leave about " + format(spacing_cm, "1 decimal") + " cm between seeds"
+
+def seed_count_for_row(row_length_cm: float, spacing_cm: float) -> int:
+    promise row_length_cm >= 0.0
+    promise spacing_cm > 0.0
+    give back floor(row_length_cm / spacing_cm) + 1
+
+def rows_in_bed(bed_width_cm: float, row_spacing_cm: float) -> int:
+    promise bed_width_cm >= 0.0
+    promise row_spacing_cm > 0.0
+    give back floor(bed_width_cm / row_spacing_cm) + 1
+
+def plants_in_bed(bed_length_cm: float, bed_width_cm: float, spacing_cm: float) -> int:
+    promise bed_length_cm >= 0.0
+    promise bed_width_cm >= 0.0
+    promise spacing_cm > 0.0
+    give back seed_count_for_row(bed_length_cm, spacing_cm) * rows_in_bed(bed_width_cm, spacing_cm)
+
+def plant_height_message(height_cm: float) -> str:
+    promise height_cm >= 0.0
+    if height_cm == 0.0:
+        give back "not above the soil yet"
+    if height_cm < 5.0:
+        give back "a tiny sprout"
+    if height_cm < 30.0:
+        give back "a young plant"
+    if height_cm < 100.0:
+        give back "a growing plant"
+    give back "a tall plant"
+
+def growth_cm(start_height_cm: float, end_height_cm: float) -> float:
+    promise start_height_cm >= 0.0
+    promise end_height_cm >= 0.0
+    give back end_height_cm - start_height_cm
+
+def growth_per_day(start_height_cm: float, end_height_cm: float, days: int) -> float:
+    promise days > 0
+    give back growth_cm(start_height_cm, end_height_cm) / to_float(days)
+
+def soil_moisture_message(percent: float) -> str:
+    promise percent >= 0.0
+    promise percent <= 100.0
+    if percent < 20.0:
+        give back "the soil reading is dry"
+    if percent < 60.0:
+        give back "the soil reading is damp"
+    give back "the soil reading is wet"
+
+def rain_water_litres(area_square_metres: float, rain_mm: float) -> float:
+    promise area_square_metres >= 0.0
+    promise rain_mm >= 0.0
+    give back area_square_metres * rain_mm
+
+def watering_can_trips(litres_needed: float, can_litres: float) -> int:
+    promise litres_needed >= 0.0
+    promise can_litres > 0.0
+    if litres_needed == 0.0:
+        give back 0
+    give back ceil(litres_needed / can_litres)
+
+def days_until_harvest(days_grown: int, days_needed: int) -> int:
+    promise days_grown >= 0
+    promise days_needed >= 0
+    if days_grown >= days_needed:
+        give back 0
+    give back days_needed - days_grown
+
+def harvest_message(days_grown: int, days_needed: int) -> str:
+    set left to days_until_harvest(days_grown, days_needed)
+    if left == 0:
+        give back "the waiting time is over, check if it is ready"
+    if left == 1:
+        give back "about 1 day of waiting left"
+    give back "about " + to_text(left) + " days of waiting left"
+
+def garden_summary(plant_name: str, days_since_water: int, water_every_days: int, sunlight_hours: float) -> str:
+    promise plant_name is not empty
+    give back plant_name + ": " + watering_message(days_since_water, water_every_days) + ", " + sunlight_message(sunlight_hours)

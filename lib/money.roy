@@ -1,0 +1,96 @@
+# money.roy - money and units in plain words, written in Roy itself.
+# Money is kept as whole paise, so sums stay exact. 100 paise is 1 rupee.
+# Import with:  import "lib/money.roy"
+
+def rupees_to_paise(amount: float) -> int:
+    if amount < 0.0:
+        return -to_int(-amount * 100.0 + 0.5)
+    return to_int(amount * 100.0 + 0.5)
+
+def paise_to_rupees(paise: int) -> float:
+    return to_float(paise) / 100.0
+
+def money_text(paise: int) -> str:
+    set sign to ""
+    set value to paise
+    if value < 0:
+        set sign to "-"
+        set value to -value
+    set rupees_part to value // 100
+    set paise_part to value % 100
+    set digits to to_text(rupees_part)
+    set grouped to ""
+    set count to 0
+    set i to len(digits) - 1
+    while i >= 0:
+        if count == 3 or (count > 3 and (count - 3) % 2 == 0):
+            set grouped to "," + grouped
+        set grouped to char_at(digits, i) + grouped
+        set count to count + 1
+        set i to i - 1
+    set paise_text to to_text(paise_part)
+    if paise_part < 10:
+        set paise_text to "0" + paise_text
+    give back sign + "₹" + grouped + "." + paise_text
+
+def percent_of(paise: int, percent: float) -> int:
+    set value to to_float(paise) * percent / 100.0
+    if value < 0.0:
+        give back -to_int(-value + 0.5)
+    give back to_int(value + 0.5)
+
+def discount_amount(paise: int, percent: float) -> int:
+    give back percent_of(paise, percent)
+
+def price_after_discount(paise: int, percent: float) -> int:
+    give back paise - discount_amount(paise, percent)
+
+def tax_amount(paise: int, percent: float) -> int:
+    give back percent_of(paise, percent)
+
+def price_with_tax(paise: int, percent: float) -> int:
+    give back paise + tax_amount(paise, percent)
+
+def split_bill(total_paise: int, people: int) -> val:
+    set shares to list()
+    if people <= 0:
+        give back shares
+    set sign to 1
+    set total to total_paise
+    if total < 0:
+        set sign to -1
+        set total to -total
+    set each_share to total // people
+    set extra to total % people
+    set i to 0
+    while i < people:
+        set share to each_share
+        if i < extra:
+            set share to share + 1
+        push(shares, sign * share)
+        set i to i + 1
+    give back shares
+
+def share_each(total_paise: int, people: int) -> int:
+    if people <= 0:
+        give back 0
+    set shares to split_bill(total_paise, people)
+    give back as_int(shares[0])
+
+def km_to_metres(km: float) -> float:
+    give back km * 1000.0
+
+def metres_to_km(metres: float) -> float:
+    give back metres / 1000.0
+
+def kg_to_grams(kg: float) -> float:
+    give back kg * 1000.0
+
+def grams_to_kg(grams: float) -> float:
+    give back grams / 1000.0
+
+def litres_to_ml(litres: float) -> float:
+    give back litres * 1000.0
+
+def ml_to_litres(ml: float) -> float:
+    give back ml / 1000.0

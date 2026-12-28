@@ -1,0 +1,2 @@
+import "pkg:greet"
+say greet("Asha")

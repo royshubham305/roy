@@ -1,0 +1,4 @@
+import "lib/shape.roy"
+say format(square_area(5), "%.1f")
+say format(rectangle_area(4, 3), "%.1f")
+say format(triangle_area(10, 4), "%.1f")

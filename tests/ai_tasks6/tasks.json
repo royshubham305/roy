@@ -1,0 +1,122 @@
+[
+ {
+  "id": "01",
+  "kind": "run",
+  "task": "Import lib/cook.roy. Print scale amount 200.0 from 4 servings to 6, flour grams for 2.0 cups, and cups to ml for 2.0, each with 1 decimal.",
+  "expect": "300.0\n240.0\n480.0\n"
+ },
+ {
+  "id": "02",
+  "kind": "run",
+  "task": "Import lib/cook.roy. Print oven fahrenheit for 180.0 with 1 decimal, gas mark for 180.0, and cook minutes text for 90.",
+  "expect": "356.0\ngas mark 4\n1 hour 30 minutes\n"
+ },
+ {
+  "id": "03",
+  "kind": "run",
+  "task": "Import lib/cook.roy. Print ingredient text for milk amount 1.5 unit cups, dough water percent for 350.0 and 500.0 with 1 decimal, tablespoons to ml for 2.0 with 1 decimal.",
+  "expect": "1.5 cups milk\n70.0\n30.0\n"
+ },
+ {
+  "id": "04",
+  "kind": "run",
+  "task": "Import lib/garden.roy. Print whether needs water for 3 and 3, watering message for 1 and 3, and sunlight message for 8.0.",
+  "expect": "true\ncheck again in 2 days\nlots of direct sunlight\n"
+ },
+ {
+  "id": "05",
+  "kind": "run",
+  "task": "Import lib/garden.roy. Print seed count for row 100.0 spacing 20.0, plants in bed 100.0 by 60.0 spacing 20.0, growth per day from 10.0 to 25.0 in 5 days with 1 decimal.",
+  "expect": "6\n24\n3.0\n"
+ },
+ {
+  "id": "06",
+  "kind": "run",
+  "task": "Import lib/garden.roy. Print rain water litres for area 2.0 and rain 10.0 with 1 decimal, harvest message for 40 and 60, garden summary for Tomato, 3, 3, 8.0.",
+  "expect": "20.0\nabout 20 days of waiting left\nTomato: check the soil, it may be time to water, lots of direct sunlight\n"
+ },
+ {
+  "id": "07",
+  "kind": "run",
+  "task": "Import lib/pet.roy. Print pet summary for Moti, dog, 30 months, 1 meal done, 2 planned. Print animal fact for dog.",
+  "expect": "Moti the dog is 2 years and 6 months old, 1 planned meal is left today\ndogs use their nose to learn about the world\n"
+ },
+ {
+  "id": "08",
+  "kind": "run",
+  "task": "Import lib/pet.roy. Print feeding message for 2 done and 2 planned, food message for 300.0 grams left and 100.0 each day, walk message for 20 done and 30 goal.",
+  "expect": "all planned meals are done today\nabout 3 full days of food are left\n10 walk minutes left to reach your goal\n"
+ },
+ {
+  "id": "09",
+  "kind": "run",
+  "task": "Import lib/pet.roy. Print grooming message for 7 days since and every 7, care score message for 3 done of 4, water bowl message for 13.0 hours.",
+  "expect": "grooming day is due, be gentle\n3 of 4 care tasks done, keep going\nfill the water bowl with fresh water now\n"
+ },
+ {
+  "id": "10",
+  "kind": "run",
+  "task": "Import lib/space.roy. Print planet gravity Mars with 1 decimal, planet day hours Jupiter with 1 decimal, planet year days Mars with 1 decimal.",
+  "expect": "3.7\n9.9\n687.0\n"
+ },
+ {
+  "id": "11",
+  "kind": "run",
+  "task": "Import lib/space.roy. Print weight on planet newtons for 10.0 kg on Mars with 1 decimal, age on planet for 12.0 Earth years on Mars with 1 decimal, planet fact for Saturn.",
+  "expect": "37.0\n6.4\nSaturn has wide rings made mostly of small pieces of ice and rock.\n"
+ },
+ {
+  "id": "12",
+  "kind": "run",
+  "task": "Import lib/space.roy. Print first planet name from planet names list, whether Pluto is a planet, and planet summary for Mars.",
+  "expect": "Mercury\nfalse\nMars is planet 4 from the Sun. Mars takes about 24.6 hours for one full spin. Mars takes about 687.0 Earth days to go around the Sun. Its gravity is about 3.7 metres per second squared.\n"
+ },
+ {
+  "id": "13",
+  "kind": "run",
+  "task": "Import lib/india.roy. Print capital of Bihar, capital of Keralam, and state count.",
+  "expect": "Patna\nThiruvananthapuram\n28\n"
+ },
+ {
+  "id": "14",
+  "kind": "run",
+  "task": "Import lib/india.roy. Print capital of Jammu and Kashmir, capital note for Uttarakhand, and union territory count.",
+  "expect": "Srinagar in summer and Jammu in winter\nDehradun is the main capital. Gairsain, also called Bhararisain, is the summer capital.\n8\n"
+ },
+ {
+  "id": "15",
+  "kind": "run",
+  "task": "Import lib/india.roy. Print scheduled language count, whether Maithili is a scheduled language, and India language note.",
+  "expect": "22\ntrue\nIndia has no national language in the Constitution. Hindi and English are used for Union government work, and the Constitution lists 22 scheduled languages.\n"
+ },
+ {
+  "id": "16",
+  "kind": "run",
+  "task": "Import lib/shape.roy. Print square area side 5.0 with 1 decimal, rectangle perimeter 4.0 by 3.0 with 1 decimal, triangle area base 10.0 height 4.0 with 1 decimal.",
+  "expect": "25.0\n14.0\n20.0\n"
+ },
+ {
+  "id": "17",
+  "kind": "run",
+  "task": "Import lib/shape.roy. Print hypotenuse 3.0 and 4.0 with 1 decimal, whether 3.0 4.0 5.0 is a right triangle, angle kind for 90.0.",
+  "expect": "5.0\ntrue\nright\n"
+ },
+ {
+  "id": "18",
+  "kind": "run",
+  "task": "Import lib/shape.roy. Print circle area radius 1.0 with 2 decimals, cube volume side 3.0 with 1 decimal, area text for 12.0.",
+  "expect": "3.14\n27.0\n12.00 square units\n"
+ },
+ {
+  "id": "19",
+  "kind": "run",
+  "task": "Import lib/colour.roy. Print hex for colour name red, rgb text for #ff0000, and whether navy is a colour.",
+  "expect": "#dc2626\nrgb(255, 0, 0)\ntrue\n"
+ },
+ {
+  "id": "20",
+  "kind": "run",
+  "task": "Import lib/colour.roy. Print mix of #000000 and #ffffff at 50.0 percent, best text colour on #000000, and whether #000000 is a dark colour.",
+  "expect": "#808080\n#ffffff\ntrue\n"
+ }
+]

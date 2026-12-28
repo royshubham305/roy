@@ -1,0 +1,5 @@
+import "lib/health.roy"
+say fruit_message(2)
+say walk_message(20)
+say breathing_text(2)
+say day_summary(6500, 6, 8.0)

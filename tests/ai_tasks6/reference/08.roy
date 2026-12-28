@@ -1,0 +1,4 @@
+import "lib/pet.roy"
+say feeding_message(2, 2)
+say food_message(300.0, 100.0)
+say walk_message(20, 30)

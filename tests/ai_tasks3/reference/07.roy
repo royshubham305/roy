@@ -1,0 +1,4 @@
+import "lib/money.roy"
+set price to rupees_to_paise(499.0)
+say money_text(price_after_discount(price, 20.0))
+say money_text(price_with_tax(price, 18.0))

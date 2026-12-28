@@ -1,0 +1,21 @@
+create a website called StudyNotes
+add a homepage
+add a heading "My Study Notes"
+add a paragraph "Short notes for Maths, Science and English."
+add a list "Maths formulas", "Science diagrams", "English words"
+make the background white
+make the text navy
+add a maths page
+add a heading "Maths"
+add a paragraph "Area of a circle is pi times radius times radius."
+add a card "Revision plan", "One subject a day, 25 minutes, then rest."
+add a science page
+add a heading "Science"
+add a paragraph "Plants make food with sunlight, water and air."
+add a gallery "leaf.jpg", "magnet.jpg"
+on the homepage
+add a contact button
+when someone clicks the contact button
+    open the maths page
+make it work on mobile and desktop
+start the website

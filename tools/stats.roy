@@ -1,0 +1,90 @@
+# stats.roy: project counts in plain words, written in Roy itself.
+# It counts Roy files, lines, words and recipes in lib, tools,
+# examples and tests, then says the library, test and example
+# counts plainly. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain, inside the Roy folder:
+#   roy run tools/stats.roy
+#   roy run tools/stats.roy -- path/to/roy
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root + "/lib") or not is_dir(root + "/tests"):
+    say "no Roy project found at " + root
+    say "fix: run this inside the Roy folder, or pass its path"
+    exit(5)
+
+set total_files to 0
+set total_lines to 0
+set total_words to 0
+set total_recipes to 0
+set library_modules to 0
+set library_functions to 0
+set test_files to 0
+set test_checks to 0
+set example_files to 0
+set tool_files to 0
+
+def count_words(line: str) -> int:
+    set words to 0
+    set inside_word to false
+    set i to 0
+    while i < len(line):
+        set letter to line[i]
+        if letter == " " or letter == "\t":
+            set inside_word to false
+        otherwise:
+            if not inside_word:
+                set words to words + 1
+                set inside_word to true
+        set i to i + 1
+    give back words
+
+def count_folder(folder: str):
+    set path to root + "/" + folder
+    if is_dir(path):
+        for name_value in list_dir(path):
+            set file_name to as_text(name_value)
+            if ends_with(file_name, ".roy"):
+                set body to read_file(path + "/" + file_name)
+                change total_files to total_files + 1
+                if folder == "lib":
+                    change library_modules to library_modules + 1
+                if folder == "tests":
+                    change test_files to test_files + 1
+                if folder == "examples":
+                    change example_files to example_files + 1
+                if folder == "tools":
+                    change tool_files to tool_files + 1
+                for line_value in lines(body):
+                    set line to as_text(line_value)
+                    change total_lines to total_lines + 1
+                    change total_words to total_words + count_words(line)
+                    set clean to strip(line)
+                    if starts_with(clean, "def "):
+                        change total_recipes to total_recipes + 1
+                        if folder == "lib":
+                            change library_functions to library_functions + 1
+                    if folder == "tests" and starts_with(clean, "check("):
+                        change test_checks to test_checks + 1
+
+count_folder("lib")
+count_folder("tools")
+count_folder("examples")
+count_folder("tests")
+
+say "Roy project in plain numbers"
+say "  Roy files counted: " + to_text(total_files)
+say "  lines: " + to_text(total_lines)
+say "  words: " + to_text(total_words)
+say "  recipes: " + to_text(total_recipes)
+say "  library: " + to_text(library_functions) + " functions in " + to_text(library_modules) + " modules"
+say "  tests: " + to_text(test_files) + " test files with " + to_text(test_checks) + " checks"
+say "  examples: " + to_text(example_files) + " example files"
+say "  tools in Roy: " + to_text(tool_files) + " tool files"
+if file_exists(root + "/roy.py"):
+    set compiler_lines to len(lines(read_file(root + "/roy.py")))
+    say "  compiler: roy.py has " + to_text(compiler_lines) + " lines"
+say "Counts cover the top level of lib, tools, examples and tests."

@@ -1,0 +1,4 @@
+import "lib/cook.roy"
+say format(oven_fahrenheit(180.0), "%.1f")
+say gas_mark(180.0)
+say cook_minutes_text(90)

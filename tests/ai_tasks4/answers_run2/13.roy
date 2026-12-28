@@ -1,0 +1,5 @@
+import "lib/home.roy"
+chores = [make_chore("water the plants", "Asha"), make_chore("feed the cat", "Ravi")]
+finish_chore(chores[0])
+say chores_message(chores)
+say next_chore(chores)

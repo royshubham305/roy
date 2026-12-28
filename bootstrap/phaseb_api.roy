@@ -2598,7 +2598,7 @@ def phaseb_foreign() -> val:
     out['None'] = 'Roy has no null: give the name a real value, or keep a bool such as `found`'
     out['String'] = 'text helpers are builtins: `upper`, `lower`, `strip`, `contains`, `to_text`'
     out['System'] = 'system helpers are builtins: `env_var`, `sleep`, `exit`'
-    out['append'] = 'arrays are fixed size: `a = ints(n)` then fill it'
+    out['append'] = 'add to a list with push(xs, value)'
     out['async'] = 'async(f) runs f on a thread and gives back a future number'
     out['await'] = 'await(f) waits for a future and gives back the value it made'
     out['catch'] = 'Roy has no exceptions: attempt(f) gives back a record, read its error field'
@@ -2613,7 +2613,7 @@ def phaseb_foreign() -> val:
     out['fn'] = 'define a recipe with `def f(a):` or `f(a):`'
     out['func'] = 'define a recipe with `def f(a):` or `f(a):`'
     out['function'] = 'define a recipe with `def f(a):` or `f(a):`'
-    out['input'] = 'read with `ask \'question? \'` or `read_line()`'
+    out['input'] = 'keep the answer with `set name to ask "your name? "`'
     out['interface'] = 'Roy has no interfaces'
     out['lambda'] = 'a lambda is written with =>, not the word lambda: map(xs, x => x * 2), where a function name goes, or write a small recipe: `double(x): return x * 2`'
     out['length'] = 'use `len(x)`; arrays have no `.length`'
@@ -2623,7 +2623,7 @@ def phaseb_foreign() -> val:
     out['parseFloat'] = 'convert with `to_float(text)`'
     out['parseInt'] = 'convert with `to_int(text)`'
     out['printf'] = 'print with `say a, b`, `show a, b` or `print(a, b)`'
-    out['push'] = 'arrays are fixed size: `a = ints(n)` then fill it'
+    out['push'] = 'add to a list with push(xs, value)'
     out['raise'] = 'stop with a sentence using fail(\'what went wrong\'), and catch it with attempt(f)'
     out['self'] = 'Roy has no classes and no `self`; pass values as arguments'
     out['struct'] = 'a struct is made with struct("Name", pairs): see `roy prompt`'
@@ -2646,12 +2646,14 @@ def phaseb_dot_calls() -> val:
     out['endswith'] = 'use ends_with(text, tail)'
     out['extend'] = 'copy items in with a loop: push(xs, other[i])'
     out['find'] = 'use find(text, part)'
+    out['first'] = 'use the first item with xs[0], or write first of xs'
     out['format'] = 'format a number with format(1234.5, "money")'
     out['get'] = 'read a key with get(d, "name", spare)'
     out['includes'] = 'use contains(text, part)'
     out['items'] = 'ask a record for its pairs with items(d)'
     out['join'] = 'join a list with join(xs, sep)'
     out['keys'] = 'ask a record for its keys with keys(d)'
+    out['last'] = 'use the last item with xs[len(xs) - 1], or write last of xs'
     out['length'] = 'use len(x)'
     out['loads'] = 'read JSON text with json_parse(text)'
     out['lower'] = 'use lower(name)'
@@ -2776,6 +2778,6 @@ def phaseb_api_notes() -> val:
     push(out, 'f"txt {x}" and `txt ${x}` are read as Roy text: code carried from Python or JavaScript works as written')
     push(out, 'a yes/no answer prints as true or false, the same words you type and the same words JSON uses')
     push(out, 'every index, key and division is checked at run time: a mistake stops with a sentence and exit 1, never a segfault')
-    push(out, 'no imports are needed for the 297 builtins; lib/ adds 118 more functions written in Roy itself')
+    push(out, 'no imports are needed for the 297 builtins; lib/ adds 638 more functions written in Roy itself')
     push(out, '`import "lib/text.roy"` is a compile-time splice: one binary, no package manager')
     return out

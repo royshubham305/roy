@@ -1,0 +1,5 @@
+import "lib/india.roy"
+say india_state_count()
+say india_union_territory_count()
+say scheduled_language_count()
+say is_scheduled_language("Maithili")

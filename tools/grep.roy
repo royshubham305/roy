@@ -1,0 +1,82 @@
+# grep.roy: find a word in Roy files, in plain words.
+# Written in Roy itself. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/grep.roy -- score
+#   roy run tools/grep.roy -- score path/to/folder
+#
+# It looks in Roy files, including folders inside folders.
+# Big and small letters are treated the same.
+# Hidden folders and package folders are skipped.
+
+if arg_count() == 0:
+    say "which word should I look for?"
+    say "fix: roy run tools/grep.roy -- score"
+    exit(2)
+
+set word to arg(0)
+if len(strip(word)) == 0:
+    say "which word should I look for?"
+    say "fix: roy run tools/grep.roy -- score"
+    exit(2)
+
+set root to "."
+if arg_count() > 1:
+    set root to arg(1)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set needle to lower(word)
+set total_found to 0
+set files_read to 0
+set files_matched to 0
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def scan_file(path: str):
+    change files_read to files_read + 1
+    set line_no to 0
+    set found_here to 0
+    for line_value in lines(read_file(path)):
+        set line_no to line_no + 1
+        set line to as_text(line_value)
+        if contains(lower(line), needle):
+            change total_found to total_found + 1
+            set found_here to found_here + 1
+            say path + ":" + to_text(line_no) + " " + strip(line)
+    if found_here > 0:
+        change files_matched to files_matched + 1
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                scan_folder(child)
+        or if ends_with(name, ".roy"):
+            scan_file(child)
+
+say "Looking for " + word + " in Roy files under " + root
+scan_folder(root)
+if total_found == 0:
+    say "No matches found."
+otherwise:
+    say "Found " + to_text(total_found) + " matches in " + to_text(files_matched) + " files."
+say "Files read: " + to_text(files_read)

@@ -1,0 +1,4 @@
+import "lib/garden.roy"
+say format(rain_water_litres(2.0, 10.0), "%.1f")
+say harvest_message(40, 60)
+say garden_summary("Tomato", 3, 3, 8.0)

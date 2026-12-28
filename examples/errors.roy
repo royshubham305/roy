@@ -1,3 +1,4 @@
+# Errors as values: attempt catches a problem and says it plainly.
 def try_load() -> val:
     return csv_read("no_such_sheet.csv")
 

@@ -1,0 +1,4 @@
+import "lib/study.roy"
+say pomodoro_plan_text(2, 25, 5)
+say exam_countdown_text(1)
+say study_streak_text(3)

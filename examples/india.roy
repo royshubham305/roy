@@ -1,0 +1,12 @@
+# India in plain words, states, capitals and languages.
+import "../lib/india.roy"
+
+say india_place_text("India")
+say india_place_text("Bihar")
+say india_place_text("Keralam")
+say capital_note("Uttarakhand")
+say capital_note("Jammu and Kashmir")
+say india_language_note()
+say "Scheduled languages:", scheduled_language_count()
+say capital_quiz_question("Madhya Pradesh")
+say "Answer:", capital_of("Madhya Pradesh")

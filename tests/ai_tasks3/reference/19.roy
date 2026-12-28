@@ -1,0 +1,6 @@
+import "lib/health.roy"
+set days to [true, true, false, true, true]
+set streak to habit_streak(days)
+say streak
+say habit_message(streak)
+say breathing_text(2)

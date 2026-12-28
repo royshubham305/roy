@@ -1,0 +1,144 @@
+# study.roy: exam and study helpers in plain words, written in Roy.
+# Import with:  import "lib/study.roy"
+# Revision plans, pomodoro focus rounds and flashcards,
+# so a study program is a few readable lines. Kind words only,
+# a plan helps you start, it never promises marks.
+
+def revision_subject(subjects: val, day: int) -> str:
+    if len(subjects) == 0:
+        give back ""
+    set index to day % len(subjects)
+    if index < 0:
+        set index to index + len(subjects)
+    give back as_text(subjects[index])
+
+def revision_plan_text(subjects: val, days: int) -> str:
+    if len(subjects) == 0:
+        give back "no subjects yet"
+    if days <= 0:
+        give back "no days left, rest and revise lightly"
+    set out to ""
+    set day to 0
+    while day < days:
+        if out != "":
+            set out to out + "\n"
+        set out to out + "Day " + to_text(day + 1) + ": " + revision_subject(subjects, day)
+        set day to day + 1
+    give back out
+
+def revision_minutes(total_minutes: int, subjects: val) -> int:
+    if len(subjects) == 0 or total_minutes <= 0:
+        give back 0
+    give back total_minutes // len(subjects)
+
+def topics_per_day(topics: int, days: int) -> int:
+    if topics <= 0:
+        give back 0
+    if days <= 0:
+        give back topics
+    set each_count to topics // days
+    if topics % days > 0:
+        set each_count to each_count + 1
+    give back each_count
+
+def exam_countdown_text(days_left: int) -> str:
+    if days_left < 0:
+        give back "exam day is past, well done for trying"
+    if days_left == 0:
+        give back "exam is today, stay calm and read each question"
+    if days_left == 1:
+        give back "exam is tomorrow, revise lightly and sleep early"
+    give back to_text(days_left) + " days to the exam, a little every day"
+
+def pomodoro_rounds(total_minutes: int, focus_minutes: int, break_minutes: int) -> int:
+    promise focus_minutes > 0
+    promise break_minutes >= 0
+    if total_minutes <= 0:
+        give back 0
+    set rounds to 0
+    set used to 0
+    while used + focus_minutes <= total_minutes:
+        set rounds to rounds + 1
+        set used to used + focus_minutes
+        if used + break_minutes + focus_minutes <= total_minutes:
+            set used to used + break_minutes
+    give back rounds
+
+def pomodoro_total_minutes(rounds: int, focus_minutes: int, break_minutes: int) -> int:
+    promise focus_minutes > 0
+    promise break_minutes >= 0
+    if rounds <= 0:
+        give back 0
+    give back rounds * focus_minutes + (rounds - 1) * break_minutes
+
+def pomodoro_plan_text(rounds: int, focus_minutes: int, break_minutes: int) -> str:
+    promise focus_minutes > 0
+    promise break_minutes >= 0
+    if rounds <= 0:
+        give back "no focus rounds yet"
+    set out to ""
+    set round to 1
+    while round <= rounds:
+        if out != "":
+            set out to out + "\n"
+        set out to out + "Round " + to_text(round) + ": study " + to_text(focus_minutes) + " minutes"
+        if round < rounds and break_minutes > 0:
+            set out to out + ", then rest " + to_text(break_minutes) + " minutes"
+        set round to round + 1
+    give back out
+
+def make_flashcard(front: str, answer_text: str) -> val:
+    promise front is not empty
+    promise answer_text is not empty
+    set card to dict()
+    set card["front"] to front
+    set card["back"] to answer_text
+    set card["known"] to false
+    give back box(card)
+
+def flashcard_front(card: val) -> str:
+    give back as_text(card["front"])
+
+def flashcard_back(card: val) -> str:
+    give back as_text(card["back"])
+
+def flashcard_answer_right(card: val, given: str) -> bool:
+    give back lower(strip(given)) == lower(strip(flashcard_back(card)))
+
+def mark_flashcard_known(card: val, known: bool) -> val:
+    set card["known"] to known
+    give back card
+
+def flashcards_known(cards: val) -> int:
+    set count to 0
+    for card in cards:
+        if as_bool(card["known"]):
+            set count to count + 1
+    give back count
+
+def flashcards_left(cards: val) -> int:
+    give back len(cards) - flashcards_known(cards)
+
+def next_flashcard(cards: val) -> val:
+    for card in cards:
+        if not as_bool(card["known"]):
+            give back card
+    give back box(dict())
+
+def study_streak_text(days: int) -> str:
+    if days <= 0:
+        give back "start today, even 10 minutes counts"
+    if days == 1:
+        give back "1 day of study, good start"
+    if days < 7:
+        give back to_text(days) + " days in a row, keep going"
+    give back to_text(days) + " days in a row, strong habit"
+
+def confidence_message(known: int, total: int) -> str:
+    if total <= 0:
+        give back "add some topics first"
+    if known >= total:
+        give back "you know these topics, try a practice test"
+    if known * 2 >= total:
+        give back "more than half known, revise the rest"
+    give back "start with one topic, small steps work"

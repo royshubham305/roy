@@ -1,0 +1,6 @@
+[package]
+name = "charthelpers"
+version = "0.1.0"
+description = "plain text chart helpers for beginners"
+
+[dependencies]

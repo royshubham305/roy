@@ -1,0 +1,4 @@
+import "lib/cook.roy"
+say format(scale_amount(200.0, 4, 6), "1 decimals")
+say format(flour_cups_to_grams(2.0), "1 decimals")
+say format(cups_to_ml(2.0), "1 decimals")

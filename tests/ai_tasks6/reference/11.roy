@@ -1,0 +1,4 @@
+import "lib/space.roy"
+say format(weight_on_planet_newtons(10.0, "Mars"), "1 decimal")
+say format(age_on_planet(12.0, "Mars"), "1 decimal")
+say planet_fact("Saturn")

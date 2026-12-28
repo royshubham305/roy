@@ -1,0 +1,90 @@
+# hash.roy: SHA-256 fingerprints for files in plain words.
+# Written in Roy itself. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/hash.roy -- path/to/file
+#   roy run tools/hash.roy -- path/to/folder another/file
+#   roy run tools/hash.roy
+#
+# With no path it hashes files in the current folder and below.
+# Hidden folders, package folders and build folders are skipped.
+# The same content always gives the same fingerprint, so two
+# files with one fingerprint hold the same bytes.
+
+set paths to list()
+set missing to 0
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def add_folder(path: str):
+    set names to list()
+    for name_value in list_dir(path):
+        push(names, as_text(name_value))
+    sort(names)
+    for name_value in names:
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                add_folder(child)
+        otherwise:
+            push(paths, child)
+
+def add_path(path: str):
+    if is_dir(path):
+        add_folder(path)
+    otherwise:
+        if file_exists(path):
+            push(paths, path)
+        otherwise:
+            say "no file found at " + path
+            say "fix: check the path, or pass a file or folder that exists"
+            change missing to missing + 1
+
+if arg_count() == 0:
+    add_path(".")
+otherwise:
+    set i to 0
+    while i < arg_count():
+        add_path(arg(i))
+        set i to i + 1
+
+sort(paths)
+say "SHA-256 fingerprints"
+if len(paths) == 0:
+    say "No files found."
+otherwise:
+    set seen to dict()
+    set same_count to 0
+    for path_value in paths:
+        set path to as_text(path_value)
+        set digest to sha256_file(path)
+        if digest == "":
+            say "  could not read  " + path
+            set missing to missing + 1
+        otherwise:
+            say "  " + digest + "  " + path
+            if has(seen, digest):
+                set same_count to same_count + 1
+            otherwise:
+                set seen[digest] to path
+    say "Files hashed: " + to_text(len(paths))
+    say "Different fingerprints: " + to_text(len(seen))
+    if same_count > 0:
+        say "Files with the same content as another file: " + to_text(same_count)
+
+if missing > 0:
+    exit(5)

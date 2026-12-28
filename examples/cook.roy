@@ -1,0 +1,8 @@
+# Cooking in plain words: scale a recipe, cups to grams, oven heat.
+import "../lib/cook.roy"
+
+say "Flour for 6 people instead of 4:", scale_amount(200, 4, 6), "grams"
+say "2 cups of flour is about", flour_cups_to_grams(2), "grams"
+say "Oven 180 celsius is", oven_fahrenheit(180), "fahrenheit,", gas_mark(180)
+say "Bake for", cook_minutes_text(90)
+say ingredient_text("milk", 1.5, "cups")

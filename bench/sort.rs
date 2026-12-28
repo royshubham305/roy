@@ -1,0 +1,1 @@
+fn main() { let mut xs: Vec<i64> = Vec::new(); let mut x: i64 = 123456789; for _ in 0..200000 { x = (x * 1103515245 + 12345) % 2147483648; xs.push(x % 1000000); } xs.sort(); println!("{} {} {}", xs[0], xs[199999], xs.len()); }

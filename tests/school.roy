@@ -1,0 +1,41 @@
+# school.roy: marks, grade, attendance, timetable and quiz helpers.
+import "../lib/school.roy"
+
+set subjects to ["Maths", "English", "Science"]
+set marks to [72, 85, 64]
+check(total_marks(marks) == 221.0, "total marks")
+check(average_mark(marks) > 73.6 and average_mark(marks) < 73.7, "average mark")
+check(average_mark(list()) == 0.0, "average of no marks")
+check(percentage(45.0, 50.0) == 90.0, "percentage")
+check(marks_percentage(marks, 100.0) > 73.6 and marks_percentage(marks, 100.0) < 73.7, "marks percentage")
+check(grade_for(92.0) == "A+", "grade A plus")
+check(grade_for(85.0) == "A", "grade A")
+check(grade_for(73.0) == "B", "grade B")
+check(grade_for(61.0) == "C", "grade C")
+check(grade_for(55.0) == "D", "grade D")
+check(grade_for(41.0) == "E", "grade E")
+check(grade_for(20.0) == "keep practising", "grade kind words")
+check(best_subject(subjects, marks) == "English", "best subject")
+check(subject_to_practice(subjects, marks) == "Science", "subject to practice")
+check(best_subject(list(), list()) == "", "best subject empty")
+check(attendance_percent(45, 50) == 90.0, "attendance percent")
+check(attendance_message(49, 50) == "great attendance, keep it up", "attendance great")
+check(attendance_message(30, 50) == "please come to school more often", "attendance low")
+check(period_start_text(9, 0, 1, 40, 5) == "09:00", "first period start")
+check(period_start_text(9, 0, 3, 40, 5) == "10:30", "third period start")
+check(contains(timetable_text(subjects, 9, 0, 40, 5), "2. English 09:45"), "timetable line")
+check(timetable_text(list(), 9, 0, 40, 5) == "no subjects yet", "timetable empty")
+check(next_subject(subjects, 1) == "English", "next subject")
+check(next_subject(subjects, 3) == "school day done", "next subject done")
+
+set item to make_question("Capital of India?", "New Delhi")
+check(item["question"] == "Capital of India?", "quiz question kept")
+check(item["answer"] == "New Delhi", "quiz answer kept")
+check(check_answer(" new delhi ", "New Delhi"), "answer ignores case and spaces")
+check(not check_answer("Mumbai", "New Delhi"), "wrong answer")
+set given to ["New Delhi", "4", "blue"]
+set correct to ["new delhi", "4", "green"]
+check(quiz_score(given, correct) == 2, "quiz score")
+check(quiz_percentage(given, correct) > 66.6 and quiz_percentage(given, correct) < 66.7, "quiz percentage")
+check(quiz_message(9, 10) == "brilliant, you know this well", "quiz message top")
+check(quiz_message(2, 10) == "keep practising, you will get there", "quiz message kind")

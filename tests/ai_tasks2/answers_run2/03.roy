@@ -1,0 +1,3 @@
+import "lib/charts.roy"
+set chart to make_bar_chart([72, 85, 64], "My marks")
+say chart

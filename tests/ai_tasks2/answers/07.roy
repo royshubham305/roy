@@ -1,0 +1,7 @@
+import "lib/tables.roy"
+set rows to csv_dicts(csv_parse("name,city
+Asha,Patna
+Ravi,Patna
+Meena,Delhi"))
+set counts to count_by(rows, "city")
+say as_int(counts["Patna"])

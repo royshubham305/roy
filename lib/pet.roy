@@ -1,0 +1,163 @@
+# pet.roy: pet and animal care helpers in plain kind words, written in Roy.
+# Import with:  import "lib/pet.roy"
+# These helpers only explain numbers and plans you give them.
+# They are not a vet and they never guess what is wrong with an animal.
+# If a pet looks unwell, ask a vet or a trusted grown up.
+
+def pet_age_years(age_months: int) -> float:
+    promise age_months >= 0
+    give back to_float(age_months) / 12.0
+
+def pet_age_message(age_months: int) -> str:
+    promise age_months >= 0
+    if age_months == 0:
+        give back "less than 1 month old"
+    if age_months == 1:
+        give back "1 month old"
+    if age_months < 12:
+        give back to_text(age_months) + " months old"
+    set years to age_months // 12
+    set months to age_months % 12
+    if months == 0:
+        if years == 1:
+            give back "1 year old"
+        give back to_text(years) + " years old"
+    if years == 1:
+        give back "1 year and " + to_text(months) + " months old"
+    give back to_text(years) + " years and " + to_text(months) + " months old"
+
+def meals_left_today(meals_done: int, meals_planned: int) -> int:
+    promise meals_done >= 0
+    promise meals_planned >= 0
+    if meals_done >= meals_planned:
+        give back 0
+    give back meals_planned - meals_done
+
+def feeding_message(meals_done: int, meals_planned: int) -> str:
+    set left to meals_left_today(meals_done, meals_planned)
+    if meals_planned == 0:
+        give back "no meals planned, check the plan with a grown up"
+    if left == 0:
+        give back "all planned meals are done today"
+    if left == 1:
+        give back "1 planned meal is left today"
+    give back to_text(left) + " planned meals are left today"
+
+def food_days_left(grams_left: float, grams_each_day: float) -> int:
+    promise grams_left >= 0.0
+    promise grams_each_day > 0.0
+    give back floor(grams_left / grams_each_day)
+
+def food_message(grams_left: float, grams_each_day: float) -> str:
+    set days to food_days_left(grams_left, grams_each_day)
+    if days == 0:
+        give back "less than a full day of food is left, tell a grown up"
+    if days == 1:
+        give back "about 1 full day of food is left"
+    give back "about " + to_text(days) + " full days of food are left"
+
+def water_bowl_message(hours_since_fresh: float) -> str:
+    promise hours_since_fresh >= 0.0
+    if hours_since_fresh < 4.0:
+        give back "the water bowl was filled not long ago"
+    if hours_since_fresh < 12.0:
+        give back "check the water bowl and fill it if it is low"
+    give back "fill the water bowl with fresh water now"
+
+def walk_minutes_total(minutes_each_walk: int, walks: int) -> int:
+    promise minutes_each_walk >= 0
+    promise walks >= 0
+    give back minutes_each_walk * walks
+
+def walk_message(minutes_done: int, minutes_goal: int) -> str:
+    promise minutes_done >= 0
+    promise minutes_goal >= 0
+    if minutes_goal == 0:
+        give back "no walk goal set, choose one with a grown up"
+    if minutes_done >= minutes_goal:
+        give back "walk goal reached, well done"
+    set left to minutes_goal - minutes_done
+    give back to_text(left) + " walk minutes left to reach your goal"
+
+def play_message(minutes_done: int, minutes_goal: int) -> str:
+    promise minutes_done >= 0
+    promise minutes_goal >= 0
+    if minutes_goal == 0:
+        give back "no play goal set, choose one together"
+    if minutes_done >= minutes_goal:
+        give back "play goal reached, happy pet time"
+    set left to minutes_goal - minutes_done
+    give back to_text(left) + " play minutes left to reach your goal"
+
+def grooming_message(days_since: int, every_days: int) -> str:
+    promise days_since >= 0
+    promise every_days > 0
+    if days_since >= every_days:
+        give back "grooming day is due, be gentle"
+    set left to every_days - days_since
+    if left == 1:
+        give back "grooming is due tomorrow"
+    give back "grooming is due in " + to_text(left) + " days"
+
+def clean_home_message(days_since: int, every_days: int) -> str:
+    promise days_since >= 0
+    promise every_days > 0
+    if days_since >= every_days:
+        give back "time to clean the pet home, wash hands after"
+    set left to every_days - days_since
+    if left == 1:
+        give back "cleaning the pet home is due tomorrow"
+    give back "cleaning the pet home is due in " + to_text(left) + " days"
+
+def vet_reminder_message(days_since_visit: int, remind_after_days: int) -> str:
+    promise days_since_visit >= 0
+    promise remind_after_days > 0
+    if days_since_visit >= remind_after_days:
+        give back "reminder time, ask a grown up to plan a vet visit"
+    set left to remind_after_days - days_since_visit
+    give back "vet visit reminder in " + to_text(left) + " days"
+
+def weight_change_kg(before_kg: float, after_kg: float) -> float:
+    promise before_kg > 0.0
+    promise after_kg > 0.0
+    give back after_kg - before_kg
+
+def weight_message(before_kg: float, after_kg: float) -> str:
+    set change to weight_change_kg(before_kg, after_kg)
+    if change == 0.0:
+        give back "the weight is the same, ask a vet if you are worried"
+    if change > 0.0:
+        give back "the weight went up by " + format(change, "1 decimal") + " kg, ask a vet if you are worried"
+    give back "the weight went down by " + format(0.0 - change, "1 decimal") + " kg, ask a vet if you are worried"
+
+def animal_fact(kind: str) -> str:
+    set word to lower(strip(kind))
+    if word == "dog":
+        give back "dogs use their nose to learn about the world"
+    if word == "cat":
+        give back "cats sleep for many hours each day"
+    if word == "fish":
+        give back "fish breathe through gills in the water"
+    if word == "bird":
+        give back "birds have feathers and hollow bones"
+    if word == "rabbit":
+        give back "rabbits have teeth that keep growing"
+    if word == "cow":
+        give back "cows chew their food more than once"
+    if word == "goat":
+        give back "goats like to climb and explore"
+    give back "no fact saved for that animal yet"
+
+def care_score_message(tasks_done: int, tasks_total: int) -> str:
+    promise tasks_done >= 0
+    promise tasks_total >= 0
+    if tasks_total == 0:
+        give back "no care tasks on the list yet"
+    if tasks_done >= tasks_total:
+        give back "all care tasks done, kind work"
+    give back to_text(tasks_done) + " of " + to_text(tasks_total) + " care tasks done, keep going"
+
+def pet_summary(pet_name: str, kind: str, age_months: int, meals_done: int, meals_planned: int) -> str:
+    promise pet_name is not empty
+    promise kind is not empty
+    give back pet_name + " the " + lower(strip(kind)) + " is " + pet_age_message(age_months) + ", " + feeding_message(meals_done, meals_planned)

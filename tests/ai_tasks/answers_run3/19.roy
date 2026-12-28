@@ -1,0 +1,4 @@
+def greet(who: str):
+    give back "hello " + who
+
+say greet("Meena")

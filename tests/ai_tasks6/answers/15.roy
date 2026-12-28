@@ -1,0 +1,4 @@
+import "lib/india.roy"
+say len(scheduled_languages())
+say is_scheduled_language("Maithili")
+say india_language_note()

@@ -1,0 +1,135 @@
+# clock.roy: clock times and durations in plain words.
+# Import with:  import "lib/clock.roy"
+# A clock time is an hour from 0 to 23 and a minute from 0 to 59.
+# Durations are plain counts of minutes or seconds, so they can be
+# longer than one day.
+
+def clock_two_digits(value: int) -> str:
+    promise value >= 0
+    promise value <= 99
+    if value < 10:
+        give back "0" + to_text(value)
+    give back to_text(value)
+
+def valid_clock(hour: int, minute: int) -> bool:
+    give back hour >= 0 and hour <= 23 and minute >= 0 and minute <= 59
+
+def clock_minutes(hour: int, minute: int) -> int:
+    promise valid_clock(hour, minute)
+    give back hour * 60 + minute
+
+def clock_from_minutes(total_minutes: int) -> val:
+    set wrapped to total_minutes % 1440
+    if wrapped < 0:
+        set wrapped to wrapped + 1440
+    give back [wrapped // 60, wrapped % 60]
+
+def clock_hour_12(hour: int) -> int:
+    promise hour >= 0
+    promise hour <= 23
+    set shown to hour % 12
+    if shown == 0:
+        give back 12
+    give back shown
+
+def clock_am_pm(hour: int) -> str:
+    promise hour >= 0
+    promise hour <= 23
+    if hour < 12:
+        give back "am"
+    give back "pm"
+
+def clock_text_24(hour: int, minute: int) -> str:
+    promise valid_clock(hour, minute)
+    give back clock_two_digits(hour) + ":" + clock_two_digits(minute)
+
+def clock_text_12(hour: int, minute: int) -> str:
+    promise valid_clock(hour, minute)
+    give back to_text(clock_hour_12(hour)) + ":" + clock_two_digits(minute) + " " + clock_am_pm(hour)
+
+def add_minutes_to_clock(hour: int, minute: int, minutes_to_add: int) -> val:
+    give back clock_from_minutes(clock_minutes(hour, minute) + minutes_to_add)
+
+def add_minutes_text(hour: int, minute: int, minutes_to_add: int) -> str:
+    set later to add_minutes_to_clock(hour, minute, minutes_to_add)
+    give back clock_text_12(as_int(later[0]), as_int(later[1]))
+
+def minutes_between_clocks(hour_a: int, minute_a: int, hour_b: int, minute_b: int) -> int:
+    set gap to clock_minutes(hour_b, minute_b) - clock_minutes(hour_a, minute_a)
+    if gap < 0:
+        set gap to gap + 1440
+    give back gap
+
+def minutes_left_until(hour: int, minute: int, target_hour: int, target_minute: int) -> int:
+    give back minutes_between_clocks(hour, minute, target_hour, target_minute)
+
+def duration_minutes_text(total_minutes: int) -> str:
+    promise total_minutes >= 0
+    set hours to total_minutes // 60
+    set minutes to total_minutes % 60
+    if hours == 0 and minutes == 0:
+        give back "0 minutes"
+    if hours == 0:
+        if minutes == 1:
+            give back "1 minute"
+        give back to_text(minutes) + " minutes"
+    if minutes == 0:
+        if hours == 1:
+            give back "1 hour"
+        give back to_text(hours) + " hours"
+    set hour_word to "hours"
+    if hours == 1:
+        set hour_word to "hour"
+    set minute_word to "minutes"
+    if minutes == 1:
+        set minute_word to "minute"
+    give back to_text(hours) + " " + hour_word + " " + to_text(minutes) + " " + minute_word
+
+def duration_seconds_text(total_seconds: int) -> str:
+    promise total_seconds >= 0
+    set hours to total_seconds // 3600
+    set minutes to (total_seconds % 3600) // 60
+    set seconds to total_seconds % 60
+    set second_word to "seconds"
+    if seconds == 1:
+        set second_word to "second"
+    if hours > 0:
+        give back duration_minutes_text(hours * 60 + minutes) + " " + to_text(seconds) + " " + second_word
+    if minutes > 0:
+        give back duration_minutes_text(minutes) + " " + to_text(seconds) + " " + second_word
+    if seconds == 1:
+        give back "1 second"
+    give back to_text(seconds) + " seconds"
+
+def hours_to_minutes(hours: float) -> int:
+    promise hours >= 0.0
+    give back to_int(hours * 60.0 + 0.5)
+
+def minutes_to_hours(total_minutes: int) -> float:
+    promise total_minutes >= 0
+    give back to_float(total_minutes) / 60.0
+
+def minutes_to_seconds(total_minutes: int) -> int:
+    promise total_minutes >= 0
+    give back total_minutes * 60
+
+def seconds_to_minutes(total_seconds: int) -> float:
+    promise total_seconds >= 0
+    give back to_float(total_seconds) / 60.0
+
+def clock_part_of_day(hour: int) -> str:
+    promise hour >= 0
+    promise hour <= 23
+    if hour < 5:
+        give back "night"
+    if hour < 12:
+        give back "morning"
+    if hour < 17:
+        give back "afternoon"
+    if hour < 21:
+        give back "evening"
+    give back "night"
+
+def clock_summary(hour: int, minute: int) -> str:
+    promise valid_clock(hour, minute)
+    give back clock_text_12(hour, minute) + " in the " + clock_part_of_day(hour)

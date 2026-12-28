@@ -1,0 +1,12 @@
+# Words and story helpers in plain words.
+import "../lib/story.roy"
+
+set story to "Asha smiled. The bright day was fun! Her friend laughed with joy."
+say title_case("the story of a brave girl")
+say "Words", word_count(story)
+say "Sentences", sentence_count(story)
+say reading_time_text(story)
+say "Web name", slug_text("The Story of a Brave Girl!")
+say count_text(3, "story"), "and", count_text(1, "child")
+say "Feeling", sentiment_text(story), sentiment_score(story)
+say "Longest word", longest_word(story)

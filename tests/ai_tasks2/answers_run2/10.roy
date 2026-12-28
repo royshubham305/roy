@@ -1,0 +1,7 @@
+set score to 0
+set player to "Asha"
+def win():
+    change score to score + 10
+win()
+win()
+say player, score

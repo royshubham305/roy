@@ -1,0 +1,5 @@
+import "lib/travel.roy"
+import "lib/music.roy"
+say trip_time_text(2.5)
+say song_seconds(8, 90, 4)
+say practice_minutes(15, 5)

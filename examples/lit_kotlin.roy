@@ -1,3 +1,4 @@
+# Lists and records written literally, with names and ages.
 friends = ["Asha", "Ravi"]
 person = {"name": "Asha", "age": 12}
 name = "Asha"

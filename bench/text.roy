@@ -1,0 +1,7 @@
+set pieces to list()
+set i to 0
+while i < 50000:
+    push(pieces, "x")
+    set i to i + 1
+set story to join(pieces, "")
+say len(story)

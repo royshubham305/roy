@@ -1,0 +1,144 @@
+# links.roy: check local links in Markdown files, in plain words.
+# Written in Roy itself. It only reads files, it changes nothing.
+#
+# Run it with the Roy toolchain:
+#   roy run tools/links.roy
+#   roy run tools/links.roy -- path/to/folder
+#
+# It reads Markdown files, including folders inside folders, and
+# checks that every local link points at a file or folder that is
+# really there. Links to the internet are counted and skipped,
+# this tool never uses the internet and never claims a web link
+# works. Hidden folders and package folders are skipped.
+
+set root to "."
+if arg_count() > 0:
+    set root to arg(0)
+
+if not is_dir(root):
+    say "no folder found at " + root
+    say "fix: pass a folder that exists, or run inside the project folder"
+    exit(5)
+
+set files_read to 0
+set links_seen to 0
+set local_links to 0
+set web_links to 0
+set broken_links to 0
+
+def skipped_folder(folder_name: str) -> bool:
+    if starts_with(folder_name, "."):
+        give back true
+    if folder_name == "roy_packages":
+        give back true
+    if folder_name == "node_modules":
+        give back true
+    if folder_name == "__pycache__":
+        give back true
+    if folder_name == "build":
+        give back true
+    if folder_name == "out":
+        give back true
+    give back false
+
+def folder_of(path: str) -> str:
+    set cut to last_index_of(path, "/")
+    if cut < 0:
+        give back "."
+    give back substr(path, 0, cut)
+
+def clean_target(raw: str) -> str:
+    set target to strip(raw)
+    if starts_with(target, "<"):
+        set close_at to index_of(target, ">")
+        if close_at > 0:
+            give back substr(target, 1, close_at - 1)
+    set space_at to index_of(target, " ")
+    if space_at >= 0:
+        set target to substr(target, 0, space_at)
+    give back target
+
+def is_web_link(target: str) -> bool:
+    if starts_with(target, "http://"):
+        give back true
+    if starts_with(target, "https://"):
+        give back true
+    if starts_with(target, "//"):
+        give back true
+    if starts_with(target, "mailto:"):
+        give back true
+    if starts_with(target, "tel:"):
+        give back true
+    give back false
+
+def without_anchor(target: str) -> str:
+    set hash_at to index_of(target, "#")
+    if hash_at >= 0:
+        set target to substr(target, 0, hash_at)
+    set query_at to index_of(target, "?")
+    if query_at >= 0:
+        set target to substr(target, 0, query_at)
+    give back replace_all(target, "%20", " ")
+
+def check_link(path: str, line_no: int, raw: str):
+    set target to clean_target(raw)
+    if len(target) == 0:
+        give back
+    if starts_with(target, "#"):
+        give back
+    change links_seen to links_seen + 1
+    if is_web_link(target):
+        change web_links to web_links + 1
+        give back
+    change local_links to local_links + 1
+    set local_path to without_anchor(target)
+    if len(local_path) == 0:
+        give back
+    set full_path to local_path
+    if not starts_with(local_path, "/"):
+        set full_path to folder_of(path) + "/" + local_path
+    if not file_exists(full_path) and not is_dir(full_path):
+        change broken_links to broken_links + 1
+        say path + ":" + to_text(line_no) + " broken local link: " + target
+
+def scan_line(path: str, line_no: int, line: str):
+    set scan_at to 0
+    while scan_at < len(line):
+        set open_at to index_of(substr(line, scan_at, len(line) - scan_at), "](")
+        if open_at < 0:
+            give back
+        set start to scan_at + open_at + 2
+        set rest to substr(line, start, len(line) - start)
+        set close_at to index_of(rest, ")")
+        if close_at < 0:
+            give back
+        check_link(path, line_no, substr(rest, 0, close_at))
+        set scan_at to start + close_at + 1
+
+def scan_file(path: str):
+    change files_read to files_read + 1
+    set line_no to 0
+    for line_value in lines(read_file(path)):
+        set line_no to line_no + 1
+        scan_line(path, line_no, as_text(line_value))
+
+def scan_folder(path: str):
+    for name_value in list_dir(path):
+        set name to as_text(name_value)
+        set child to path + "/" + name
+        if is_dir(child):
+            if not skipped_folder(name):
+                scan_folder(child)
+        or if ends_with(name, ".md"):
+            scan_file(child)
+
+say "Local Markdown links in " + root
+scan_folder(root)
+if broken_links == 0:
+    say "No broken local links found."
+otherwise:
+    say "Broken local links: " + to_text(broken_links)
+say "Files read: " + to_text(files_read) + ", links seen: " + to_text(links_seen) + ", local links checked: " + to_text(local_links) + ", web links skipped: " + to_text(web_links)
+say "Web links were not checked, this tool never uses the internet."
+if broken_links > 0:
+    exit(1)

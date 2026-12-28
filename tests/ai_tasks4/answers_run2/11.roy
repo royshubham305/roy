@@ -1,0 +1,8 @@
+import "lib/weather.roy"
+temps = [28, 31, 35, 33]
+chances = [0, 20, 40, 90]
+say format(average_temperature(temps), "%.1f")
+say hottest_temperature(temps)
+say coldest_temperature(temps)
+say rainy_days(chances)
+say dry_days(chances)

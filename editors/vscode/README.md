@@ -6,7 +6,7 @@ Roy language support for VS Code: highlighting and snippets for .roy files. Roy 
 
 Highlighting for the one official style, say, set, def, give back, otherwise and or if, plus the other forms that still work. Promise lines, change lines and website lines get their own colours. Strings, numbers, comments, recipes and types are coloured too.
 
-Snippets: type hello, guess, recipe, website, list, promise or score and press Tab.
+Snippets: 30 in all. Type hello, guess, recipe, website, list, promise, score, chart, dice, money, drawing, school, space, science, story, health, home, sport, travel, music, weather, calendar, puzzle, place, colour, shape, cook, garden, pet or tables and press Tab. Every snippet expands to Roy code that passes roy check.
 
 ## Install from the file
 

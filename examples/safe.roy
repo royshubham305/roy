@@ -1,0 +1,9 @@
+# Staying safe online in plain words. Nothing here is stored or sent.
+import "../lib/safe.roy"
+
+say "Password guide:", password_words("River Stone 42! Jump")
+say password_advice("abc")
+say message_safety_message("Urgent, share your OTP now or your bank account blocked")
+say link_safety_message("http://bit.ly/free-login")
+say otp_safety_message()
+say privacy_checklist_text()

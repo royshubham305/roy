@@ -1,0 +1,6 @@
+import "lib/draw.roy"
+set pic to new_drawing(400, 300)
+draw_background(pic, "cream")
+draw_circle(pic, 200, 150, 55, "gold")
+draw_text(pic, 200, 40, "My house", "navy")
+say make_drawing(pic)

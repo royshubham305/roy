@@ -1,0 +1,5 @@
+import "lib/place.roy"
+set home to make_place("Home", 22.72, 75.86)
+set school to make_place("School", 22.73, 75.87)
+say direction_text(home, school)
+say compass_direction(90.0)
