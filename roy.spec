@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Roy 0.44 PyInstaller spec, canonical copy inside the repo.
+# Roy 0.45 PyInstaller spec, canonical copy inside the repo.
 # Run from the repo root: pyinstaller roy.spec
 # Twin spec outside the repo: ~/workspace/nova-project/roy.spec
 # (same datas and UPX rule, paths with the roy/ prefix, run from the

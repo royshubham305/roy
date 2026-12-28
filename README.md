@@ -7,11 +7,11 @@
 **Roy is the Gen Z first language. It is AI friendly and easy to learn.**
 
 [![GitHub stars](https://img.shields.io/github/stars/royshubham305/roy?style=flat-square&logo=github)](https://github.com/royshubham305/roy/stargazers)
-[![Latest release](https://img.shields.io/github/v/release/royshubham305/roy?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.44)
+[![Latest release](https://img.shields.io/github/v/release/royshubham305/roy?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.45)
 [![MIT license](https://img.shields.io/badge/license-MIT-f4c430?style=flat-square)](LICENSE)
-[![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-4493F8?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.44)
+[![Windows, macOS and Linux](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-4493F8?style=flat-square)](https://github.com/royshubham305/roy/releases/tag/v0.45)
 
-**[Try Roy in your browser](https://roylanguage.github.io/) · [Download Roy 0.44](https://github.com/royshubham305/roy/releases/tag/v0.44) · [Language reference](SPEC.md) · [Examples](examples/)**
+**[Try Roy in your browser](https://roylanguage.github.io/) · [Download Roy 0.45](https://github.com/royshubham305/roy/releases/tag/v0.45) · [Language reference](SPEC.md) · [Examples](examples/)**
 
 [Quick start](#quick-start) · [What you can build](#what-you-can-build) · [How Roy works](#how-roy-works) · [What Roy cannot do](#what-roy-cannot-do) · [FAQ](#faq) · [Documentation](#documentation)
 
@@ -27,7 +27,7 @@ Roy is free and open source under the MIT license. A 12 year old can read it.
 
 ### Install on Windows
 
-Download `roy-0.44-setup.exe` from the [v0.44 release](https://github.com/royshubham305/roy/releases/tag/v0.44) and run it. Windows SmartScreen will say Windows protected your PC. Click More info, then Run anyway. The installer is not signed yet.
+Download `roy-0.45-setup.exe` from the [v0.45 release](https://github.com/royshubham305/roy/releases/tag/v0.45) and run it. Windows SmartScreen will say Windows protected your PC. Click More info, then Run anyway. The installer is not signed yet.
 
 Then check it works:
 
@@ -37,11 +37,11 @@ roy --version
 
 ### Install on macOS
 
-Download `roy-0.44-macos-arm64` from the [v0.44 release](https://github.com/royshubham305/roy/releases/tag/v0.44). It is for Apple Silicon Macs, the M1 and newer. Make it runnable and put it where your shell finds it:
+Download `roy-0.45-macos-arm64` from the [v0.45 release](https://github.com/royshubham305/roy/releases/tag/v0.45). It is for Apple Silicon Macs, the M1 and newer. Make it runnable and put it where your shell finds it:
 
 ```bash
-chmod +x roy-0.44-macos-arm64
-sudo mv roy-0.44-macos-arm64 /usr/local/bin/roy
+chmod +x roy-0.45-macos-arm64
+sudo mv roy-0.45-macos-arm64 /usr/local/bin/roy
 roy --version
 ```
 
@@ -49,11 +49,11 @@ The binary is not signed yet, so macOS may refuse the first run. Right click the
 
 ### Install on Linux
 
-Download `roy-0.44-linux-x86_64` from the [v0.44 release](https://github.com/royshubham305/roy/releases/tag/v0.44), make it runnable, and put it where your shell finds it:
+Download `roy-0.45-linux-x86_64` from the [v0.45 release](https://github.com/royshubham305/roy/releases/tag/v0.45), make it runnable, and put it where your shell finds it:
 
 ```bash
-chmod +x roy-0.44-linux-x86_64
-sudo mv roy-0.44-linux-x86_64 /usr/local/bin/roy
+chmod +x roy-0.45-linux-x86_64
+sudo mv roy-0.45-linux-x86_64 /usr/local/bin/roy
 roy --version
 ```
 

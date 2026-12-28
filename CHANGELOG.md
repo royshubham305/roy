@@ -2,19 +2,19 @@
 
 All notable Roy changes, in plain words. The newest work is first.
 Downloads carry the latest release named here. Work marked
-unreleased lives in the local working copy only, it is not pushed
-and it is not in any download yet.
+unreleased is not in any download yet.
 
-## Unreleased local rounds, December 2026
+## Roy 0.45, 28 December 2026
 
 - Beginner traps fixed in loop rounds, natural lines like append, input, membership tests, half of, percent of, school signs and age between now work or teach plainly
 - Editor support built, a VS Code extension with Roy colours and snippets, plus a Sublime syntax file, marketplace publishing still needs a publisher account
-- Tools written in Roy itself under the tools folder, formatter, package search, test runner, lessons reader, package list, docs builder, checker, explainer, project starter, doctor, bench, examples list, changelog summary, stats counter, unfinished work finder, imports list, size report, clean dry run, release notes from the unreleased section and a word finder for Roy files
-- New plain word libraries, charts, drawing, game, money, school, story, health, home, sport, travel, music, weather, calendar, puzzle, place, science, colour, shape, cooking, garden and pet care with no vet claims
-- Library surface now counts 502 functions in 31 modules, with 297 builtins, 799 in total
-- AI friendly measured in fresh candidate runs from the skill file alone, 30 of 30 on the first task set, 20 of 20 on the harder set, 20 of 20 on the newest set after card fixes
+- Tools written in Roy itself under the tools folder, formatter, package search, test runner, lessons reader, package list, docs builder, checker, explainer, project starter, doctor, bench, examples list, changelog summary, stats counter, unfinished work finder, imports list, size report, clean dry run, release notes, word finder, spelling checker, duplicate finder, local link checker, tree, hash, replace preview and backup preview, preview tools never change files
+- New plain word libraries, charts, drawing, game, money, school, story, health, home, sport, travel, music, weather, calendar, puzzle, place, science, colour, shape, cooking, garden, pet care with no vet claims, space, India, study, party, clock, online safety and kindness
+- Library surface now counts 638 functions in 38 modules, with 297 builtins, 935 in total
+- AI friendly measured in fresh candidate runs from the skill file alone, 30 of 30 on the first task set and 20 of 20 on each later set after card fixes, failures named in the test folders
 - Speed measured against C++ on six small programs, plain number work close, text, record and sort gaps shrunk with safety kept, no Rust number claimed because the test machine had no Rust compiler
-- Beginner journey, beginner mistakes, website, README example and backend compare checks run in loop rounds, real beginners aged 12 to 15 are still the final proof
+- Beginner journey, beginner mistakes, website, README example, backend compare, docs audit, playground and lesson checks run in loop rounds, real beginners aged 12 to 15 are still the final proof
+- Downloads for Windows, macOS on Apple Silicon and Linux, still unsigned
 
 ## Roy 0.44, 28 December 2026
 

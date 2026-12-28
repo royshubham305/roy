@@ -2,7 +2,7 @@
   "name": "roy-language",
   "displayName": "Roy",
   "description": "Roy language support for VS Code. Highlighting and snippets for .roy files, a language that reads like plain English.",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "publisher": "royshubham305",
   "license": "MIT",
   "repository": {

@@ -28,7 +28,7 @@ Always run roy check before roy run. Roy errors say what is wrong and how to fix
 
 ## The language card
 
-ROY LANGUAGE CARD (v0.44) - give this to an AI model as its system prompt.
+ROY LANGUAGE CARD (v0.45) - give this to an AI model as its system prompt.
 
 Roy is Python-shaped, statically typed, and compiles to C99.
 Write programs in .roy files. One statement per line. Blocks are indented
@@ -754,4 +754,3 @@ EXAMPLE
 
     for i in range(10):
         print(i, fib(i))
-
