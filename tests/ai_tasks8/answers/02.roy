@@ -1,0 +1,6 @@
+import "lib/data.roy"
+
+set rows to [{"team": "red", "score": 10}, {"team": "blue", "score": 7}, {"team": "red", "score": 5}]
+set totals to sum_by(rows, "team", "score")
+say totals["red"]
+say totals["blue"]

@@ -1,0 +1,7 @@
+import "lib/data.roy"
+
+set items to ["cat", "dog", "cat", "bird", "dog"]
+set unique to unique_values(items)
+for item in unique:
+    say item
+say most_common(items)

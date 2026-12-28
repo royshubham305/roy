@@ -1,0 +1,150 @@
+# maths.roy: school maths in plain words, written in Roy.
+# Import with:  import "lib/maths.roy"
+# Factors, primes, fractions, percent change and ratio shares.
+# Plain answers for odd inputs, so a beginner program does not stop:
+# factors_of(0) gives an empty list, because every whole number
+# divides zero, so there is no finished list to give back.
+# A negative number gives the factors of its positive twin.
+# simple_fraction with a bottom of zero gives the words
+# "cannot divide by zero", because that fraction has no value.
+
+def maths_is_prime(n: int) -> bool:
+    if n < 2:
+        give back False
+    if n % 2 == 0:
+        give back n == 2
+    set d to 3
+    while d * d <= n:
+        if n % d == 0:
+            give back False
+        set d to d + 2
+    give back True
+
+def factors_of(n: int) -> val:
+    set out to list()
+    set x to n
+    if x < 0:
+        set x to -x
+    if x == 0:
+        give back out
+    set d to 1
+    while d <= x:
+        if x % d == 0:
+            push(out, d)
+        set d to d + 1
+    give back out
+
+def prime_list(up_to: int) -> val:
+    set out to list()
+    set n to 2
+    while n <= up_to:
+        if maths_is_prime(n):
+            push(out, n)
+        set n to n + 1
+    give back out
+
+def greatest_common_factor(a: int, b: int) -> int:
+    set x to a
+    set y to b
+    if x < 0:
+        set x to -x
+    if y < 0:
+        set y to -y
+    while y != 0:
+        set t to y
+        set y to x % y
+        set x to t
+    give back x
+
+def least_common_multiple(a: int, b: int) -> int:
+    if a == 0 or b == 0:
+        give back 0
+    set x to a
+    set y to b
+    if x < 0:
+        set x to -x
+    if y < 0:
+        set y to -y
+    give back (x // greatest_common_factor(x, y)) * y
+
+def simple_fraction(top: int, bottom: int) -> str:
+    if bottom == 0:
+        give back "cannot divide by zero"
+    if top == 0:
+        give back "0"
+    set t to top
+    set b to bottom
+    if b < 0:
+        set t to -t
+        set b to -b
+    set common to greatest_common_factor(t, b)
+    set t to t // common
+    set b to b // common
+    if b == 1:
+        give back to_text(t)
+    give back to_text(t) + "/" + to_text(b)
+
+def percent_change(old: float, new: float) -> float:
+    promise old != 0.0
+    give back (new - old) / old * 100.0
+
+def ratio_shares(total: int, parts: val) -> val:
+    set out to list()
+    set clean_parts to list()
+    set parts_total to 0
+    set i to 0
+    while i < len(parts):
+        set part to as_int(parts[i])
+        if part < 0:
+            set part to 0
+        push(clean_parts, part)
+        set parts_total to parts_total + part
+        set i to i + 1
+    if len(clean_parts) == 0:
+        give back out
+    if parts_total == 0:
+        set i to 0
+        while i < len(clean_parts):
+            push(out, 0)
+            set i to i + 1
+        give back out
+    set sign to 1
+    set amount to total
+    if amount < 0:
+        set sign to -1
+        set amount to -amount
+    set remainders to list()
+    set given_out to 0
+    set i to 0
+    while i < len(clean_parts):
+        set exact_top to amount * as_int(clean_parts[i])
+        set share to exact_top // parts_total
+        push(out, share)
+        push(remainders, exact_top % parts_total)
+        set given_out to given_out + share
+        set i to i + 1
+    set left_over to amount - given_out
+    while left_over > 0:
+        set best to 0
+        set i to 1
+        while i < len(remainders):
+            if as_int(remainders[i]) > as_int(remainders[best]):
+                set best to i
+            set i to i + 1
+        set out[best] to as_int(out[best]) + 1
+        set remainders[best] to -1
+        set left_over to left_over - 1
+    if sign < 0:
+        set i to 0
+        while i < len(out):
+            set out[i] to -as_int(out[i])
+            set i to i + 1
+    give back out
+
+def next_prime(n: int) -> int:
+    set candidate to n + 1
+    if candidate < 2:
+        set candidate to 2
+    while not maths_is_prime(candidate):
+        set candidate to candidate + 1
+    give back candidate

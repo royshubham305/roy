@@ -1,0 +1,74 @@
+# Plain safe file helpers from lib/files.roy.
+# Every name here carries a time stamp, so a run never touches a file
+# from an earlier run. The test removes only the files it made itself.
+import "../lib/files.roy"
+
+set stamp to to_text(to_int(now() * 1000)) + "_" + uuid()
+set folder to tmp_dir() + "/roy_files_plain_" + stamp
+set notes to folder + "/notes.txt"
+set copy_path to folder + "/notes_copy.txt"
+set made_by_add to folder + "/added.txt"
+set missing to folder + "/missing.txt"
+set missing_folder to folder + "/no_such_folder"
+
+check(make_dir(folder) == 1, "test folder made")
+
+check(file_is_there(missing) == false, "missing file is not there")
+check(len(lines_of_file(missing)) == 0, "missing file gives no lines")
+check(count_lines_in_file(missing) == 0, "missing file counts zero lines")
+check(len(names_in_folder(missing_folder)) == 0, "missing folder gives no names")
+check(file_is_there(folder) == false, "a folder is not a file")
+check(len(lines_of_file(folder)) == 0, "a folder gives no lines")
+check(len(names_in_folder(missing)) == 0, "a missing path gives no folder names")
+
+check(save_lines(notes, ["one", "two"]) == 1, "save lines worked")
+check(file_is_there(notes) == true, "saved file is there")
+check(count_lines_in_file(notes) == 2, "saved file has two lines")
+set lines to lines_of_file(notes)
+check(lines[0] == "one", "first saved line reads back")
+check(lines[1] == "two", "second saved line reads back")
+
+check(add_line_to_file(notes, "three") == 1, "add line worked")
+check(count_lines_in_file(notes) == 3, "added line is counted")
+check(lines_of_file(notes)[2] == "three", "added line reads back")
+
+check(add_line_to_file(made_by_add, "first") == 1, "add line makes a new file")
+check(lines_of_file(made_by_add)[0] == "first", "new file holds the added line")
+
+check(save_lines(missing_folder + "/x.txt", ["x"]) == 0, "save into a missing folder gives zero")
+check(add_line_to_file(folder, "x") == 0, "add line to a folder gives zero")
+check(save_lines(folder, ["x"]) == 0, "save over a folder gives zero")
+
+check(copy_file_to(notes, copy_path) == 1, "copy worked")
+check(count_lines_in_file(copy_path) == 3, "copy holds every line")
+check(lines_of_file(copy_path)[0] == "one", "copy reads back")
+
+check(save_lines(copy_path, ["keep me"]) == 1, "copy changed for the refusal check")
+check(copy_file_to(notes, copy_path) == 0, "copy refuses to write over a file")
+check(count_lines_in_file(copy_path) == 1, "refused copy left the file alone")
+check(lines_of_file(copy_path)[0] == "keep me", "refused copy kept the old line")
+
+check(copy_file_to(missing, folder + "/never_made.txt") == 0, "copy of a missing file gives zero")
+check(file_is_there(folder + "/never_made.txt") == false, "failed copy made no file")
+check(copy_file_to(notes, folder) == 0, "copy onto a folder gives zero")
+
+check(backup_name_for("notes.txt") == "notes_backup.txt", "backup name keeps the ending")
+check(backup_name_for("notes") == "notes_backup", "backup name with no ending")
+check(backup_name_for("a/b/notes.txt") == "a/b/notes_backup.txt", "backup name keeps the folder")
+check(backup_name_for("archive.tar.gz") == "archive.tar_backup.gz", "backup name uses the last ending")
+check(backup_name_for(".hidden") == ".hidden_backup", "backup name for a hidden file")
+check(backup_name_for("") == "", "backup name for an empty path")
+check(file_is_there(backup_name_for(notes)) == false, "backup name alone makes no file")
+
+set names to names_in_folder(folder)
+check(len(names) == 3, "folder names count the made files")
+check(names[0] == "added.txt", "folder names come back sorted first")
+check(names[1] == "notes.txt", "folder names come back sorted second")
+check(names[2] == "notes_copy.txt", "folder names come back sorted third")
+
+check(delete_file(notes) == 1, "test removed its notes file")
+check(delete_file(copy_path) == 1, "test removed its copy file")
+check(delete_file(made_by_add) == 1, "test removed its added file")
+check(rmdir(folder) == 1, "test removed its folder")
+
+say "files plain ok"

@@ -1,0 +1,69 @@
+# files.roy: plain safe helpers for files and folders, written in Roy.
+# Import with:  import "lib/files.roy"
+# A missing file or folder gives back an empty list, a count of zero or
+# false, so a beginner program can carry on instead of stopping.
+# Saving and copying give back 1 when the work worked and 0 when it did
+# not. Copying never writes over a file that is already there.
+# This library has no helper that removes anything.
+
+def file_is_there(path: str) -> bool:
+    if is_dir(path):
+        give back false
+    give back file_exists(path)
+
+def lines_of_file(path: str) -> val:
+    if not file_is_there(path):
+        give back list()
+    give back read_lines(path)
+
+def save_lines(path: str, lines: val) -> int:
+    if len(path) == 0:
+        give back 0
+    if is_dir(path):
+        give back 0
+    if write_lines(path, lines) == 1:
+        give back 1
+    give back 0
+
+def add_line_to_file(path: str, line: str) -> int:
+    if len(path) == 0:
+        give back 0
+    if is_dir(path):
+        give back 0
+    if append_lines(path, [line]) == 1:
+        give back 1
+    give back 0
+
+def names_in_folder(path: str) -> val:
+    if not is_dir(path):
+        give back list()
+    set names to list_dir(path)
+    sort(names)
+    give back names
+
+def count_lines_in_file(path: str) -> int:
+    give back len(lines_of_file(path))
+
+def backup_name_for(path: str) -> str:
+    set base to path_base(path)
+    if len(base) == 0:
+        give back path
+    set ext to path_ext(path)
+    if ext == base:
+        set ext to ""
+    set stem to substr(base, 0, len(base) - len(ext))
+    set backup_base to stem + "_backup" + ext
+    if contains(path, "/"):
+        give back path_join(path_dir(path), backup_base)
+    give back backup_base
+
+def copy_file_to(source: str, destination: str) -> int:
+    if not file_is_there(source):
+        give back 0
+    if len(destination) == 0:
+        give back 0
+    if file_exists(destination):
+        give back 0
+    if copy_file(source, destination) == 1:
+        give back 1
+    give back 0

@@ -1,0 +1,244 @@
+# data.roy: plain data helpers in pure Roy.
+# Import with:  import "lib/data.roy"
+#
+# Rows is a list of records, like csv_dicts gives back. Each record
+# is one row, and a key names one column, like "city" or "sales".
+#
+# A missing key reads as empty text when rows are grouped. A row
+# that is not a record counts under empty text too, so the counts
+# still add up to the number of rows.
+#
+# A value cell counts as a number only when it holds a number, or
+# text that reads as a finite number, like the text cells a CSV
+# file gives. Cells that are not numbers are skipped by sum_by
+# and average_by, and they sit last in top_items, after every
+# number, even a number below zero.
+#
+# Empty input gives back an empty record, an empty list, 0.0 or
+# empty text, matching what each recipe gives back. Nothing here
+# stops on a missing key or a cell that is not a number.
+
+def data_cell(row: val, key: str) -> val:
+    if kind_of(row) != "dict":
+        give back box("")
+    give back get(row, key, "")
+
+def data_group_name(row: val, key: str) -> str:
+    give back as_text(data_cell(row, key))
+
+def data_cell_is_number(cell: val) -> bool:
+    set kind to kind_of(cell)
+    if kind == "int" or kind == "float":
+        set value to as_float(cell)
+        give back not is_nan(value) and not is_inf(value)
+    if kind == "str":
+        set cell_text to strip(as_text(cell))
+        if not is_number(cell_text):
+            give back false
+        set text_value to as_float(cell_text)
+        give back not is_nan(text_value) and not is_inf(text_value)
+    give back false
+
+def data_cell_as_number(cell: val) -> float:
+    if not data_cell_is_number(cell):
+        give back 0.0
+    if kind_of(cell) == "str":
+        give back as_float(strip(as_text(cell)))
+    give back as_float(cell)
+
+def data_row_sits_after(left: val, right: val, value_key: str) -> bool:
+    set left_cell to data_cell(left, value_key)
+    set right_cell to data_cell(right, value_key)
+    set left_is_number to data_cell_is_number(left_cell)
+    set right_is_number to data_cell_is_number(right_cell)
+    if left_is_number and not right_is_number:
+        give back false
+    if not left_is_number and right_is_number:
+        give back true
+    if left_is_number and right_is_number:
+        give back data_cell_as_number(left_cell) < data_cell_as_number(right_cell)
+    give back false
+
+def data_clean_word(word: str) -> str:
+    set start to 0
+    set end_pos to len(word)
+    while start < end_pos and char_at(word, start) == "'":
+        set start to start + 1
+    while end_pos > start and char_at(word, end_pos - 1) == "'":
+        set end_pos to end_pos - 1
+    give back substr(word, start, end_pos - start)
+
+# How many rows sit in each group. The answer is a record from
+# group name to count, like {"Indore": 3, "Bhopal": 2}.
+def group_count(rows: val, key: str) -> dict:
+    set counts to dict()
+    if kind_of(rows) != "list":
+        give back counts
+    for row in rows:
+        set name to data_group_name(row, key)
+        if has(counts, name):
+            set counts[name] to as_int(counts[name]) + 1
+        else:
+            set counts[name] to 1
+    give back counts
+
+# The total of one number column for each group. A group with no
+# number cells still shows, with a total of 0.0.
+def sum_by(rows: val, group_key: str, value_key: str) -> dict:
+    set sums to dict()
+    if kind_of(rows) != "list":
+        give back sums
+    for row in rows:
+        set name to data_group_name(row, group_key)
+        if not has(sums, name):
+            set sums[name] to 0.0
+        set cell to data_cell(row, value_key)
+        if data_cell_is_number(cell):
+            set sums[name] to as_float(sums[name]) + data_cell_as_number(cell)
+    give back sums
+
+# The average of one number column for each group. Only number
+# cells count towards the average. A group with no number cells
+# shows 0.0, the same groups sum_by and group_count show.
+def average_by(rows: val, group_key: str, value_key: str) -> dict:
+    set sums to dict()
+    set counts to dict()
+    set averages to dict()
+    if kind_of(rows) != "list":
+        give back averages
+    for row in rows:
+        set name to data_group_name(row, group_key)
+        if not has(sums, name):
+            set sums[name] to 0.0
+            set counts[name] to 0
+        set cell to data_cell(row, value_key)
+        if data_cell_is_number(cell):
+            set sums[name] to as_float(sums[name]) + data_cell_as_number(cell)
+            set counts[name] to as_int(counts[name]) + 1
+    for key_name in keys(sums):
+        set name to as_text(key_name)
+        set count to as_int(counts[name])
+        if count == 0:
+            set averages[name] to 0.0
+        else:
+            promise count > 0
+            set averages[name] to as_float(sums[name]) / count
+    give back averages
+
+# The rows with the biggest numbers first, at most how_many of
+# them. Asking for more rows than there are gives every row.
+# Asking for none, or a number below zero, gives an empty list.
+# Rows that tie keep the order they came in. The rows themselves
+# come back, and the list you gave is left alone.
+def top_items(rows: val, value_key: str, how_many: int) -> val:
+    set sorted_rows to list()
+    if kind_of(rows) != "list":
+        give back sorted_rows
+    if how_many <= 0:
+        give back sorted_rows
+    promise how_many > 0
+    for row in rows:
+        push(sorted_rows, row)
+    set i to 1
+    while i < len(sorted_rows):
+        set row to sorted_rows[i]
+        set j to i - 1
+        while j >= 0 and data_row_sits_after(sorted_rows[j], row, value_key):
+            set sorted_rows[j + 1] to sorted_rows[j]
+            set j to j - 1
+        set sorted_rows[j + 1] to row
+        set i to i + 1
+    if how_many >= len(sorted_rows):
+        give back sorted_rows
+    set top to list()
+    set i to 0
+    while i < how_many:
+        push(top, sorted_rows[i])
+        set i to i + 1
+    give back top
+
+# Each value in a list once, in the order it first showed up.
+# Values match the way same() matches them, so a number and the
+# same number written as text stay two values. Anything that is
+# not a list gives back an empty list.
+def unique_values(items: val) -> val:
+    set out to list()
+    set kind to kind_of(items)
+    if kind != "list" and kind != "tuple":
+        give back out
+    for item in items:
+        set seen to false
+        for kept in out:
+            if same(kept, item):
+                set seen to true
+        if not seen:
+            push(out, item)
+    give back out
+
+# How often each word shows up in a sentence. Big and small
+# letters count as the same word. Marks like commas, full stops
+# and question marks split words and are not counted. An
+# apostrophe inside a word stays, so a word like don't counts
+# as one word. Numbers count as words too.
+def word_frequency(sentence: str) -> dict:
+    set counts to dict()
+    set small to lower(sentence)
+    set cleaned to ""
+    set i to 0
+    while i < len(small):
+        set ch to char_at(small, i)
+        if contains(' \t\n\r.,!?;:"()[]{}<>|/\\@#$%^&*+=~`_-', ch):
+            set cleaned to cleaned + " "
+        else:
+            set cleaned to cleaned + ch
+        set i to i + 1
+    for piece in split(cleaned, " "):
+        set word to data_clean_word(as_text(piece))
+        if len(word) > 0:
+            promise word is not empty
+            if has(counts, word):
+                set counts[word] to as_int(counts[word]) + 1
+            else:
+                set counts[word] to 1
+    give back counts
+
+# top shared by bottom. A bottom of zero gives back 0.0 instead
+# of stopping the program, and so does a bottom that is not a
+# number at all.
+def safe_divide(top: float, bottom: float) -> float:
+    if bottom == 0.0 or is_nan(bottom):
+        give back 0.0
+    promise bottom != 0.0
+    give back top / bottom
+
+# The value in a list that shows up most often, written as text.
+# When two values tie, the one that showed up first wins. An
+# empty list, or anything that is not a list, gives back empty
+# text.
+def most_common(items: val) -> str:
+    set kind to kind_of(items)
+    if kind != "list" and kind != "tuple":
+        give back ""
+    set seen_values to list()
+    set seen_counts to list()
+    for item in items:
+        set found_at to -1
+        set i to 0
+        while i < len(seen_values):
+            if same(seen_values[i], item):
+                set found_at to i
+            set i to i + 1
+        if found_at < 0:
+            push(seen_values, item)
+            push(seen_counts, 1)
+        else:
+            set seen_counts[found_at] to as_int(seen_counts[found_at]) + 1
+    if len(seen_values) == 0:
+        give back ""
+    set best_at to 0
+    set i to 1
+    while i < len(seen_values):
+        if as_int(seen_counts[i]) > as_int(seen_counts[best_at]):
+            set best_at to i
+        set i to i + 1
+    give back as_text(seen_values[best_at])

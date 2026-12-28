@@ -1,0 +1,5 @@
+import "lib/school.roy"
+
+set marks to [72, 85, 64]
+say total_marks(marks)
+say grade_for(marks_percentage(marks, 100.0))

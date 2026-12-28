@@ -4,6 +4,14 @@ All notable Roy changes, in plain words. The newest work is first.
 Downloads carry the latest release named here. Work marked
 unreleased is not in any download yet.
 
+## Unreleased
+
+- New plain word libraries, data grouping and counting, safe plain files with no delete helper, and school maths with factors, primes, fractions and ratio shares
+- Library surface now counts 669 functions in 41 modules, with 297 builtins, 966 in total
+- Mixed sign whole number multiplication fixed, it wrongly stopped as too big, real overflow still stops plainly
+- Text and record work faster, small strings use pool block ranges instead of a registry lock and hash probe each time, text bench about 20ms to 12ms and record about 28ms to 21ms on the test machine, safety checks kept
+- AI friendly tasks round 8 measured 20 of 20 first try from the skill file alone
+
 ## Roy 0.45, 28 December 2026
 
 - Beginner traps fixed in loop rounds, natural lines like append, input, membership tests, half of, percent of, school signs and age between now work or teach plainly

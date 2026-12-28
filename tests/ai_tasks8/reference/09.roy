@@ -1,0 +1,6 @@
+import "lib/files.roy"
+add_line_to_file("diary.txt", "first")
+add_line_to_file("diary.txt", "second")
+say file_is_there("diary.txt")
+say count_lines_in_file("diary.txt")
+say len(lines_of_file("missing.txt"))

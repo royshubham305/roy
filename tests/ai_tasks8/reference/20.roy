@@ -1,0 +1,5 @@
+import "lib/money.roy"
+set price to rupees_to_paise(499.0)
+say money_text(price)
+set shares to split_bill(price, 3)
+say money_text(as_int(shares[0]))

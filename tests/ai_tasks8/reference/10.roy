@@ -1,0 +1,5 @@
+import "lib/files.roy"
+say backup_name_for("notes.txt")
+save_lines("a.txt", ["keep"])
+say copy_file_to("a.txt", "b.txt")
+say copy_file_to("a.txt", "b.txt")

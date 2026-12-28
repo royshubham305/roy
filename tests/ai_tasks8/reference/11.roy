@@ -1,0 +1,7 @@
+import "lib/files.roy"
+make_dir("box")
+save_lines("box/b.txt", ["b"])
+save_lines("box/a.txt", ["a"])
+set names to names_in_folder("box")
+for each name in names:
+    say as_text(name)

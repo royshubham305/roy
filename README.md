@@ -240,7 +240,7 @@ The full game is in [examples/guess.roy](examples/guess.roy).
 * Local seed packages for chart, school and game helpers live in `packages/`, ready to install by folder and import by name.
 * Anything that fits in a few hundred lines and runs fast.
 
-Roy has 297 builtins and 638 library functions. `roy api` lists them all, and `roy lib` lists the standard library.
+Roy has 297 builtins and 669 library functions. `roy api` lists them all, and `roy lib` lists the standard library.
 
 ## How Roy works
 

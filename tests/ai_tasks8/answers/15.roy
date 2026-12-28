@@ -1,0 +1,5 @@
+import "lib/maths.roy"
+
+say simple_fraction(6, 9)
+say simple_fraction(-4, 8)
+say simple_fraction(10, 5)

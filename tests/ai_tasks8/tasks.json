@@ -1,0 +1,122 @@
+[
+ {
+  "id": "01",
+  "kind": "run",
+  "task": "Import lib/data.roy. Rows are records team red score 10, team blue score 7, team red score 5. Print group count for red then blue.",
+  "expect": "2\n1\n"
+ },
+ {
+  "id": "02",
+  "kind": "run",
+  "task": "Import lib/data.roy. Same rows team red score 10, team blue score 7, team red score 5. Print sum by team for red then blue.",
+  "expect": "15\n7\n"
+ },
+ {
+  "id": "03",
+  "kind": "run",
+  "task": "Import lib/data.roy. Same rows. Print average by team for red.",
+  "expect": "7.5\n"
+ },
+ {
+  "id": "04",
+  "kind": "run",
+  "task": "Import lib/data.roy. Rows name Asha score 9, name Ravi score 12, name Meera score 7. Print names of top 2 items by score, biggest first, one per line.",
+  "expect": "Ravi\nAsha\n"
+ },
+ {
+  "id": "05",
+  "kind": "run",
+  "task": "Import lib/data.roy. Print unique values of list cat dog cat bird dog, then most common of same list.",
+  "expect": "cat\ndog\nbird\ncat\n"
+ },
+ {
+  "id": "06",
+  "kind": "run",
+  "task": "Import lib/data.roy. Print word frequency counts for cat and dog in sentence Cat dog cat, bird! Cat.",
+  "expect": "3\n1\n"
+ },
+ {
+  "id": "07",
+  "kind": "run",
+  "task": "Import lib/data.roy. Print safe divide 10 by 4, then safe divide 10 by 0.",
+  "expect": "2.5\n0\n"
+ },
+ {
+  "id": "08",
+  "kind": "run",
+  "task": "Import lib/files.roy. Save lines hello and roy to notes.txt in current folder, print result, print lines back one per line, print count lines in file.",
+  "expect": "1\nhello\nroy\n2\n"
+ },
+ {
+  "id": "09",
+  "kind": "run",
+  "task": "Import lib/files.roy. Add line first to diary.txt, add line second, print file is there, print count lines, print lines of missing.txt length.",
+  "expect": "true\n2\n0\n"
+ },
+ {
+  "id": "10",
+  "kind": "run",
+  "task": "Import lib/files.roy. Print backup name for notes.txt. Save line keep to a.txt, copy a.txt to b.txt print result, copy a.txt to b.txt again print result.",
+  "expect": "notes_backup.txt\n1\n0\n"
+ },
+ {
+  "id": "11",
+  "kind": "run",
+  "task": "Import lib/files.roy. Make folder box, save empty lines to box/b.txt and box/a.txt, print names in folder one per line.",
+  "expect": "a.txt\nb.txt\n"
+ },
+ {
+  "id": "12",
+  "kind": "run",
+  "task": "Import lib/maths.roy. Print factors of 12.",
+  "expect": "[1,2,3,4,6,12]\n"
+ },
+ {
+  "id": "13",
+  "kind": "run",
+  "task": "Import lib/maths.roy. Print prime list up to 20, then next prime after 20.",
+  "expect": "[2,3,5,7,11,13,17,19]\n23\n"
+ },
+ {
+  "id": "14",
+  "kind": "run",
+  "task": "Import lib/maths.roy. Print greatest common factor of 12 and 18, least common multiple of 4 and 6.",
+  "expect": "6\n12\n"
+ },
+ {
+  "id": "15",
+  "kind": "run",
+  "task": "Import lib/maths.roy. Print simple fraction 6 over 9, simple fraction negative 4 over 8, simple fraction 10 over 5.",
+  "expect": "2/3\n-1/2\n2\n"
+ },
+ {
+  "id": "16",
+  "kind": "run",
+  "task": "Import lib/maths.roy. Print percent change from 50 to 75, percent change from 80 to 60.",
+  "expect": "50\n-25\n"
+ },
+ {
+  "id": "17",
+  "kind": "run",
+  "task": "Import lib/maths.roy. Print ratio shares of 100 in parts 1 and 3, ratio shares of 10 in parts 1 1 1.",
+  "expect": "[25,75]\n[4,3,3]\n"
+ },
+ {
+  "id": "18",
+  "kind": "run",
+  "task": "Import lib/maths.roy and lib/data.roy. Print most common factor count: factors of 36 length, then safe divide 36 by that length.",
+  "expect": "9\n4\n"
+ },
+ {
+  "id": "19",
+  "kind": "run",
+  "task": "Import lib/school.roy. Marks 72 85 64, print total marks, print grade for percentage of those marks out of 100 each.",
+  "expect": "221\nB\n"
+ },
+ {
+  "id": "20",
+  "kind": "run",
+  "task": "Import lib/money.roy. Price 499 rupees to paise, print money text, split bill among 3 print first share money text.",
+  "expect": "\u20b9499.00\n\u20b9166.34\n"
+ }
+]

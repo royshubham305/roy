@@ -1,0 +1,5 @@
+import "lib/data.roy"
+
+set rows to [{"team": "red", "score": 10}, {"team": "blue", "score": 7}, {"team": "red", "score": 5}]
+set averages to average_by(rows, "team", "score")
+say averages["red"]

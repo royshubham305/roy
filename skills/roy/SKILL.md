@@ -420,6 +420,33 @@ LIBRARY (pure Roy, import by path)
     import "lib/clock.roy"          20 clock helpers: 12 and 24 hour text, add minutes, durations
     import "lib/safe.roy"           20 safety helpers: password guide, phishing warning words, no storage
     import "lib/kind.roy"           18 kindness helpers: gratitude, mood words, breathing, kind acts, no therapy claim
+    import "lib/data.roy"           14 data helpers: group count, sum by, average by, top items, word count
+    import "lib/files.roy"          8 plain file helpers: lines, save, add line, folder names, backup name, no delete
+    import "lib/maths.roy"          9 school maths helpers: factors, primes, fraction, percent change, ratio shares
+    Data rows are a list of records: group_count(rows, "team")
+    gives a record of counts, sum_by(rows, "team", "score") and
+    average_by(rows, "team", "score") give records by group,
+    top_items(rows, "score", 3) gives the biggest rows first,
+    unique_values(items) keeps each value once, word_frequency
+    ("cat dog cat") counts words ignoring big letters,
+    safe_divide(10.0, 0.0) gives 0.0, most_common(items) gives
+    the most frequent value as text. Missing keys and non number
+    cells are skipped, empty input gives empty answers.
+    Plain files: lines_of_file(path) gives lines or an empty
+    list, save_lines(path, lines) and add_line_to_file(path,
+    line) give 1 when it worked, file_is_there(path) is true
+    only for a real file, names_in_folder(path) gives sorted
+    names, count_lines_in_file(path) counts lines,
+    backup_name_for("notes.txt") gives notes_backup.txt and
+    copies nothing, copy_file_to(source, destination) refuses
+    to write over an existing file. There is no delete helper.
+    School maths: factors_of(12) gives the factors smallest
+    first, prime_list(20) gives primes up to 20,
+    greatest_common_factor(12, 18) gives 6,
+    least_common_multiple(4, 6) gives 12, simple_fraction(6, 9)
+    gives 2/3 as text, percent_change(50.0, 75.0) gives 50.0,
+    ratio_shares(100, [1, 3]) gives whole shares adding back
+    to 100, next_prime(10) gives 11.
     Games: roll_dice(6) gives 1 to 6, coin_flip() gives heads or
     tails, deck = shuffled_deck(), card = deal_card(deck) takes one
     card away, card_value(card) gives 1 to 13, board =
@@ -716,7 +743,7 @@ AGENT CHANNEL (prefer this over scraping terminal text)
     {"id":1,"cmd":"check","source":"say 1"}     -> every problem in the file
     {"id":1,"cmd":"run","file":"a.roy","args":[],"stdin":"","timeout":5}
     {"id":1,"cmd":"test","file":"t.roy"}         -> {"failures": ["FAIL: x"]}
-    {"id":1,"cmd":"api"}                        -> the whole surface, 935 names
+    {"id":1,"cmd":"api"}                        -> the whole surface, 966 names
     {"id":1,"cmd":"api","name":"get"}           -> one builtin or lib function
     other cmds: build, emit, explain, fix, lib, prompt, agents, doctor,
     version, help
@@ -754,3 +781,4 @@ EXAMPLE
 
     for i in range(10):
         print(i, fib(i))
+

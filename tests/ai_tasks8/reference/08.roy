@@ -1,0 +1,6 @@
+import "lib/files.roy"
+say save_lines("notes.txt", ["hello", "roy"])
+set lines to lines_of_file("notes.txt")
+for each line in lines:
+    say as_text(line)
+say count_lines_in_file("notes.txt")

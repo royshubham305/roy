@@ -1,0 +1,5 @@
+import "lib/data.roy"
+set rows to [{"team": "red", "score": 10}, {"team": "blue", "score": 7}, {"team": "red", "score": 5}]
+set counts to group_count(rows, "team")
+say as_int(counts["red"])
+say as_int(counts["blue"])

@@ -1,0 +1,4 @@
+import "lib/maths.roy"
+
+say prime_list(20)
+say next_prime(20)

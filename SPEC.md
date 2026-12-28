@@ -8,7 +8,7 @@
 > built-in functions** — including records, lists, sets, tuples, structs, JSON, errors as values,
 > files and folders, threads, channels and the network in the language,
 > generic arrays, https, sqlite, raw sockets, arenas, maths, text, random, time, regex, logging, database parameters and test helpers —
-> **638 library functions written in Roy itself**, a package manager with a
+> **669 library functions written in Roy itself**, a package manager with a
 > local registry, git installs and remote registries, a doc generator, a
 > debugger with a line trace and a call stack plus GDB and LLDB integration,
 > a CI runner with a build matrix and a cross-platform workflow, and a
@@ -460,7 +460,7 @@ All are ordinary functions in the global namespace, using the uniform
 | `write_append` | `(str, str) -> int` — append text to a file ✅ |
 | `file_size`, `line_count`, `line_at` | `(str) -> int`, `(str) -> int`, `(str, int) -> str` ✅ |
 
-### 6.5 Pure-Roy library (`lib/`, 638 functions)
+### 6.5 Pure-Roy library (`lib/`, 669 functions)
 
 Written in Roy, compiled by the same pipeline, no compiler changes:
 
@@ -539,7 +539,7 @@ is ~350 lines of C emitted into every program that uses it.
 `d["k"]`, `xs[i]`, `data["rows"][0]["total"]`. `print` renders a record or list
 as JSON and a scalar value as plain text (`nothing` for JSON `null`).
 
-### 6.5 Pure-Roy library (`lib/`, 638 functions)
+### 6.5 Pure-Roy library (`lib/`, 669 functions)
 
 ---
 
@@ -646,7 +646,7 @@ that true by construction:
    convention (`json_parse`, `path_join`, `dt_format`). Optional `import … as`
    aliasing and `use` re-export are planned as *library-level* features, still
    without dot expressions.
-6. **The proof already ships.** Thirty eight `lib/*.roy` modules add 638 functions using
+6. **The proof already ships.** Forty one `lib/*.roy` modules add 669 functions using
    only the builtins and no compiler change; the same pattern scales to the
    remaining surface. `roy prompt` hands a model the
    closed grammar; `roy check --json` closes the write-then-repair loop.
@@ -1004,8 +1004,8 @@ the text "1" count as the same key. `compose`, `partial` and `identity`
 need first-class functions, which Roy does not have; they stay unbuilt.
 `default_dict` and `deque` are named types that were never built.
 
-**Total specified surface: 935 implemented ✅ (297 builtins + 638 in `lib/`), 74 test suites, plus the Phase 5 ecosystem commands**
-across 38 modules — past the "150–250 built-ins" target, and the rest grows
+**Total specified surface: 966 implemented ✅ (297 builtins + 669 in `lib/`), 77 test suites, plus the Phase 5 ecosystem commands**
+across 41 modules — past the "150–250 built-ins" target, and the rest grows
 additively. The planned surface is listed in §10; its ✅ marks are kept in
 sync with the shipped builtin table.
 

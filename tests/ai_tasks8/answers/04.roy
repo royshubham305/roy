@@ -1,0 +1,6 @@
+import "lib/data.roy"
+
+set rows to [{"name": "Asha", "score": 9}, {"name": "Ravi", "score": 12}, {"name": "Meera", "score": 7}]
+set top to top_items(rows, "score", 2)
+for row in top:
+    say row["name"]

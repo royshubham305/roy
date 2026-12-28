@@ -1,0 +1,4 @@
+import "lib/maths.roy"
+
+say ratio_shares(100, [1, 3])
+say ratio_shares(10, [1, 1, 1])

@@ -596,7 +596,7 @@ instead, run it with attempt(f) and read the record it gives back.
   2 the command was wrong, 3 the program itself failed, 4 a check failed,
   5 a file was missing.
 - Unsure a name exists? `roy api get` says what it takes and gives back;
-  `roy api` lists all 297 builtins and the 638 library functions.
+  `roy api` lists all 297 builtins and the 669 library functions.
 - Prefer the machine channel when running many rounds:
 
       printf '%s\n' '{"id":1,"cmd":"check","file":"main.roy"}' | roy agent
@@ -608,7 +608,7 @@ instead, run it with attempt(f) and read the record it gives back.
 - Tests are Roy too: `check(condition, "label")` inside `tests/*.roy`, run with
   `roy test tests`. A failing label is printed as `FAIL: label`.
 - Pure-Roy helpers live in `lib/*.roy` (text, num, sort, stats, dates, powerdown,
-  validate, collections, tables, charts, draw, game, money, school, story, health, home, sport, travel, music, weather, calendar, puzzle, place, science, space, cook, garden, pet, space, india, study, party, clock, safe, kind, web). `roy lib` lists them and `roy lib stats` shows one module's
+  validate, collections, tables, charts, draw, game, money, school, story, health, home, sport, travel, music, weather, calendar, puzzle, place, science, space, cook, garden, pet, space, india, study, party, clock, safe, kind, data, files, maths, web). `roy lib` lists them and `roy lib stats` shows one module's
   signatures. Add to `lib/` rather than reaching for C.
 - Never commit the generated `.c` or the binary; `roy emit` regenerates them.
 

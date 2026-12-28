@@ -1,0 +1,3 @@
+import "lib/maths.roy"
+say percent_change(50.0, 75.0)
+say percent_change(80.0, 60.0)

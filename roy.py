@@ -4131,18 +4131,17 @@ static inline int64_t roy_sub_i(int64_t a, int64_t b) {
     return a - b;
 }
 static inline int64_t roy_mul_i(int64_t a, int64_t b) {
-    if (a != 0 && b != 0) {
-        if ((a > 0) == (b > 0)) {
-            if (a > INT64_MAX / b || b > INT64_MAX / a)
-                roy_panic("this number is too big for Roy\n"
-                          "  fix: keep whole numbers below about 9 "
-                          "quintillion, or use a decimal number");
-        } else if (a < INT64_MIN / b || b < INT64_MIN / a) {
-            roy_panic("this number is too big for Roy\n"
-                      "  fix: keep whole numbers below about 9 "
-                      "quintillion, or use a decimal number");
-        }
+    int too_big = 0;
+    if (a > 0) {
+        too_big = (b > 0) ? (a > INT64_MAX / b) : (b < INT64_MIN / a);
+    } else if (a < 0) {
+        too_big = (b > 0) ? (a < INT64_MIN / b)
+                          : (b != 0 && a < INT64_MAX / b);
     }
+    if (too_big)
+        roy_panic("this number is too big for Roy\n"
+                  "  fix: keep whole numbers below about 9 "
+                  "quintillion, or use a decimal number");
     return a * b;
 }
 static void roy_bounds(int64_t i, int64_t n, const char *what) {
@@ -4282,10 +4281,10 @@ static size_t roy_str_reg_cap = 0;   /* slots, a power of two */
 static size_t roy_str_reg_n = 0;     /* live entries */
 static size_t roy_str_reg_used = 0;  /* live entries plus tombstones */
 #define ROY_STR_REG_TOMB ((const char *)(uintptr_t)1)
-static ROY_THREAD const char *roy_str_len_cache_p[1024];
-static ROY_THREAD size_t roy_str_len_cache_n[1024];
+static ROY_THREAD const char *roy_str_len_cache_p[8192];
+static ROY_THREAD size_t roy_str_len_cache_n[8192];
 static void roy_str_len_cache_forget(const char *s) {
-    size_t j = (size_t)(((uintptr_t)s >> 4) & 1023);
+    size_t j = (size_t)((((uintptr_t)s >> 4) * (uintptr_t)0x9E3779B97F4A7C15ULL) >> 51);
     if (roy_str_len_cache_p[j] == s) roy_str_len_cache_p[j] = NULL;
 }
 
@@ -4358,11 +4357,39 @@ static void roy_str_reg_add(const char *s) {
     roy_str_reg_n++;
     pthread_mutex_unlock(&roy_str_reg_lock);
 }
+/* Small strings come from 64KB pool blocks. A pointer inside a pool
+   block, 16 aligned, with the header magic and a length that lands
+   on its zero byte inside the block, is a Roy string, so pool
+   strings skip the per string registry add. Arena and large
+   strings keep the exact registry below. */
+static const char **roy_str_pool_lo = NULL;
+static size_t roy_str_pool_blocks = 0;
+static size_t roy_str_pool_cap = 0;
+static int roy_str_in_pool(const char *s) {
+    size_t i;
+    if (((uintptr_t)s & 15) != 0) return 0;
+    for (i = 0; i < roy_str_pool_blocks; i++) {
+        const char *lo = roy_str_pool_lo[i];
+        if (s >= lo + sizeof(RoyStrHead) && s < lo + 65536) {
+            const RoyStrHead *h =
+                (const RoyStrHead *)((const char *)s - sizeof(RoyStrHead));
+            if (h->magic == ROY_STR_MAGIC &&
+                s + h->len < lo + 65536 && s[h->len] == 0)
+                return 1;
+            return 0;
+        }
+    }
+    return 0;
+}
 static int roy_str_is_head(const char *s) {
     size_t j;
     int found = 0;
     if (!s) return 0;
     pthread_mutex_lock(&roy_str_reg_lock);
+    if (roy_str_in_pool(s)) {
+        pthread_mutex_unlock(&roy_str_reg_lock);
+        return 1;
+    }
     if (roy_str_reg_cap) {
         j = roy_str_reg_hash(s) & (roy_str_reg_cap - 1);
         while (roy_str_reg[j]) {
@@ -4421,17 +4448,34 @@ static size_t roy_str_len(const char *s) {
    here stays valid for the life of the program, like before. */
 static ROY_THREAD char *roy_str_pool = NULL;
 static ROY_THREAD size_t roy_str_pool_left = 0;
+static ROY_THREAD int roy_str_from_pool = 0;
 static char *roy_str_alloc(size_t n) {
     size_t need = (n + 15) & ~(size_t)15;
     char *r;
+    roy_str_from_pool = 0;
     if (roy_arena_open || need > 65536) return (char *)roy_alloc(n);
     if (need > roy_str_pool_left) {
         roy_str_pool = (char *)roy_alloc(65536);
         roy_str_pool_left = 65536;
+        pthread_mutex_lock(&roy_str_reg_lock);
+        if (roy_str_pool_blocks == roy_str_pool_cap) {
+            size_t ncap = roy_str_pool_cap ? roy_str_pool_cap * 2 : 64;
+            const char **nt = (const char **)realloc(
+                (void *)roy_str_pool_lo, ncap * sizeof(const char *));
+            if (!nt) {
+                pthread_mutex_unlock(&roy_str_reg_lock);
+                roy_panic("out of memory");
+            }
+            roy_str_pool_lo = nt;
+            roy_str_pool_cap = ncap;
+        }
+        roy_str_pool_lo[roy_str_pool_blocks++] = roy_str_pool;
+        pthread_mutex_unlock(&roy_str_reg_lock);
     }
     r = roy_str_pool;
     roy_str_pool += need;
     roy_str_pool_left -= need;
+    roy_str_from_pool = 1;
     return r;
 }
 static char *roy_str_new(const char *b, size_t n) {
@@ -4443,7 +4487,7 @@ static char *roy_str_new(const char *b, size_t n) {
     h->pad = 0;
     if (b && n) memcpy(r, b, n);
     r[n] = 0;
-    roy_str_reg_add(r);
+    if (!roy_str_from_pool) roy_str_reg_add(r);
     return r;
 }
 static char *roy_str_from_c(const char *s) {
@@ -17809,6 +17853,33 @@ LIBRARY (pure Roy, import by path)
     import "lib/clock.roy"          20 clock helpers: 12 and 24 hour text, add minutes, durations
     import "lib/safe.roy"           20 safety helpers: password guide, phishing warning words, no storage
     import "lib/kind.roy"           18 kindness helpers: gratitude, mood words, breathing, kind acts, no therapy claim
+    import "lib/data.roy"           14 data helpers: group count, sum by, average by, top items, word count
+    import "lib/files.roy"          8 plain file helpers: lines, save, add line, folder names, backup name, no delete
+    import "lib/maths.roy"          9 school maths helpers: factors, primes, fraction, percent change, ratio shares
+    Data rows are a list of records: group_count(rows, "team")
+    gives a record of counts, sum_by(rows, "team", "score") and
+    average_by(rows, "team", "score") give records by group,
+    top_items(rows, "score", 3) gives the biggest rows first,
+    unique_values(items) keeps each value once, word_frequency
+    ("cat dog cat") counts words ignoring big letters,
+    safe_divide(10.0, 0.0) gives 0.0, most_common(items) gives
+    the most frequent value as text. Missing keys and non number
+    cells are skipped, empty input gives empty answers.
+    Plain files: lines_of_file(path) gives lines or an empty
+    list, save_lines(path, lines) and add_line_to_file(path,
+    line) give 1 when it worked, file_is_there(path) is true
+    only for a real file, names_in_folder(path) gives sorted
+    names, count_lines_in_file(path) counts lines,
+    backup_name_for("notes.txt") gives notes_backup.txt and
+    copies nothing, copy_file_to(source, destination) refuses
+    to write over an existing file. There is no delete helper.
+    School maths: factors_of(12) gives the factors smallest
+    first, prime_list(20) gives primes up to 20,
+    greatest_common_factor(12, 18) gives 6,
+    least_common_multiple(4, 6) gives 12, simple_fraction(6, 9)
+    gives 2/3 as text, percent_change(50.0, 75.0) gives 50.0,
+    ratio_shares(100, [1, 3]) gives whole shares adding back
+    to 100, next_prime(10) gives 11.
     Games: roll_dice(6) gives 1 to 6, coin_flip() gives heads or
     tails, deck = shuffled_deck(), card = deal_card(deck) takes one
     card away, card_value(card) gives 1 to 13, board =
@@ -18105,7 +18176,7 @@ AGENT CHANNEL (prefer this over scraping terminal text)
     {"id":1,"cmd":"check","source":"say 1"}     -> every problem in the file
     {"id":1,"cmd":"run","file":"a.roy","args":[],"stdin":"","timeout":5}
     {"id":1,"cmd":"test","file":"t.roy"}         -> {"failures": ["FAIL: x"]}
-    {"id":1,"cmd":"api"}                        -> the whole surface, 935 names
+    {"id":1,"cmd":"api"}                        -> the whole surface, 966 names
     {"id":1,"cmd":"api","name":"get"}           -> one builtin or lib function
     other cmds: build, emit, explain, fix, lib, prompt, agents, doctor,
     version, help
@@ -19843,7 +19914,7 @@ def api_data():
                 "type and the same words JSON uses",
                 "every index, key and division is checked at run time: a "
                 "mistake stops with a sentence and exit 1, never a segfault",
-                "no imports are needed for the 297 builtins; lib/ adds 638 more "
+                "no imports are needed for the 297 builtins; lib/ adds 669 more "
                 "functions written in Roy itself",
                 "`import \"lib/text.roy\"` is a compile-time splice: one "
                 "binary, no package manager",
@@ -20613,7 +20684,7 @@ instead, run it with attempt(f) and read the record it gives back.
   2 the command was wrong, 3 the program itself failed, 4 a check failed,
   5 a file was missing.
 - Unsure a name exists? `roy api get` says what it takes and gives back;
-  `roy api` lists all 297 builtins and the 638 library functions.
+  `roy api` lists all 297 builtins and the 669 library functions.
 - Prefer the machine channel when running many rounds:
 
       printf '%s\\n' '{"id":1,"cmd":"check","file":"main.roy"}' | roy agent

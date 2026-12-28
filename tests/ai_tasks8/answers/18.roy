@@ -1,0 +1,6 @@
+import "lib/maths.roy"
+import "lib/data.roy"
+
+set count to len(factors_of(36))
+say count
+say safe_divide(36.0, count)

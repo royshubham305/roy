@@ -1,0 +1,4 @@
+import "lib/maths.roy"
+
+say greatest_common_factor(12, 18)
+say least_common_multiple(4, 6)

@@ -1,0 +1,2 @@
+import "lib/maths.roy"
+say factors_of(12)

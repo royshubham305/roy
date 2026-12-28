@@ -1,0 +1,4 @@
+import "lib/data.roy"
+set counts to word_frequency("Cat dog cat, bird! Cat")
+say as_int(counts["cat"])
+say as_int(counts["dog"])
